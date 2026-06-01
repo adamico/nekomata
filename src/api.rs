@@ -200,6 +200,9 @@ pub fn setup_api(lua: &Lua, dev: bool) -> LuaResult<()> {
     }
     lua.globals().set("synth", synth)?;
 
+    let seq = lua.create_table()?;
+    lua.globals().set("seq", seq)?;
+
     // `gfx` / `input` are top-level globals (see above). The `usagi` table is
     // reserved for engine-level info: runtime constants, current frame stats,
     // etc. Not a namespace for the per-domain APIs.

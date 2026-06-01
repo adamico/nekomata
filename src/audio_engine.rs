@@ -18,7 +18,16 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use crate::modulator::{Envelope, ModShape};
 use crate::synth::{LoopOsc, SynthSpec};
 
-/// Max simultaneous voices; a further note-on steals the quietest.
+/// Bus tag for routing voices to different volume sliders.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bus {
+    Sfx,
+    Music,
+}
+
+/// Maximum simultaneous synth voices. Beyond this the mixer steals the
+/// quietest voice. 16 is generous for chiptune-style sfx without making the
+/// per-frame voice sweep costly.
 pub const MAX_VOICES: usize = 16;
 
 /// Game -> audio event ring capacity. Power of two for the wrap mask; 256
@@ -48,16 +57,6 @@ impl EnvSpec {
             release_ms: 30.0,
         }
     }
-}
-
-/// Which master volume bus a voice rides, matching the two pause-menu sliders.
-/// A voice is tagged at note-on (via `synth.sfx` vs `synth.music`) and the mixer
-/// scales it by that bus's master before summing, so each slider behaves as the
-/// player expects regardless of how a game uses the synth.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Bus {
-    Sfx,
-    Music,
 }
 
 /// Synth options from the Lua API, each field optional; resolved into a Patch.
@@ -103,6 +102,7 @@ impl PatchOpts {
 
         Patch {
             id,
+            owner: 0,
             spec: crate::synth::SynthSpec::new(
                 wave_resolved,
                 freq_hz_resolved.round() as i32,
@@ -125,6 +125,8 @@ impl PatchOpts {
 #[derive(Debug, Clone, Copy)]
 pub struct Patch {
     pub id: u32,
+    /// Owning sequence id, so the sequencer can stop only its own voices.
+    pub owner: u64,
     pub spec: SynthSpec,
     /// Base frequency in Hz; the slide bends around it, set-param retargets it.
     pub freq_hz: f32,
@@ -148,10 +150,18 @@ pub enum Event {
     NoteOn(Patch),
     /// Drop the gate on this voice (-> release). No-op if no live match.
     NoteOff { id: u32 },
-    /// Live-update a voice; `None` fields stay put. `freq_hz` glides click-free
-    /// (continuous phase), `volume` swells. Envelope/waveform stay baked at
-    /// note-on. Retuning a still-sliding voice rebases the bend, but slide is
-    /// used on one-shots and set_freq on un-slid sustained voices.
+    /// Drop the gate on every voice owned by this sequence. A no-op if no
+    /// live voice matches.
+    StopOwner { owner: u64 },
+    /// Live-update fields of the voice with this id; `None` fields are left
+    /// unchanged. `freq_hz` glides click-free (phase is continuous);
+    /// `volume` swells. A no-op if no live voice matches. Envelope/waveform
+    /// are not retargetable mid-voice (the envelope is a running state
+    /// machine), so they stay baked at note-on. Note: `freq_hz` is the
+    /// voice's *base* frequency, which any active pitch `slide` bends around
+    /// — retuning a still-sliding voice rebases the bend. In practice slide
+    /// is used on fire-and-forget one-shots and `set_freq` on un-slid
+    /// sustained voices, so the two don't overlap.
     SetParam {
         id: u32,
         freq_hz: Option<f32>,
@@ -165,6 +175,7 @@ pub enum Event {
 struct Voice {
     active: bool,
     id: u32,
+    owner: u64,
     osc: LoopOsc,
     /// Amplitude envelope; drives the voice's gain and its lifetime.
     amp: Envelope,
@@ -190,6 +201,7 @@ impl Voice {
         Self {
             active: false,
             id: 0,
+            owner: 0,
             osc: LoopOsc::silent(),
             amp: Envelope::silent(),
             pitch: Envelope::silent(),
@@ -212,6 +224,7 @@ impl Voice {
         Self {
             active: true,
             id: p.id,
+            owner: p.owner,
             osc: LoopOsc::new(&p.spec),
             amp: Envelope::new(
                 p.shape,
@@ -339,12 +352,17 @@ pub struct AudioEngine {
     voices: UnsafeCell<[Voice; MAX_VOICES]>,
     /// Voice claim order (audio-thread-only).
     seq: UnsafeCell<u64>,
-    /// Master volume for the Sfx bus (pause-menu sfx level) as f32 bits. Written
-    /// game-thread, read audio-thread; atomic so it can't tear.
+    /// SFX bus volume (pause-menu sfx level) as f32 bits. Read on the
+    /// audio thread, written on the game thread — an atomic so the two don't
+    /// tear. Applied on top of each sfx-bus voice's own volume in [`render`].
     sfx_vol_bits: AtomicU32,
-    /// Master volume for the Music bus (pause-menu music level) as f32 bits.
+    /// Music bus volume (pause-menu music level) as f32 bits. Read on the
+    /// audio thread, written on the game thread — an atomic so the two don't
+    /// tear. Applied on top of each music-bus voice's own volume in [`render`].
     music_vol_bits: AtomicU32,
-    /// Source of unique voice ids handed to the game thread.
+    /// Source of unique voice ids handed to the game thread by
+    /// [`next_id`](AudioEngine::next_id), so a one-shot can still be stopped
+    /// early and two concurrent voices never collide.
     next_id: AtomicU32,
     /// Set once the processor is attached, to avoid double-attach.
     attached: AtomicBool,
@@ -383,13 +401,15 @@ impl AudioEngine {
         unsafe { self.ring.push(ev) }
     }
 
-    /// Sets the Sfx-bus master volume `0.0..=1.0` (pause-menu sfx level).
+    /// Sets the SFX bus synth volume `0.0..=1.0` (pause-menu sfx level).
+    /// Game-thread side; takes effect on the next audio buffer.
     pub fn set_sfx_volume(&self, v: f32) {
         self.sfx_vol_bits
             .store(v.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
     }
 
-    /// Sets the Music-bus master volume `0.0..=1.0` (pause-menu music level).
+    /// Sets the music bus synth volume `0.0..=1.0` (pause-menu music level).
+    /// Game-thread side; takes effect on the next audio buffer.
     pub fn set_music_volume(&self, v: f32) {
         self.music_vol_bits
             .store(v.clamp(0.0, 1.0).to_bits(), Ordering::Relaxed);
@@ -416,27 +436,32 @@ impl AudioEngine {
             return;
         }
 
-        let sfx_master = f32::from_bits(self.sfx_vol_bits.load(Ordering::Relaxed));
-        let music_master = f32::from_bits(self.music_vol_bits.load(Ordering::Relaxed));
-        // Clamp so a mismatched host buffer can't panic the audio thread.
+        let sfx_vol = f32::from_bits(self.sfx_vol_bits.load(Ordering::Relaxed));
+        let music_vol = f32::from_bits(self.music_vol_bits.load(Ordering::Relaxed));
+        // Defensive: never index past the buffer. By contract `buf` is
+        // `frames * 2` stereo samples, but clamping keeps a mismatched
+        // host buffer from panicking the audio thread (RT-safety).
         let frames = frames.min(buf.len() / 2);
         let voices = unsafe { &mut *self.voices.get() };
         for frame in 0..frames {
             let mut acc = 0.0f32;
             for v in voices.iter_mut() {
                 if v.active {
-                    // Scale each voice by its bus master before summing, so the
+                    // Scale each voice by its bus volume before summing, so the
                     // Sfx and Music sliders attenuate the right voices.
-                    let bus_master = match v.bus {
-                        Bus::Sfx => sfx_master,
-                        Bus::Music => music_master,
+                    let bus_vol = match v.bus {
+                        Bus::Sfx => sfx_vol,
+                        Bus::Music => music_vol,
                     };
-                    acc += v.next_sample() * bus_master;
+                    acc += v.next_sample() * bus_vol;
                 }
             }
-            // tanh soft-clip: a dense chord can't wrap past full-scale, while
-            // quiet signals pass near-transparently (unit slope at 0). A plain
-            // clamp flat-topped peaks and buzzed with detuned voices.
+            // Soft-clip (tanh) so a dense chord can't blow past full-scale
+            // and wrap. tanh has unit slope at 0, so quiet signals pass
+            // through ~transparently; it only bends as the sum nears the
+            // rail and asymptotes to +/-1 (still a hard bound). A plain
+            // clamp instead flat-topped peaks, and with detuned voices the
+            // clip engaged periodically -> an audible cycling buzz.
             let s = acc.tanh();
             buf[frame * 2] += s;
             buf[frame * 2 + 1] += s;
@@ -460,6 +485,13 @@ impl AudioEngine {
                 for v in voices.iter_mut() {
                     if v.active && v.id == id {
                         v.release();
+                    }
+                }
+            }
+            Event::StopOwner { owner } => {
+                for v in voices.iter_mut() {
+                    if v.active && v.owner == owner {
+                        v.gate = false;
                     }
                 }
             }
@@ -542,6 +574,7 @@ mod tests {
     fn patch(id: u32, vol: f32) -> Patch {
         Patch {
             id,
+            owner: 0,
             spec: SynthSpec::new(2, 440, 0, 0.5), // square; duration unused by the mixer
             freq_hz: 440.0,
             volume: vol,
@@ -755,6 +788,29 @@ mod tests {
     }
 
     #[test]
+    fn stop_owner_releases_only_that_sequence() {
+        let e = fresh();
+        e.post(Event::NoteOn(Patch {
+            owner: 11,
+            ..patch(1, 1.0)
+        }));
+        e.post(Event::NoteOn(Patch {
+            owner: 22,
+            ..patch(2, 1.0)
+        }));
+        let mut buf = vec![0.0f32; 32 * 2];
+        unsafe { e.render(&mut buf, 32) };
+
+        e.post(Event::StopOwner { owner: 11 });
+        let mut buf2 = vec![0.0f32; 512 * 2];
+        unsafe { e.render(&mut buf2, 512) };
+
+        let voices = unsafe { &*e.voices.get() };
+        assert!(voices.iter().all(|v| !v.active || v.owner != 11));
+        assert!(voices.iter().any(|v| v.active && v.owner == 22));
+    }
+
+    #[test]
     fn voice_stealing_when_all_slots_busy() {
         let e = fresh();
         // Fill every slot with sustained (ADSR-gated) voices.
@@ -781,6 +837,7 @@ mod tests {
         for (i, f) in [261.63f32, 329.63, 392.00].iter().enumerate() {
             e.post(Event::NoteOn(Patch {
                 id: i as u32 + 1,
+                owner: 0,
                 spec: SynthSpec::new(0, *f as i32, 0, 0.5),
                 freq_hz: *f,
                 volume: 0.5,
@@ -815,6 +872,7 @@ mod tests {
         let e2 = fresh();
         e2.post(Event::NoteOn(Patch {
             id: 1,
+            owner: 0,
             spec: SynthSpec::new(0, 220, 0, 0.5),
             freq_hz: 220.0,
             volume: 0.3,
@@ -847,6 +905,7 @@ mod tests {
         let e = fresh();
         e.post(Event::NoteOn(Patch {
             id: 1,
+            owner: 0,
             spec: SynthSpec::new(0, 220, 0, 0.5), // sine
             freq_hz: 220.0,
             volume: 1.0,

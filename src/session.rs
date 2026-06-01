@@ -538,6 +538,275 @@ fn register_synth_api(lua: &Lua) -> LuaResult<()> {
     Ok(())
 }
 
+/// Installs the `seq` namespace API for pattern-based sequencing.
+///
+/// - `seq.compile(pattern, opts) -> handle` parses a single step string or
+///   a table of named track step strings and returns a handle for playback.
+///   Raises on invalid input.
+/// - `seq.play(handle)` starts playback of a compiled pattern.
+/// - `seq.stop(handle)` stops one sequence and releases its voices.
+/// - `seq.stop_all()` stops every sequence and releases their voices.
+/// - `seq.step(handle) -> n` returns the current shared step index for a
+///   playing sequence, safe to poll every frame.
+fn parse_token_table(token_tbl: &LuaTable, track_name: &str) -> LuaResult<Vec<crate::seq::Step>> {
+    use crate::seq::{Step, StepParams, parse_note_token};
+
+    let mut steps = Vec::new();
+    for pair in token_tbl.pairs::<LuaValue, LuaValue>() {
+        let (_idx, val) = pair?;
+        let step = match val {
+            LuaValue::String(s) => {
+                let token = s.to_string_lossy();
+                parse_note_token(&token).map_err(|e| {
+                    LuaError::RuntimeError(format!("seq.compile: track '{}': {}", track_name, e))
+                })?
+            }
+            LuaValue::Table(override_tbl) => {
+                let note_token: String = override_tbl.get("note").map_err(|e| {
+                    LuaError::RuntimeError(format!(
+                        "seq.compile: track '{}': token-override table missing 'note' field: {}",
+                        track_name, e
+                    ))
+                })?;
+                let base_step = parse_note_token(&note_token).map_err(|e| {
+                    LuaError::RuntimeError(format!("seq.compile: track '{}': {}", track_name, e))
+                })?;
+
+                let volume: Option<f32> = override_tbl.get("volume")?;
+                let slide: Option<bool> = override_tbl.get("slide")?;
+
+                match base_step {
+                    Step::Pitch(freq, _) => Step::Pitch(freq, StepParams { volume, slide }),
+                    Step::Rest => Step::Rest,
+                    Step::Tie => Step::Tie,
+                }
+            }
+            _ => {
+                return Err(LuaError::RuntimeError(format!(
+                    "seq.compile: track '{}': token must be a string or override table",
+                    track_name
+                )));
+            }
+        };
+        steps.push(step);
+    }
+
+    if steps.is_empty() {
+        return Err(LuaError::RuntimeError(format!(
+            "seq.compile: track '{}' token table is empty",
+            track_name
+        )));
+    }
+
+    Ok(steps)
+}
+
+fn register_seq_api(lua: &Lua) -> LuaResult<()> {
+    use std::collections::BTreeMap;
+
+    use crate::audio_engine::{Bus, Event, engine};
+    use crate::seq::{
+        SynthPatch, compile_multi_track_pattern, compile_multi_track_pattern_with_steps,
+        compile_pattern,
+    };
+
+    let seq_tbl: LuaTable = lua.globals().get("seq")?;
+
+    let compile = lua.create_function(|_, (pattern, opts): (LuaValue, LuaTable)| {
+        let bpm: f32 = opts.get::<Option<f32>>("bpm")?.unwrap_or(120.0);
+        let steps_per_beat: f32 = opts.get::<Option<f32>>("steps_per_beat")?.unwrap_or(4.0);
+        let looping: bool = opts.get::<Option<bool>>("loop")?.unwrap_or(true);
+
+        let bus_str: Option<String> = opts.get("bus")?;
+        let bus = match bus_str.as_deref() {
+            Some("sfx") => Bus::Sfx,
+            Some("music") | None => Bus::Music,
+            Some(s) => return Err(LuaError::RuntimeError(format!("unknown bus: {}", s))),
+        };
+
+        let parse_patch = |patch_tbl_opt: Option<LuaTable>| -> SynthPatch {
+            let wave: u32 = patch_tbl_opt
+                .as_ref()
+                .and_then(|t| t.get::<Option<i32>>("wave").ok().flatten())
+                .unwrap_or(0) as u32;
+            let attack: u32 = patch_tbl_opt
+                .as_ref()
+                .and_then(|t| t.get::<Option<f32>>("attack").ok().flatten())
+                .unwrap_or(4.0) as u32;
+            let hold: u32 = patch_tbl_opt
+                .as_ref()
+                .and_then(|t| t.get::<Option<f32>>("hold").ok().flatten())
+                .unwrap_or(0.0) as u32;
+            let decay: u32 = patch_tbl_opt
+                .as_ref()
+                .and_then(|t| t.get::<Option<f32>>("decay").ok().flatten())
+                .unwrap_or(100.0) as u32;
+            let sustain: f32 = patch_tbl_opt
+                .as_ref()
+                .and_then(|t| t.get::<Option<f32>>("sustain").ok().flatten())
+                .unwrap_or(0.0);
+            let release: u32 = patch_tbl_opt
+                .as_ref()
+                .and_then(|t| t.get::<Option<f32>>("release").ok().flatten())
+                .unwrap_or(10.0) as u32;
+            let volume: f32 = patch_tbl_opt
+                .as_ref()
+                .and_then(|t| t.get::<Option<f32>>("volume").ok().flatten())
+                .unwrap_or(0.5);
+
+            SynthPatch {
+                wave,
+                attack,
+                hold,
+                decay,
+                sustain,
+                release,
+                volume,
+            }
+        };
+
+        let compiled = match pattern {
+            LuaValue::String(s) => {
+                let pattern_string = s.to_string_lossy();
+                let patch_tbl_opt: Option<LuaTable> = opts.get("patch")?;
+                let patch = parse_patch(patch_tbl_opt);
+                compile_pattern(&pattern_string, bpm, steps_per_beat, patch, looping, bus)
+            }
+            LuaValue::Table(track_tbl) => {
+                let mut string_tracks = BTreeMap::new();
+                let mut step_tracks = BTreeMap::new();
+                for pair in track_tbl.pairs::<LuaValue, LuaValue>() {
+                    let (k, v) = pair?;
+                    let key = match k {
+                        LuaValue::String(s) => s.to_string_lossy().to_string(),
+                        _ => {
+                            return Err(LuaError::RuntimeError(
+                                "seq.compile: track names must be strings".to_string(),
+                            ));
+                        }
+                    };
+                    match v {
+                        LuaValue::String(s) => {
+                            string_tracks.insert(key, s.to_string_lossy().to_string());
+                        }
+                        LuaValue::Table(token_tbl) => {
+                            let steps = parse_token_table(&token_tbl, &key)?;
+                            step_tracks.insert(key, steps);
+                        }
+                        _ => {
+                            return Err(LuaError::RuntimeError(format!(
+                                "seq.compile: track '{}' must be a step string or token table",
+                                key
+                            )));
+                        }
+                    }
+                }
+
+                let patches_tbl: Option<LuaTable> = opts.get("patches")?;
+                let patches_tbl = patches_tbl.ok_or_else(|| {
+                    LuaError::RuntimeError(
+                        "seq.compile: multi-track patterns require opts.patches".to_string(),
+                    )
+                })?;
+
+                let mut patches = BTreeMap::new();
+                for pair in patches_tbl.pairs::<LuaValue, LuaValue>() {
+                    let (k, v) = pair?;
+                    let key = match k {
+                        LuaValue::String(s) => s.to_string_lossy().to_string(),
+                        _ => {
+                            return Err(LuaError::RuntimeError(
+                                "seq.compile: patch names must be strings".to_string(),
+                            ));
+                        }
+                    };
+                    let patch_tbl = match v {
+                        LuaValue::Table(t) => t,
+                        _ => {
+                            return Err(LuaError::RuntimeError(format!(
+                                "seq.compile: patch '{}' must be a table",
+                                key
+                            )));
+                        }
+                    };
+                    patches.insert(key, parse_patch(Some(patch_tbl)));
+                }
+
+                if step_tracks.is_empty() {
+                    compile_multi_track_pattern(
+                        &string_tracks,
+                        bpm,
+                        steps_per_beat,
+                        &patches,
+                        looping,
+                        bus,
+                    )
+                } else if string_tracks.is_empty() {
+                    compile_multi_track_pattern_with_steps(
+                        &step_tracks,
+                        bpm,
+                        steps_per_beat,
+                        &patches,
+                        looping,
+                        bus,
+                    )
+                } else {
+                    return Err(LuaError::RuntimeError(
+                        "seq.compile: cannot mix step strings and token tables in a single pattern"
+                            .to_string(),
+                    ));
+                }
+            }
+            _ => Err(crate::seq::ParseError {
+                message: "seq.compile: pattern must be a string or table".to_string(),
+            }),
+        };
+
+        match compiled {
+            Ok(pattern) => {
+                let handle = crate::seq_engine::compile_and_add(pattern);
+                Ok(handle.id())
+            }
+            Err(e) => Err(LuaError::RuntimeError(e.to_string())),
+        }
+    })?;
+    seq_tbl.set(
+        "compile",
+        wrap(lua, compile, "seq.compile", &["any", "table"])?,
+    )?;
+
+    let play = lua.create_function(|_, id: u64| {
+        let handle = crate::seq::SeqHandle::new(id);
+        crate::seq_engine::play(handle);
+        Ok(())
+    })?;
+    seq_tbl.set("play", wrap(lua, play, "seq.play", &["number"])?)?;
+
+    let stop = lua.create_function(|_, id: u64| {
+        let handle = crate::seq::SeqHandle::new(id);
+        let _ = crate::seq_engine::stop(handle);
+        engine().post(Event::StopOwner { owner: id });
+        Ok(())
+    })?;
+    seq_tbl.set("stop", wrap(lua, stop, "seq.stop", &["number"])?)?;
+
+    let stop_all = lua.create_function(|_, ()| {
+        for id in crate::seq_engine::stop_all() {
+            engine().post(Event::StopOwner { owner: id });
+        }
+        Ok(())
+    })?;
+    seq_tbl.set("stop_all", wrap(lua, stop_all, "seq.stop_all", &[])?)?;
+
+    let step = lua.create_function(|_, id: u64| {
+        let handle = crate::seq::SeqHandle::new(id);
+        Ok(crate::seq_engine::current_step(handle) as u64)
+    })?;
+    seq_tbl.set("step", wrap(lua, step, "seq.step", &["number"])?)?;
+
+    Ok(())
+}
+
 /// Installs `usagi.save(t)` and `usagi.load()` against the resolved
 /// `game_id`. Resolution happens once at session creation via
 /// `GameId::resolve` (preferring `_config().game_id`, falling back to
@@ -1045,6 +1314,8 @@ impl Session {
         crate::audio_engine::engine().set_music_volume(settings.music_volume);
         register_synth_api(&lua)
             .map_err(|e| crate::Error::Cli(format!("registering synth.* API: {e}")))?;
+        register_seq_api(&lua)
+            .map_err(|e| crate::Error::Cli(format!("registering seq API: {e}")))?;
 
         let shader = Rc::new(std::cell::RefCell::new(ShaderManager::new()));
         register_shader_api(&lua, &shader)
@@ -1227,12 +1498,55 @@ impl Session {
         if self.pause.just_opened() {
             self.music.borrow_mut().pause();
             crate::audio_engine::engine().set_paused(true);
+            crate::seq_engine::set_paused_all(true);
         }
         if self.pause.just_closed() {
             self.music.borrow_mut().resume();
             crate::audio_engine::engine().set_paused(false);
+            crate::seq_engine::set_paused_all(false);
         }
         self.music.borrow_mut().update();
+
+        let (note_ons, ended_seq_ids) = crate::seq_engine::advance(dt);
+        for (seq_id, note_on) in note_ons {
+            use crate::audio_engine::{Event, Patch, engine};
+            use crate::modulator::ModShape;
+
+            let id = engine().next_id();
+            crate::seq_engine::register_track_voice(seq_id, note_on.track.clone(), id);
+            let spec = crate::synth::SynthSpec::new(
+                note_on.patch.wave as i32,
+                note_on.freq.round() as i32,
+                0,
+                0.5,
+            );
+            engine().post(Event::NoteOn(Patch {
+                id,
+                owner: note_on.owner,
+                spec,
+                freq_hz: note_on.freq,
+                volume: note_on.patch.volume,
+                shape: if note_on.patch.sustain > 0.0 {
+                    ModShape::Adsr
+                } else {
+                    ModShape::Ahd
+                },
+                env: crate::audio_engine::EnvSpec {
+                    attack_ms: note_on.patch.attack as f32,
+                    hold_ms: note_on.patch.hold as f32,
+                    decay_ms: note_on.patch.decay as f32,
+                    sustain: note_on.patch.sustain,
+                    release_ms: note_on.patch.release as f32,
+                },
+                slide_semitones: 0.0,
+                slide_ms: note_on.patch.decay as f32,
+                bus: note_on.bus,
+            }));
+        }
+        for seq_id in ended_seq_ids {
+            crate::audio_engine::engine()
+                .post(crate::audio_engine::Event::StopOwner { owner: seq_id });
+        }
 
         if self.pause.open {
             self.run_draw(dt, fps);
@@ -1361,6 +1675,7 @@ impl Session {
                     self.update = self.lua.globals().get("_update").ok();
                     self.draw = self.lua.globals().get("_draw").ok();
                     self.last_error = None;
+                    crate::seq_engine::stop_all();
                 }
                 Err(e) => {
                     let msg = format!("reload: {}", e);
@@ -1430,6 +1745,7 @@ impl Session {
         self.effects.borrow_mut().reset();
         // Release held synth voices so a sustained tone doesn't survive the wipe.
         crate::audio_engine::engine().post(crate::audio_engine::Event::StopAll);
+        crate::seq_engine::stop_all();
         // Wipe Lua-registered pause-menu items so the next `_init()`
         // starts from a clean slate. Scripts that register in `_init`
         // would otherwise accumulate duplicates across resets.

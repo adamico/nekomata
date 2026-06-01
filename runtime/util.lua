@@ -207,4 +207,97 @@ function util.circ_rect_overlap(c, r)
   return dx * dx + dy * dy < c.r * c.r
 end
 
+-- MIDI note to frequency (Hz). A4 = 440 Hz, 12-tone equal temperament.
+-- Pass -1 or nil for MIDI 69 to get 440. Negative MIDI clamps to 0.
+function util.midi_to_freq(midi)
+  midi = midi or 69
+  local a4_midi = 69
+  local a4_freq = 440.0
+  local semitone_offset = midi - a4_midi
+  return a4_freq * (2.0 ^ (semitone_offset / 12.0))
+end
+
+-- Parse a scientific-pitch note name to frequency (Hz). Supports:
+-- note letters A-G (upper or lower), optional accidental (#/b), octave digit.
+-- Rest token "-" or nil returns 0. A4 = 440 Hz.
+-- Errors on invalid names: bad letter, missing octave, double accidental.
+function util.note(name)
+  if name == "-" or name == nil then
+    return 0
+  end
+
+  if type(name) ~= "string" then
+    error(
+      string.format("util.note: arg must be a string or '-', got %s", type(name)),
+      2
+    )
+  end
+
+  if name == "" then
+    error("util.note: empty note name", 2)
+  end
+
+  local letter = name:sub(1, 1):upper()
+  if not string.match(letter, "[A-G]") then
+    error(
+      string.format("util.note: invalid note '%s' - must start with A-G", name),
+      2
+    )
+  end
+
+  local note_offsets = {
+    A = 9,
+    B = 11,
+    C = 0,
+    D = 2,
+    E = 4,
+    F = 5,
+    G = 7,
+  }
+  local note_offset = note_offsets[letter]
+
+  local rest = name:sub(2)
+  local accidental = 0
+  local octave_str = rest
+
+  -- Parse accidentals
+  while octave_str ~= "" do
+    local first = octave_str:sub(1, 1)
+    if first == "#" then
+      accidental = accidental + 1
+      octave_str = octave_str:sub(2)
+    elseif first == "b" then
+      accidental = accidental - 1
+      octave_str = octave_str:sub(2)
+    else
+      break
+    end
+  end
+
+  if math.abs(accidental) > 1 then
+    error(
+      string.format("util.note: invalid note '%s' - double accidentals not allowed", name),
+      2
+    )
+  end
+
+  if octave_str == "" then
+    error(
+      string.format("util.note: invalid note '%s' - missing octave", name),
+      2
+    )
+  end
+
+  local octave = tonumber(octave_str)
+  if not octave then
+    error(
+      string.format("util.note: invalid octave in '%s' - must be a number", name),
+      2
+    )
+  end
+
+  local midi = 12 * (octave + 1) + note_offset + accidental
+  return util.midi_to_freq(midi)
+end
+
 return util

@@ -6,52 +6,28 @@
 --   LEFT / RIGHT : walk
 --   BTN1 (Z / A) : jump
 --
--- Land on platforms, grab the coins. Every sound is synthesized live. The
--- effects use synth.sfx (they ride the pause-menu SFX slider) and the music
--- uses synth.music (rides the MUSIC slider), so a player's volume sliders
--- attenuate the right sounds:
---   jump  : synth.sfx,   square slides UP   -> classic "boing"
---   land  : synth.sfx,   square slide DOWN + a noise burst -> a short thud
---   coin  : synth.sfx,   two quick blips a fifth apart -> pickup jingle
---   bass  : synth.music, a step-sequenced square riff
---   pad   : synth.music, a sustained saw chord progression (Am -> Em)
+-- Land on platforms, grab the coins. Every sound is synthesized live:
+--   jump  : square, slides UP   -> classic "boing"
+--   land  : square slide DOWN + a noise burst -> a short thud
+--   coin  : two quick blips a fifth apart -> pickup jingle
+--   bass  : a step-sequenced square riff
+--   pad   : a sustained saw chord progression (Am -> Em)
 
 local GRAVITY = 520   -- px/s^2
 local MOVE_SPEED = 90 -- px/s
 local JUMP_VEL = -250 -- px/s (negative = up)
 
--- Equal-temperament frequency for a MIDI note (69 = A4 = 440 Hz).
-local function midi_to_freq(midi)
-  return 440 * 2 ^ ((midi - 69) / 12)
+-- Local string helpers: split a delimited string into trimmed tokens, join back.
+local function split(s, sep)
+  local out = {}
+  for tok in s:gmatch("[^" .. sep .. "]+") do
+    out[#out + 1] = tok:match("^%s*(.-)%s*$") -- trim
+  end
+  return out
 end
 
--- Semitone offset within an octave for each natural note name.
-local NOTE_SEMITONES = { C = 0, D = 2, E = 4, F = 5, G = 7, A = 9, B = 11 }
-
--- Parse a note name like "A2", "C#4", "Eb3" into a frequency in Hz. A rest is
--- written as "-" (or nil / 0) and returns 0. Octave is scientific pitch
--- notation: C4 = middle C, A4 = 440 Hz.
-local function note(name)
-  if not name or name == "-" or name == 0 then return 0 end
-  local letter, accidental, octave = name:match("^([A-Ga-g])([#b]?)(%-?%d+)$")
-  assert(letter, "bad note name: " .. tostring(name))
-  local semitone = NOTE_SEMITONES[letter:upper()]
-  if accidental == "#" then
-    semitone = semitone + 1
-  elseif accidental == "b" then
-    semitone = semitone - 1
-  end
-  local midi = (tonumber(octave) + 1) * 12 + semitone
-  return midi_to_freq(midi)
-end
-
--- Convert a list of note names to a list of frequencies, in order.
-local function notes(names)
-  local freqs = {}
-  for i, name in ipairs(names) do
-    freqs[i] = note(name)
-  end
-  return freqs
+local function join(t, sep)
+  return table.concat(t, sep)
 end
 
 -- One-shot synth sfx. Each is a single synth.sfx call; `slide` is what gives
@@ -71,47 +47,9 @@ local function sfx_coin()
   synth.sfx({ wave = synth.SQUARE, freq = 1320, slide = 7, slide_ms = 60, volume = 0.3, attack = 60, decay = 90 })
 end
 
--- A bass riff as a step sequencer. Written as note names; "-" is a rest.
-local BASS_NAMES = {
-  "A2", "-", "A2", "-", "A2", "C3", "D3", "-",
-  "A2", "-", "A2", "-", "C3", "D3", "E3", "-",
-  "E2", "-", "E2", "-", "E3", "D3", "C3", "-",
-  "E2", "-", "E2", "-", "D3", "C3", "B2", "-",
-}
-local BASS_STEPS = notes(BASS_NAMES)
-local STEP_SECONDS = 0.18 -- time per step (~133 BPM in 8ths)
-local STEPS_PER_BAR = 8
-
--- A sustained pad chord progression, each chord held for `bars`. The ADSR
--- voices start once and retune on each chord change, so the pad glides
--- between chords instead of re-attacking.
-local PAD_PROG = {
-  { names = { "A3", "C4", "E4" }, bars = 2 },
-  { names = { "E3", "G3", "D4" }, bars = 2 },
-}
--- Derive each chord's frequencies from its note names.
-for _, entry in ipairs(PAD_PROG) do
-  entry.chord = notes(entry.names)
-end
-local PAD_VOLUME = 0.1 -- per voice; two voices + bass must not clip the mix
-
--- Per-step chord-index lookup so the pad rides the same clock as the bass.
--- PAD_BY_STEP[step] = which PAD_PROG entry sounds on that step.
-local PAD_BY_STEP = {}
-do
-  local step = 1
-  for chord_index, entry in ipairs(PAD_PROG) do
-    for _ = 1, entry.bars * STEPS_PER_BAR do
-      PAD_BY_STEP[step] = chord_index
-      step = step + 1
-    end
-  end
-end
--- The whole song loops over the longer of bass / pad, in steps.
-local SONG_STEPS = math.max(#BASS_STEPS, #PAD_BY_STEP)
-
--- Per-instrument activity meters: each spikes to 1 when its instrument sounds
--- and decays to 0, drawn as a pulsing bar (see draw_meters). Listed top-down.
+-- Per-instrument activity meters. Each one spikes to 1 when its instrument
+-- sounds and decays back to 0, drawn as a pulsing bar (see draw_meters). The
+-- order here is the draw order, top to bottom.
 local METERS = {
   { key = "pad",  label = "PAD",  color = gfx.COLOR_INDIGO },
   { key = "bass", label = "BASS", color = gfx.COLOR_ORANGE },
@@ -122,24 +60,47 @@ local METERS = {
 local METER_DECAY = 3.5       -- units/sec; how fast a meter falls back to 0
 local PAD_SUSTAIN_LEVEL = 0.5 -- the pad is sustained, so its meter rests here
 
+local BASS_SEQ = "\
+  A2, -, A2, -, A2, C3, D3, -, \
+  A2, -, A2, -, C3, D3, E3, -, \
+  E2, -, E2, -, E3, D3, C3, -, \
+  E2, -, E2, -, D3, C3, B2, - \
+"
+
+-- Indexable note array for the meter, derived from BASS_SEQ (one source).
+local BASS_NOTE_NAMES = split(BASS_SEQ, ",")
+
+local PAD_CHORDS = { { "A3", "C4", "E4" }, { "E3", "G3", "D4" } }
+local PAD_CHORD_STEPS = 16 -- steps each chord is held
+
+-- One pad voice: the v-th note of each chord, struck then held with ties.
+-- Three voices (one per chord tone) make the pad polyphonic.
+local function pad_part(v)
+  local steps = {}
+  for _, chord in ipairs(PAD_CHORDS) do
+    steps[#steps + 1] = chord[v]
+    for _ = 2, PAD_CHORD_STEPS do
+      steps[#steps + 1] = "&"
+    end
+  end
+  return join(steps, ", ")
+end
+
+local PAD_PARTS = { pad_part(1), pad_part(2), pad_part(3) }
+
+-- Shared patch for all three pad voices.
+local PAD_PATCH = {
+  wave = synth.SAW,
+  volume = 0.1,
+  attack = 400,
+  decay = 200,
+  sustain = 0.9,
+  release = 600,
+}
+
 -- Spike an instrument's meter to full (call when it sounds).
 local function bump(key)
   State.meters[key] = 1
-end
-
--- Play one bass note. AHD (default shape) self-terminates after attack+hold+
--- decay, so each step ends on its own -- no synth.stop bookkeeping. `decay`
--- sets how long the note rings.
-local function bass_note(freq)
-  if freq <= 0 then return end -- rest
-  synth.music({
-    wave = synth.SQUARE,
-    freq = freq,
-    volume = 0.25,
-    attack = 4,
-    hold = 40,
-    decay = 120,
-  })
 end
 
 local function reset_player()
@@ -166,7 +127,33 @@ function _config()
 end
 
 function _init()
+  seq.stop_all()
   State = {}
+
+  State.Seq = seq.compile({
+    bass = BASS_SEQ,
+    pad1 = PAD_PARTS[1],
+    pad2 = PAD_PARTS[2],
+    pad3 = PAD_PARTS[3],
+  }, {
+    bpm = 167,
+    steps_per_beat = 2,
+    loop = true,
+    bus = "music",
+    patches = {
+      bass = {
+        wave = synth.SQUARE,
+        volume = 0.25,
+        attack = 4,
+        hold = 40,
+        decay = 120,
+      },
+      pad1 = PAD_PATCH,
+      pad2 = PAD_PATCH,
+      pad3 = PAD_PATCH,
+    }
+  })
+  seq.play(State.Seq)
 
   State.Ground = { x = 0, y = usagi.GAME_H - 10, w = usagi.GAME_W, h = 10 }
   State.Platforms = {
@@ -183,33 +170,12 @@ function _init()
   State.Score = 0
   reset_player()
 
-  -- One master song clock drives both bass and pad, so they stay locked.
-  State.step = 1
-  State.step_timer = 0
-
   -- Per-instrument activity meters, all idle to start.
   State.meters = {}
   for _, m in ipairs(METERS) do
     State.meters[m.key] = 0
   end
-  State.bass_label = "-" -- last bass note played, shown in its meter row
-
-  -- Pad: start one held ADSR voice per chord tone of the first chord. These
-  -- ids persist; we retune them on chord changes rather than restarting.
-  State.pad_chord = PAD_BY_STEP[1]
-  State.pad_voices = {}
-  for i, freq in ipairs(PAD_PROG[State.pad_chord].chord) do
-    State.pad_voices[i] = synth.music({
-      wave = synth.SAW,
-      shape = synth.ADSR,
-      freq = freq,
-      volume = PAD_VOLUME,
-      attack = 400, -- slow swell = pad
-      decay = 200,
-      sustain = 0.9,
-      release = 600,
-    })
-  end
+  State.last_step = 0
 end
 
 -- True when player's box overlaps a rect.
@@ -218,31 +184,13 @@ local function overlaps(px, py, pw, ph, r)
 end
 
 function _update(dt)
-  -- Master song clock: every STEP_SECONDS fire this step's bass note and, on a
-  -- chord change, glide the pad. Both read the same `step`, so they stay synced.
-  State.step_timer = State.step_timer + dt
-  if State.step_timer >= STEP_SECONDS then
-    State.step_timer = State.step_timer - STEP_SECONDS
-
-    local bass_i = (State.step - 1) % #BASS_STEPS + 1
-    bass_note(BASS_STEPS[bass_i])
-    if BASS_STEPS[bass_i] > 0 then
+  local step = seq.step(State.Seq)
+  if step ~= State.last_step then
+    State.last_step = step
+    if BASS_NOTE_NAMES[step % #BASS_NOTE_NAMES + 1] ~= "-" then
       bump("bass")
-      State.bass_label = BASS_NAMES[bass_i] -- last note played, for the meter
     end
-
-    local chord = PAD_BY_STEP[(State.step - 1) % #PAD_BY_STEP + 1]
-    if chord ~= State.pad_chord then
-      State.pad_chord = chord
-      for i, freq in ipairs(PAD_PROG[chord].chord) do
-        synth.set_freq(State.pad_voices[i], freq)
-      end
-      bump("pad") -- flash only when the chord actually changes
-    end
-
-    State.step = State.step % SONG_STEPS + 1
   end
-
   -- Decay every meter toward 0.
   for _, m in ipairs(METERS) do
     State.meters[m.key] = math.max(0, State.meters[m.key] - METER_DECAY * dt)
@@ -346,18 +294,16 @@ local function draw_meters()
     if lit then
       gfx.rect_fill(x, y, math.floor(bar_w * level), 5, m.color)
     end
-    -- The notes this instrument is sounding, laid out across the row: the
-    -- pad shows its whole chord, the bass its last note.
+    -- Notes sounding now, shown after the bar: pad shows its chord, bass its note.
     local row_notes
     if m.key == "pad" then
-      row_notes = PAD_PROG[State.pad_chord].names
+      local pad_steps = #PAD_CHORDS * PAD_CHORD_STEPS
+      row_notes = PAD_CHORDS[math.floor((seq.step(State.Seq) % pad_steps) / PAD_CHORD_STEPS) + 1]
     elseif m.key == "bass" then
-      row_notes = { State.bass_label }
+      row_notes = { BASS_NOTE_NAMES[seq.step(State.Seq) % #BASS_NOTE_NAMES + 1] }
     end
     if row_notes then
-      for i, n in ipairs(row_notes) do
-        gfx.text(n, x + bar_w + 6 + (i - 1) * 16, y - 4, color)
-      end
+      gfx.text(join(row_notes, " "), x + bar_w + 6, y - 4, color)
     end
     y += 11
   end

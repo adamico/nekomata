@@ -37,6 +37,8 @@ mod preprocess;
 mod project_name;
 mod render;
 mod save;
+mod seq;
+mod seq_engine;
 mod session;
 mod shader;
 mod synth;
