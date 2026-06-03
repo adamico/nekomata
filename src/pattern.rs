@@ -18,42 +18,16 @@ pub enum Step {
 pub struct Track {
     pub name: String,
     pub steps: Vec<Step>,
-    pub patch: SynthPatch,
+    pub patch: crate::audio_engine::PatchOpts,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub struct NoteOn {
-    pub owner: u64,
     #[allow(dead_code)]
-    pub track: String,
-    pub freq: f32,
-    pub patch: SynthPatch,
+    pub owner: u64,
+    pub track_name_hash: u64,
+    pub patch: crate::audio_engine::PatchOpts,
     pub bus: crate::audio_engine::Bus,
-}
-
-#[derive(Debug, Clone)]
-pub struct SynthPatch {
-    pub wave: u32,
-    pub attack: u32,
-    pub hold: u32,
-    pub decay: u32,
-    pub sustain: f32,
-    pub release: u32,
-    pub volume: f32,
-}
-
-impl Default for SynthPatch {
-    fn default() -> Self {
-        Self {
-            wave: 0,
-            attack: 0,
-            hold: 0,
-            decay: 100,
-            sustain: 0.0,
-            release: 10,
-            volume: 0.5,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,14 +69,21 @@ impl Pattern {
             };
 
             if let Step::Pitch(freq, params) = track.steps[track_step_idx] {
-                let mut patch = track.patch.clone();
+                let mut patch = track.patch;
+                patch.freq_hz = Some(freq);
                 if let Some(vol) = params.volume {
-                    patch.volume = vol;
+                    patch.volume = Some(vol);
                 }
+                let track_name_hash = {
+                    use std::collections::hash_map::DefaultHasher;
+                    use std::hash::{Hash, Hasher};
+                    let mut hasher = DefaultHasher::new();
+                    track.name.hash(&mut hasher);
+                    hasher.finish()
+                };
                 notes.push(NoteOn {
                     owner,
-                    track: track.name.clone(),
-                    freq,
+                    track_name_hash,
                     patch,
                     bus: self.bus,
                 });
@@ -361,7 +342,7 @@ pub fn compile_pattern(
     step_string: &str,
     bpm: f32,
     steps_per_beat: f32,
-    patch: SynthPatch,
+    patch: crate::audio_engine::PatchOpts,
     looping: bool,
     bus: crate::audio_engine::Bus,
 ) -> Result<Pattern, ParseError> {
@@ -378,7 +359,7 @@ pub fn compile_multi_track_pattern(
     track_steps: &BTreeMap<String, String>,
     bpm: f32,
     steps_per_beat: f32,
-    patches: &BTreeMap<String, SynthPatch>,
+    patches: &BTreeMap<String, crate::audio_engine::PatchOpts>,
     looping: bool,
     bus: crate::audio_engine::Bus,
 ) -> Result<Pattern, ParseError> {
@@ -424,10 +405,19 @@ pub fn compile_multi_track_pattern(
             });
         }
 
+        let mut patch = *patches.get(track_name).unwrap();
+        if patch.shape.is_none() {
+            patch.shape = Some(if patch.sustain.is_some_and(|s| s > 0.0) {
+                1
+            } else {
+                0
+            });
+        }
+
         tracks.push(Track {
             name: track_name.clone(),
             steps,
-            patch: patches.get(track_name).unwrap().clone(),
+            patch,
         });
     }
 
@@ -445,7 +435,7 @@ pub fn compile_multi_track_pattern_with_steps(
     track_steps: &BTreeMap<String, Vec<Step>>,
     bpm: f32,
     steps_per_beat: f32,
-    patches: &BTreeMap<String, SynthPatch>,
+    patches: &BTreeMap<String, crate::audio_engine::PatchOpts>,
     looping: bool,
     bus: crate::audio_engine::Bus,
 ) -> Result<Pattern, ParseError> {
@@ -490,10 +480,19 @@ pub fn compile_multi_track_pattern_with_steps(
             });
         }
 
+        let mut patch = *patches.get(track_name).unwrap();
+        if patch.shape.is_none() {
+            patch.shape = Some(if patch.sustain.is_some_and(|s| s > 0.0) {
+                1
+            } else {
+                0
+            });
+        }
+
         tracks.push(Track {
             name: track_name.clone(),
             steps: steps.clone(),
-            patch: patches.get(track_name).unwrap().clone(),
+            patch,
         });
     }
 
@@ -509,8 +508,25 @@ pub fn compile_multi_track_pattern_with_steps(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::audio_engine::Bus;
+    use crate::audio_engine::{Bus, PatchOpts};
     use std::collections::BTreeMap;
+
+    fn default_patch() -> PatchOpts {
+        PatchOpts {
+            wave: Some(0),
+            freq_hz: None,
+            volume: Some(0.5),
+            param: None,
+            shape: None,
+            attack_ms: Some(4.0),
+            hold_ms: Some(0.0),
+            decay_ms: Some(100.0),
+            sustain: Some(0.0),
+            release_ms: Some(10.0),
+            slide_semitones: None,
+            slide_ms: None,
+        }
+    }
 
     #[test]
     fn pitch_core_a4_is_440hz() {
@@ -612,7 +628,7 @@ mod tests {
 
     #[test]
     fn compile_pattern_valid() {
-        let patch = SynthPatch::default();
+        let patch = default_patch();
         let pattern = compile_pattern("A4, -, C#4", 120.0, 4.0, patch, true, Bus::Music).unwrap();
         assert_eq!(pattern.tracks.len(), 1);
         assert_eq!(pattern.tracks[0].steps.len(), 3);
@@ -623,43 +639,43 @@ mod tests {
 
     #[test]
     fn compile_pattern_rejects_invalid_bpm() {
-        let patch = SynthPatch::default();
+        let patch = default_patch();
         assert!(compile_pattern("A4", 0.0, 4.0, patch, false, Bus::Music).is_err());
-        let patch = SynthPatch::default();
+        let patch = default_patch();
         assert!(compile_pattern("A4", -10.0, 4.0, patch, false, Bus::Music).is_err());
     }
 
     #[test]
     fn compile_pattern_rejects_invalid_steps_per_beat() {
-        let patch = SynthPatch::default();
+        let patch = default_patch();
         assert!(compile_pattern("A4", 120.0, 0.0, patch, false, Bus::Music).is_err());
-        let patch = SynthPatch::default();
+        let patch = default_patch();
         assert!(compile_pattern("A4", 120.0, -2.0, patch, false, Bus::Music).is_err());
     }
 
     #[test]
     fn compile_pattern_rejects_empty_pattern() {
-        let patch = SynthPatch::default();
+        let patch = default_patch();
         assert!(compile_pattern("", 120.0, 4.0, patch, false, Bus::Music).is_err());
     }
 
     #[test]
     fn pattern_step_duration() {
-        let patch = SynthPatch::default();
+        let patch = default_patch();
         let pattern = compile_pattern("A4, -, C#4", 60.0, 1.0, patch, false, Bus::Music).unwrap();
         assert!((pattern.step_duration_seconds() - 1.0).abs() < 0.001);
     }
 
     #[test]
     fn pattern_step_duration_with_steps_per_beat() {
-        let patch = SynthPatch::default();
+        let patch = default_patch();
         let pattern = compile_pattern("A4, -, C#4", 60.0, 4.0, patch, false, Bus::Music).unwrap();
         assert!((pattern.step_duration_seconds() - 0.25).abs() < 0.001);
     }
 
     #[test]
     fn pattern_total_duration() {
-        let patch = SynthPatch::default();
+        let patch = default_patch();
         let pattern = compile_pattern("A4, -, C#4", 60.0, 2.0, patch, false, Bus::Music).unwrap();
         let step_dur = 60.0 / (60.0 * 2.0);
         let expected = step_dur * 3.0;
@@ -673,7 +689,7 @@ mod tests {
         tracks.insert("lead".to_string(), "E4, -".to_string());
 
         let mut patches = BTreeMap::new();
-        patches.insert("bass".to_string(), SynthPatch::default());
+        patches.insert("bass".to_string(), default_patch());
 
         let err = compile_multi_track_pattern(&tracks, 120.0, 4.0, &patches, true, Bus::Music)
             .unwrap_err();
@@ -686,8 +702,8 @@ mod tests {
         tracks.insert("bass".to_string(), "A2, -".to_string());
 
         let mut patches = BTreeMap::new();
-        patches.insert("bass".to_string(), SynthPatch::default());
-        patches.insert("leed".to_string(), SynthPatch::default());
+        patches.insert("bass".to_string(), default_patch());
+        patches.insert("leed".to_string(), default_patch());
 
         let err = compile_multi_track_pattern(&tracks, 120.0, 4.0, &patches, true, Bus::Music)
             .unwrap_err();
@@ -704,8 +720,8 @@ mod tests {
         tracks.insert("lead".to_string(), "E4, G4".to_string());
 
         let mut patches = BTreeMap::new();
-        patches.insert("bass".to_string(), SynthPatch::default());
-        patches.insert("lead".to_string(), SynthPatch::default());
+        patches.insert("bass".to_string(), default_patch());
+        patches.insert("lead".to_string(), default_patch());
 
         let pattern =
             compile_multi_track_pattern(&tracks, 60.0, 1.0, &patches, true, Bus::Music).unwrap();
@@ -716,8 +732,18 @@ mod tests {
 
         let note_ons = clock.current_note_ons(0);
         assert_eq!(note_ons.len(), 2);
-        assert!(note_ons.iter().any(|n| n.track == "bass"));
-        assert!(note_ons.iter().any(|n| n.track == "lead"));
+        let freqs: Vec<f32> = note_ons.iter().filter_map(|n| n.patch.freq_hz).collect();
+        assert_eq!(freqs.len(), 2);
+        assert!(
+            freqs
+                .iter()
+                .any(|&f| (f - note_to_freq('C', 0, 3)).abs() < 0.01)
+        );
+        assert!(
+            freqs
+                .iter()
+                .any(|&f| (f - note_to_freq('G', 0, 4)).abs() < 0.01)
+        );
     }
 
     #[test]
@@ -727,8 +753,8 @@ mod tests {
         tracks.insert("lead".to_string(), "E4, G4, B4".to_string());
 
         let mut patches = BTreeMap::new();
-        patches.insert("bass".to_string(), SynthPatch::default());
-        patches.insert("lead".to_string(), SynthPatch::default());
+        patches.insert("bass".to_string(), default_patch());
+        patches.insert("lead".to_string(), default_patch());
 
         let pattern =
             compile_multi_track_pattern(&tracks, 60.0, 1.0, &patches, true, Bus::Music).unwrap();
@@ -737,27 +763,25 @@ mod tests {
         clock.advance(2.01);
         assert_eq!(clock.current_step, 2);
 
-        // Step 2 on a shared clock: bass wraps (len 2 -> idx 0), lead stays
-        // on idx 2 (len 3).
         let note_ons = clock.current_note_ons(0);
-        let bass_freq = note_ons
-            .iter()
-            .find(|n| n.track == "bass")
-            .map(|n| n.freq)
-            .unwrap();
-        let lead_freq = note_ons
-            .iter()
-            .find(|n| n.track == "lead")
-            .map(|n| n.freq)
-            .unwrap();
-
-        assert!((bass_freq - note_to_freq('A', 0, 2)).abs() < 0.01);
-        assert!((lead_freq - note_to_freq('B', 0, 4)).abs() < 0.01);
+        assert_eq!(note_ons.len(), 2);
+        let freqs: Vec<f32> = note_ons.iter().filter_map(|n| n.patch.freq_hz).collect();
+        assert_eq!(freqs.len(), 2);
+        assert!(
+            freqs
+                .iter()
+                .any(|&f| (f - note_to_freq('A', 0, 2)).abs() < 0.01)
+        );
+        assert!(
+            freqs
+                .iter()
+                .any(|&f| (f - note_to_freq('B', 0, 4)).abs() < 0.01)
+        );
     }
 
     #[test]
     fn pattern_clock_starts_at_step_zero() {
-        let patch = SynthPatch::default();
+        let patch = default_patch();
         let pattern = compile_pattern("A4, -, C#4", 120.0, 4.0, patch, false, Bus::Music).unwrap();
         let clock = PatternClock::new(pattern);
         assert_eq!(clock.current_step, 0);
@@ -765,7 +789,7 @@ mod tests {
 
     #[test]
     fn pattern_clock_advances_steps() {
-        let patch = SynthPatch::default();
+        let patch = default_patch();
         let pattern = compile_pattern("A4, -, C#4", 60.0, 1.0, patch, false, Bus::Music).unwrap();
         let mut clock = PatternClock::new(pattern);
 
@@ -781,7 +805,7 @@ mod tests {
 
     #[test]
     fn pattern_clock_loops() {
-        let patch = SynthPatch::default();
+        let patch = default_patch();
         let pattern = compile_pattern("A4, -", 60.0, 1.0, patch, true, Bus::Music).unwrap();
         let mut clock = PatternClock::new(pattern);
 
@@ -794,7 +818,7 @@ mod tests {
 
     #[test]
     fn pattern_clock_stops_at_end() {
-        let patch = SynthPatch::default();
+        let patch = default_patch();
         let pattern = compile_pattern("A4, C#4", 60.0, 1.0, patch, false, Bus::Music).unwrap();
         let mut clock = PatternClock::new(pattern);
 
@@ -804,7 +828,7 @@ mod tests {
 
     #[test]
     fn pattern_clock_paused() {
-        let patch = SynthPatch::default();
+        let patch = default_patch();
         let pattern = compile_pattern("A4, -, C#4", 60.0, 1.0, patch, false, Bus::Music).unwrap();
         let mut clock = PatternClock::new(pattern);
 
@@ -815,7 +839,7 @@ mod tests {
 
     #[test]
     fn pattern_clock_current_freq() {
-        let patch = SynthPatch::default();
+        let patch = default_patch();
         let pattern = compile_pattern("A4, -, C#4", 60.0, 1.0, patch, false, Bus::Music).unwrap();
         let mut clock = PatternClock::new(pattern);
 
@@ -932,20 +956,16 @@ mod tests {
         );
 
         let mut patches = BTreeMap::new();
-        patches.insert(
-            "bass".to_string(),
-            SynthPatch {
-                volume: 0.5,
-                ..Default::default()
-            },
-        );
-        patches.insert(
-            "lead".to_string(),
-            SynthPatch {
-                volume: 0.3,
-                ..Default::default()
-            },
-        );
+        patches.insert("bass".to_string(), {
+            let mut p = default_patch();
+            p.volume = Some(0.5);
+            p
+        });
+        patches.insert("lead".to_string(), {
+            let mut p = default_patch();
+            p.volume = Some(0.3);
+            p
+        });
 
         let pattern =
             compile_multi_track_pattern_with_steps(&tracks, 60.0, 1.0, &patches, true, Bus::Music)
@@ -955,34 +975,48 @@ mod tests {
         clock.advance(0.5);
 
         let note_ons = clock.current_note_ons(0);
-        let bass_note = note_ons.iter().find(|n| n.track == "bass").unwrap();
-        let lead_note = note_ons.iter().find(|n| n.track == "lead").unwrap();
+        assert_eq!(note_ons.len(), 2);
+        let a2_freq = note_to_freq('A', 0, 2);
+        let e4_freq = note_to_freq('E', 0, 4);
+        let bass_note = note_ons
+            .iter()
+            .find(|n| n.patch.freq_hz.is_some_and(|f| (f - a2_freq).abs() < 0.01))
+            .unwrap();
+        let lead_note = note_ons
+            .iter()
+            .find(|n| n.patch.freq_hz.is_some_and(|f| (f - e4_freq).abs() < 0.01))
+            .unwrap();
 
         assert!(
-            (bass_note.patch.volume - 0.2).abs() < 0.01,
-            "Bass step override should set volume to 0.2, got {}",
-            bass_note.patch.volume
+            (bass_note.patch.volume.unwrap_or(0.0) - 0.2).abs() < 0.01,
+            "Bass step override should set volume to 0.2"
         );
         assert!(
-            (lead_note.patch.volume - 0.3).abs() < 0.01,
-            "Lead step has no override, should use default 0.3, got {}",
-            lead_note.patch.volume
+            (lead_note.patch.volume.unwrap_or(0.0) - 0.3).abs() < 0.01,
+            "Lead step has no override, should use default 0.3"
         );
 
         clock.advance(1.1);
         let note_ons = clock.current_note_ons(0);
-        let bass_note = note_ons.iter().find(|n| n.track == "bass").unwrap();
-        let lead_note = note_ons.iter().find(|n| n.track == "lead").unwrap();
+        assert_eq!(note_ons.len(), 2);
+        let c3_freq = note_to_freq('C', 0, 3);
+        let g4_freq = note_to_freq('G', 0, 4);
+        let bass_note = note_ons
+            .iter()
+            .find(|n| n.patch.freq_hz.is_some_and(|f| (f - c3_freq).abs() < 0.01))
+            .unwrap();
+        let lead_note = note_ons
+            .iter()
+            .find(|n| n.patch.freq_hz.is_some_and(|f| (f - g4_freq).abs() < 0.01))
+            .unwrap();
 
         assert!(
-            (bass_note.patch.volume - 0.5).abs() < 0.01,
-            "Bass step 2 has no override, should use default 0.5, got {}",
-            bass_note.patch.volume
+            (bass_note.patch.volume.unwrap_or(0.0) - 0.5).abs() < 0.01,
+            "Bass step 2 has no override, should use default 0.5"
         );
         assert!(
-            (lead_note.patch.volume - 0.9).abs() < 0.01,
-            "Lead step override should set volume to 0.9, got {}",
-            lead_note.patch.volume
+            (lead_note.patch.volume.unwrap_or(0.0) - 0.9).abs() < 0.01,
+            "Lead step override should set volume to 0.9"
         );
     }
 

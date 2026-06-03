@@ -10,7 +10,7 @@ struct PatternRegistry {
     clocks: HashMap<u64, PatternClock>,
     next_id: u64,
     last_step: HashMap<u64, usize>,
-    track_voices: HashMap<(u64, String), u32>,
+    track_voices: HashMap<(u64, u64), u32>,
 }
 
 #[allow(dead_code)]
@@ -66,6 +66,8 @@ impl PatternRegistry {
 
     fn advance(&mut self, dt: f32) -> (Vec<(u64, NoteOn)>, Vec<u64>) {
         use crate::pattern::StepType;
+        use std::collections::hash_map::DefaultHasher;
+        use std::hash::{Hash, Hasher};
 
         let mut to_remove = Vec::new();
         let mut note_ons = Vec::new();
@@ -80,29 +82,27 @@ impl PatternRegistry {
                 let step_types = clock.current_step_types();
 
                 for (track_name, step_type) in step_types {
+                    let mut hasher = DefaultHasher::new();
+                    track_name.hash(&mut hasher);
+                    let track_hash = hasher.finish();
+
                     match step_type {
                         StepType::Pitch => {
-                            if let Some(&old_voice_id) =
-                                self.track_voices.get(&(*id, track_name.clone()))
-                            {
+                            if let Some(&old_voice_id) = self.track_voices.get(&(*id, track_hash)) {
                                 voice_stops.push((*id, old_voice_id));
                             }
                         }
                         StepType::Rest => {
-                            if let Some(&old_voice_id) =
-                                self.track_voices.get(&(*id, track_name.clone()))
-                            {
+                            if let Some(&old_voice_id) = self.track_voices.get(&(*id, track_hash)) {
                                 voice_stops.push((*id, old_voice_id));
-                                self.track_voices.remove(&(*id, track_name.clone()));
+                                self.track_voices.remove(&(*id, track_hash));
                             }
                         }
                         StepType::Tie => {}
                         StepType::Silent => {
-                            if let Some(&old_voice_id) =
-                                self.track_voices.get(&(*id, track_name.clone()))
-                            {
+                            if let Some(&old_voice_id) = self.track_voices.get(&(*id, track_hash)) {
                                 voice_stops.push((*id, old_voice_id));
-                                self.track_voices.remove(&(*id, track_name.clone()));
+                                self.track_voices.remove(&(*id, track_hash));
                             }
                         }
                     }
@@ -154,8 +154,8 @@ impl PatternRegistry {
         }
     }
 
-    fn register_track_voice(&mut self, pattern_id: u64, track_name: String, voice_id: u32) {
-        self.track_voices.insert((pattern_id, track_name), voice_id);
+    fn register_track_voice(&mut self, pattern_id: u64, track_hash: u64, voice_id: u32) {
+        self.track_voices.insert((pattern_id, track_hash), voice_id);
     }
 }
 
@@ -194,18 +194,18 @@ pub fn set_paused_all(paused: bool) {
     PATTERN_REGISTRY.lock().unwrap().set_paused_all(paused)
 }
 
-pub fn register_track_voice(pattern_id: u64, track_name: String, voice_id: u32) {
+pub fn register_track_voice(pattern_id: u64, track_hash: u64, voice_id: u32) {
     PATTERN_REGISTRY
         .lock()
         .unwrap()
-        .register_track_voice(pattern_id, track_name, voice_id)
+        .register_track_voice(pattern_id, track_hash, voice_id)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::audio_engine::Bus;
-    use crate::pattern::{SynthPatch, compile_pattern};
+    use crate::audio_engine::{Bus, PatchOpts};
+    use crate::pattern::compile_pattern;
     use std::sync::Mutex;
 
     lazy_static::lazy_static! {
@@ -216,14 +216,30 @@ mod tests {
         let _ = stop_all();
     }
 
+    fn default_patch() -> PatchOpts {
+        PatchOpts {
+            wave: Some(0),
+            freq_hz: None,
+            volume: Some(0.5),
+            param: None,
+            shape: None,
+            attack_ms: Some(4.0),
+            hold_ms: Some(0.0),
+            decay_ms: Some(100.0),
+            sustain: Some(0.0),
+            release_ms: Some(10.0),
+            slide_semitones: None,
+            slide_ms: None,
+        }
+    }
+
     #[test]
     fn advance_reports_step_and_stop_only_affects_one_sequence() {
         let _guard = TEST_GUARD.lock().unwrap();
         reset_registry();
 
-        let patch = SynthPatch::default();
-        let looping =
-            compile_pattern("A4, C4, E4", 60.0, 1.0, patch.clone(), true, Bus::Music).unwrap();
+        let patch = default_patch();
+        let looping = compile_pattern("A4, C4, E4", 60.0, 1.0, patch, true, Bus::Music).unwrap();
         let one_shot = compile_pattern("G4, A4, B4", 60.0, 1.0, patch, false, Bus::Music).unwrap();
 
         let looping_handle = compile_and_add(looping);
@@ -264,8 +280,8 @@ mod tests {
         let _guard = TEST_GUARD.lock().unwrap();
         reset_registry();
 
-        let patch = SynthPatch::default();
-        let a = compile_pattern("A4, C4", 60.0, 1.0, patch.clone(), true, Bus::Music).unwrap();
+        let patch = default_patch();
+        let a = compile_pattern("A4, C4", 60.0, 1.0, patch, true, Bus::Music).unwrap();
         let b = compile_pattern("E4, G4", 60.0, 1.0, patch, true, Bus::Music).unwrap();
 
         let a_handle = compile_and_add(a);
@@ -292,7 +308,7 @@ mod tests {
         let _guard = TEST_GUARD.lock().unwrap();
         reset_registry();
 
-        let patch = SynthPatch::default();
+        let patch = default_patch();
         let one_shot = compile_pattern("A4", 60.0, 1.0, patch, false, Bus::Music).unwrap();
         let handle = compile_and_add(one_shot);
 
@@ -312,9 +328,8 @@ mod tests {
         let _guard = TEST_GUARD.lock().unwrap();
         reset_registry();
 
-        let patch = SynthPatch::default();
-        let music =
-            compile_pattern("A4, C4, E4", 60.0, 1.0, patch.clone(), true, Bus::Music).unwrap();
+        let patch = default_patch();
+        let music = compile_pattern("A4, C4, E4", 60.0, 1.0, patch, true, Bus::Music).unwrap();
         let sfx = compile_pattern("G4, B4, D5", 60.0, 1.0, patch, true, Bus::Sfx).unwrap();
 
         let music_handle = compile_and_add(music);
@@ -347,9 +362,9 @@ mod tests {
         let _guard = TEST_GUARD.lock().unwrap();
         reset_registry();
 
-        let patch = SynthPatch::default();
+        let patch = default_patch();
         let old_pattern =
-            compile_pattern("A4, C4, E4", 60.0, 1.0, patch.clone(), true, Bus::Music).unwrap();
+            compile_pattern("A4, C4, E4", 60.0, 1.0, patch, true, Bus::Music).unwrap();
         let old_handle = compile_and_add(old_pattern);
 
         let (_note_ons, ended) = advance(1.1);
@@ -382,7 +397,7 @@ mod tests {
         let _guard = TEST_GUARD.lock().unwrap();
         reset_registry();
 
-        let patch = SynthPatch::default();
+        let patch = default_patch();
         let pattern = compile_pattern("A4, C4, E4", 60.0, 1.0, patch, true, Bus::Music).unwrap();
         let handle = compile_and_add(pattern);
 
@@ -391,11 +406,13 @@ mod tests {
         assert!(ended.is_empty());
         assert_eq!(current_step(handle), 0);
         assert!(
+            note_ons.iter().any(|(owner, note)| *owner == handle.id()
+                && note.patch.freq_hz.is_some_and(|f| (f - 440.0).abs() < 0.5)),
+            "step 0's note (A4 = 440 Hz) must sound on the first advance, got {:?}",
             note_ons
                 .iter()
-                .any(|(owner, note)| *owner == handle.id() && (note.freq - 440.0).abs() < 0.5),
-            "step 0's note (A4 = 440 Hz) must sound on the first advance, got {:?}",
-            note_ons.iter().map(|(_, n)| n.freq).collect::<Vec<_>>()
+                .map(|(_, n)| n.patch.freq_hz)
+                .collect::<Vec<_>>()
         );
         reset_registry();
     }

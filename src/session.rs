@@ -615,8 +615,7 @@ fn register_pattern_api(lua: &Lua) -> LuaResult<()> {
 
     use crate::audio_engine::{Bus, Event, engine};
     use crate::pattern::{
-        SynthPatch, compile_multi_track_pattern, compile_multi_track_pattern_with_steps,
-        compile_pattern,
+        compile_multi_track_pattern, compile_multi_track_pattern_with_steps, compile_pattern,
     };
 
     let pattern_tbl: LuaTable = lua.globals().get("pattern")?;
@@ -630,44 +629,23 @@ fn register_pattern_api(lua: &Lua) -> LuaResult<()> {
         // direct synth.sfx() calls instead of sequences.
         let bus = Bus::Music;
 
-        let parse_patch = |patch_tbl_opt: Option<LuaTable>| -> SynthPatch {
-            let wave: u32 = patch_tbl_opt
-                .as_ref()
-                .and_then(|t| t.get::<Option<i32>>("wave").ok().flatten())
-                .unwrap_or(0) as u32;
-            let attack: u32 = patch_tbl_opt
-                .as_ref()
-                .and_then(|t| t.get::<Option<f32>>("attack").ok().flatten())
-                .unwrap_or(4.0) as u32;
-            let hold: u32 = patch_tbl_opt
-                .as_ref()
-                .and_then(|t| t.get::<Option<f32>>("hold").ok().flatten())
-                .unwrap_or(0.0) as u32;
-            let decay: u32 = patch_tbl_opt
-                .as_ref()
-                .and_then(|t| t.get::<Option<f32>>("decay").ok().flatten())
-                .unwrap_or(100.0) as u32;
-            let sustain: f32 = patch_tbl_opt
-                .as_ref()
-                .and_then(|t| t.get::<Option<f32>>("sustain").ok().flatten())
-                .unwrap_or(0.0);
-            let release: u32 = patch_tbl_opt
-                .as_ref()
-                .and_then(|t| t.get::<Option<f32>>("release").ok().flatten())
-                .unwrap_or(10.0) as u32;
-            let volume: f32 = patch_tbl_opt
-                .as_ref()
-                .and_then(|t| t.get::<Option<f32>>("volume").ok().flatten())
-                .unwrap_or(0.5);
-
-            SynthPatch {
-                wave,
-                attack,
-                hold,
-                decay,
-                sustain,
-                release,
-                volume,
+        let parse_patch = |patch_tbl_opt: Option<LuaTable>| -> LuaResult<crate::audio_engine::PatchOpts> {
+            match patch_tbl_opt {
+                Some(t) => read_patch_opts(&t),
+                None => Ok(crate::audio_engine::PatchOpts {
+                    wave: Some(0),
+                    freq_hz: None,
+                    volume: Some(0.5),
+                    param: None,
+                    shape: None,
+                    attack_ms: Some(4.0),
+                    hold_ms: Some(0.0),
+                    decay_ms: Some(100.0),
+                    sustain: Some(0.0),
+                    release_ms: Some(10.0),
+                    slide_semitones: None,
+                    slide_ms: None,
+                })
             }
         };
 
@@ -675,7 +653,7 @@ fn register_pattern_api(lua: &Lua) -> LuaResult<()> {
             LuaValue::String(s) => {
                 let pattern_string = s.to_string_lossy();
                 let patch_tbl_opt: Option<LuaTable> = opts.get("patch")?;
-                let patch = parse_patch(patch_tbl_opt);
+                let patch = parse_patch(patch_tbl_opt)?;
                 compile_pattern(&pattern_string, bpm, steps_per_beat, patch, looping, bus)
             }
             LuaValue::Table(track_tbl) => {
@@ -735,7 +713,7 @@ fn register_pattern_api(lua: &Lua) -> LuaResult<()> {
                             )));
                         }
                     };
-                    patches.insert(key, parse_patch(Some(patch_tbl)));
+                    patches.insert(key, parse_patch(Some(patch_tbl))?);
                 }
 
                 if step_tracks.is_empty() {
@@ -1515,39 +1493,12 @@ impl Session {
 
         let (note_ons, ended_pattern_ids) = crate::pattern_registry::advance(dt);
         for (pattern_id, note_on) in note_ons {
-            use crate::audio_engine::{Event, Patch, engine};
-            use crate::modulator::ModShape;
+            use crate::audio_engine::engine;
 
             let id = engine().next_id();
-            crate::pattern_registry::register_track_voice(pattern_id, note_on.track.clone(), id);
-            let spec = crate::synth::SynthSpec::new(
-                note_on.patch.wave as i32,
-                note_on.freq.round() as i32,
-                0,
-                0.5,
-            );
-            engine().post(Event::NoteOn(Patch {
-                id,
-                owner: note_on.owner,
-                spec,
-                freq_hz: note_on.freq,
-                volume: note_on.patch.volume,
-                shape: if note_on.patch.sustain > 0.0 {
-                    ModShape::Adsr
-                } else {
-                    ModShape::Ahd
-                },
-                env: crate::audio_engine::EnvSpec {
-                    attack_ms: note_on.patch.attack as f32,
-                    hold_ms: note_on.patch.hold as f32,
-                    decay_ms: note_on.patch.decay as f32,
-                    sustain: note_on.patch.sustain,
-                    release_ms: note_on.patch.release as f32,
-                },
-                slide_semitones: 0.0,
-                slide_ms: note_on.patch.decay as f32,
-                bus: note_on.bus,
-            }));
+            crate::pattern_registry::register_track_voice(pattern_id, note_on.track_name_hash, id);
+            let patch = note_on.patch.resolve(id, note_on.bus);
+            engine().post(crate::audio_engine::Event::NoteOn(patch));
         }
         for pattern_id in ended_pattern_ids {
             crate::audio_engine::engine()
