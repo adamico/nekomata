@@ -127,10 +127,10 @@ function _config()
 end
 
 function _init()
-  seq.stop_all()
+  pattern.stop_all()
   State = {}
 
-  State.Seq = seq.compile({
+  State.Pattern = pattern.compile({
     bass = BASS_SEQ,
     pad1 = PAD_PARTS[1],
     pad2 = PAD_PARTS[2],
@@ -152,7 +152,7 @@ function _init()
       pad3 = PAD_PATCH,
     }
   })
-  seq.play(State.Seq)
+  pattern.play(State.Pattern)
 
   State.Ground = { x = 0, y = usagi.GAME_H - 10, w = usagi.GAME_W, h = 10 }
   State.Platforms = {
@@ -183,7 +183,7 @@ local function overlaps(px, py, pw, ph, r)
 end
 
 function _update(dt)
-  local step = seq.step(State.Seq)
+  local step = pattern.step(State.Pattern)
   if step ~= State.last_step then
     State.last_step = step
     if BASS_NOTE_NAMES[step % #BASS_NOTE_NAMES + 1] ~= "-" then
@@ -297,9 +297,9 @@ local function draw_meters()
     local row_notes
     if m.key == "pad" then
       local pad_steps = #PAD_CHORDS * PAD_CHORD_STEPS
-      row_notes = PAD_CHORDS[math.floor((seq.step(State.Seq) % pad_steps) / PAD_CHORD_STEPS) + 1]
+      row_notes = PAD_CHORDS[math.floor((pattern.step(State.Pattern) % pad_steps) / PAD_CHORD_STEPS) + 1]
     elseif m.key == "bass" then
-      row_notes = { BASS_NOTE_NAMES[seq.step(State.Seq) % #BASS_NOTE_NAMES + 1] }
+      row_notes = { BASS_NOTE_NAMES[pattern.step(State.Pattern) % #BASS_NOTE_NAMES + 1] }
     end
     if row_notes then
       gfx.text(join(row_notes, " "), x + bar_w + 6, y - 4, color)

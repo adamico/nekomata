@@ -143,11 +143,11 @@ impl Pattern {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct SeqHandle {
+pub struct PatternHandle {
     id: u64,
 }
 
-impl SeqHandle {
+impl PatternHandle {
     pub fn new(id: u64) -> Self {
         Self { id }
     }
@@ -158,14 +158,14 @@ impl SeqHandle {
 }
 
 #[derive(Debug, Clone)]
-pub struct SeqClock {
+pub struct PatternClock {
     pub pattern: Pattern,
     pub elapsed_seconds: f32,
     pub current_step: usize,
     pub paused: bool,
 }
 
-impl SeqClock {
+impl PatternClock {
     pub fn new(pattern: Pattern) -> Self {
         Self {
             pattern,
@@ -709,7 +709,7 @@ mod tests {
 
         let pattern =
             compile_multi_track_pattern(&tracks, 60.0, 1.0, &patches, true, Bus::Music).unwrap();
-        let mut clock = SeqClock::new(pattern);
+        let mut clock = PatternClock::new(pattern);
 
         clock.advance(1.01);
         assert_eq!(clock.current_step, 1);
@@ -732,7 +732,7 @@ mod tests {
 
         let pattern =
             compile_multi_track_pattern(&tracks, 60.0, 1.0, &patches, true, Bus::Music).unwrap();
-        let mut clock = SeqClock::new(pattern);
+        let mut clock = PatternClock::new(pattern);
 
         clock.advance(2.01);
         assert_eq!(clock.current_step, 2);
@@ -756,18 +756,18 @@ mod tests {
     }
 
     #[test]
-    fn seq_clock_starts_at_step_zero() {
+    fn pattern_clock_starts_at_step_zero() {
         let patch = SynthPatch::default();
         let pattern = compile_pattern("A4, -, C#4", 120.0, 4.0, patch, false, Bus::Music).unwrap();
-        let clock = SeqClock::new(pattern);
+        let clock = PatternClock::new(pattern);
         assert_eq!(clock.current_step, 0);
     }
 
     #[test]
-    fn seq_clock_advances_steps() {
+    fn pattern_clock_advances_steps() {
         let patch = SynthPatch::default();
         let pattern = compile_pattern("A4, -, C#4", 60.0, 1.0, patch, false, Bus::Music).unwrap();
-        let mut clock = SeqClock::new(pattern);
+        let mut clock = PatternClock::new(pattern);
 
         clock.advance(0.5);
         assert_eq!(clock.current_step, 0);
@@ -780,10 +780,10 @@ mod tests {
     }
 
     #[test]
-    fn seq_clock_loops() {
+    fn pattern_clock_loops() {
         let patch = SynthPatch::default();
         let pattern = compile_pattern("A4, -", 60.0, 1.0, patch, true, Bus::Music).unwrap();
-        let mut clock = SeqClock::new(pattern);
+        let mut clock = PatternClock::new(pattern);
 
         clock.advance(2.5);
         assert_eq!(clock.current_step, 0);
@@ -793,20 +793,20 @@ mod tests {
     }
 
     #[test]
-    fn seq_clock_stops_at_end() {
+    fn pattern_clock_stops_at_end() {
         let patch = SynthPatch::default();
         let pattern = compile_pattern("A4, C#4", 60.0, 1.0, patch, false, Bus::Music).unwrap();
-        let mut clock = SeqClock::new(pattern);
+        let mut clock = PatternClock::new(pattern);
 
         clock.advance(3.0);
         assert!(clock.is_finished());
     }
 
     #[test]
-    fn seq_clock_paused() {
+    fn pattern_clock_paused() {
         let patch = SynthPatch::default();
         let pattern = compile_pattern("A4, -, C#4", 60.0, 1.0, patch, false, Bus::Music).unwrap();
-        let mut clock = SeqClock::new(pattern);
+        let mut clock = PatternClock::new(pattern);
 
         clock.paused = true;
         clock.advance(2.0);
@@ -814,10 +814,10 @@ mod tests {
     }
 
     #[test]
-    fn seq_clock_current_freq() {
+    fn pattern_clock_current_freq() {
         let patch = SynthPatch::default();
         let pattern = compile_pattern("A4, -, C#4", 60.0, 1.0, patch, false, Bus::Music).unwrap();
-        let mut clock = SeqClock::new(pattern);
+        let mut clock = PatternClock::new(pattern);
 
         assert!(clock.current_freq().is_some());
         clock.advance(1.1);
@@ -951,7 +951,7 @@ mod tests {
             compile_multi_track_pattern_with_steps(&tracks, 60.0, 1.0, &patches, true, Bus::Music)
                 .unwrap();
 
-        let mut clock = SeqClock::new(pattern);
+        let mut clock = PatternClock::new(pattern);
         clock.advance(0.5);
 
         let note_ons = clock.current_note_ons(0);

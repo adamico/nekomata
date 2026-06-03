@@ -419,8 +419,8 @@ function music.mutate(volume, pitch, pan) end
 ---rides the music bus (pause-menu Music slider). Two-phase: `compile` a
 ---pattern once, then `play` the returned handle. `examples/jumper.lua`
 ---is the worked example.
----@class Usagi.Seq
-seq = {}
+---@class Usagi.Pattern
+pattern = {}
 
 ---Compiles a multi-track pattern into a playable **sequence handle**.
 ---Tracks share one step clock; differing-length tracks each wrap on
@@ -442,31 +442,31 @@ seq = {}
 ---  `bpm` beats per minute; `steps_per_beat` steps per beat (default 4);
 ---  `loop` repeat forever (default false); `patches` a synth patch per
 ---  track name (`synth.sfx` opts fields).
----@return integer handle  pass to `seq.play` / `seq.stop` / `seq.step`
-function seq.compile(tracks, opts) end
+---@return integer handle  pass to `pattern.play` / `pattern.stop` / `pattern.step`
+function pattern.compile(tracks, opts) end
 
 ---Starts (or resumes) playback of a compiled sequence from its current
 ---step. No-op on an unknown handle.
----@param handle integer  a handle from `seq.compile`
-function seq.play(handle) end
+---@param handle integer  a handle from `pattern.compile`
+function pattern.play(handle) end
 
 ---Stops one sequence and releases its voices. No-op on an unknown
 ---handle.
----@param handle integer  a handle from `seq.compile`
-function seq.stop(handle) end
+---@param handle integer  a handle from `pattern.compile`
+function pattern.stop(handle) end
 
 ---Stops every sequence and releases all their voices. Call before
 ---recompiling in `_init` so a hot reload doesn't leave the old
 ---sequence doubling under the new one.
-function seq.stop_all() end
+function pattern.stop_all() end
 
 ---Returns the current shared step index of a playing sequence (0-based,
 ---wraps with the longest track in loop mode). Safe to poll every frame
 ---for syncing visuals to the beat. Returns 0 for an unknown or stopped
 ---handle.
----@param handle integer  a handle from `seq.compile`
+---@param handle integer  a handle from `pattern.compile`
 ---@return integer step  current 0-based step index
-function seq.step(handle) end
+function pattern.step(handle) end
 
 ---Abstract input actions. Each is a union over keyboard keys, gamepad
 ---buttons, and analog-stick directions:
@@ -960,7 +960,7 @@ function util.circ_rect_overlap(c, r) end
 
 ---MIDI note number to frequency in Hz, 12-tone equal temperament with
 ---A4 (MIDI 69) = 440. `nil` defaults to MIDI 69; negative MIDI clamps
----to 0. The pitch math behind `seq` step strings, exposed for hand-
+---to 0. The pitch math behind `pattern` step strings, exposed for hand-
 ---rolled scheduling.
 ---@param midi? number  MIDI note number (default 69)
 ---@return number freq  frequency in Hz
@@ -970,7 +970,7 @@ function util.midi_to_freq(midi) end
 ---Accepts a letter `A`-`G` (any case), optional accidental `#`/`b`, and
 ---an octave digit (`"A3"`, `"C#4"`, `"Db4"`). The rest token `"-"` or
 ---`nil` returns 0. Errors on a bad letter, missing octave, or double
----accidental — same token grammar `seq.compile` parses.
+---accidental — same token grammar `pattern.compile` parses.
 ---@param name string  a note name like `"A3"`, or `"-"` for a rest
 ---@return number freq  frequency in Hz, or 0 for a rest
 function util.note(name) end

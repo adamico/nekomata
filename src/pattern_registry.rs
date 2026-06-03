@@ -1,20 +1,20 @@
-use crate::seq::{NoteOn, Pattern, SeqClock, SeqHandle};
+use crate::pattern::{NoteOn, Pattern, PatternClock, PatternHandle};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
 lazy_static::lazy_static! {
-    static ref SEQ_REGISTRY: Mutex<SeqRegistry> = Mutex::new(SeqRegistry::new());
+    static ref PATTERN_REGISTRY: Mutex<PatternRegistry> = Mutex::new(PatternRegistry::new());
 }
 
-struct SeqRegistry {
-    clocks: HashMap<u64, SeqClock>,
+struct PatternRegistry {
+    clocks: HashMap<u64, PatternClock>,
     next_id: u64,
     last_step: HashMap<u64, usize>,
     track_voices: HashMap<(u64, String), u32>,
 }
 
 #[allow(dead_code)]
-impl SeqRegistry {
+impl PatternRegistry {
     fn new() -> Self {
         Self {
             clocks: HashMap::new(),
@@ -24,22 +24,22 @@ impl SeqRegistry {
         }
     }
 
-    fn next_handle(&mut self) -> SeqHandle {
+    fn next_handle(&mut self) -> PatternHandle {
         let id = self.next_id;
         self.next_id += 1;
-        SeqHandle::new(id)
+        PatternHandle::new(id)
     }
 
-    fn add(&mut self, pattern: Pattern) -> SeqHandle {
+    fn add(&mut self, pattern: Pattern) -> PatternHandle {
         let handle = self.next_handle();
-        self.clocks.insert(handle.id(), SeqClock::new(pattern));
+        self.clocks.insert(handle.id(), PatternClock::new(pattern));
         // Sentinel, not 0: notes fire on step change and the clock starts at 0,
         // so seeding 0 would drop step 0's note on the first advance.
         self.last_step.insert(handle.id(), usize::MAX);
         handle
     }
 
-    fn play(&mut self, handle: SeqHandle) -> bool {
+    fn play(&mut self, handle: PatternHandle) -> bool {
         if let Some(clock) = self.clocks.get_mut(&handle.id()) {
             clock.paused = false;
             true
@@ -48,11 +48,11 @@ impl SeqRegistry {
         }
     }
 
-    fn stop(&mut self, handle: SeqHandle) -> bool {
-        let seq_id = handle.id();
-        let existed = self.clocks.remove(&seq_id).is_some();
-        self.last_step.remove(&seq_id);
-        self.track_voices.retain(|k, _| k.0 != seq_id);
+    fn stop(&mut self, handle: PatternHandle) -> bool {
+        let pattern_id = handle.id();
+        let existed = self.clocks.remove(&pattern_id).is_some();
+        self.last_step.remove(&pattern_id);
+        self.track_voices.retain(|k, _| k.0 != pattern_id);
         existed
     }
 
@@ -65,7 +65,7 @@ impl SeqRegistry {
     }
 
     fn advance(&mut self, dt: f32) -> (Vec<(u64, NoteOn)>, Vec<u64>) {
-        use crate::seq::StepType;
+        use crate::pattern::StepType;
 
         let mut to_remove = Vec::new();
         let mut note_ons = Vec::new();
@@ -135,14 +135,14 @@ impl SeqRegistry {
         (note_ons, ended)
     }
 
-    fn current_step(&self, handle: SeqHandle) -> usize {
+    fn current_step(&self, handle: PatternHandle) -> usize {
         self.clocks
             .get(&handle.id())
             .map(|c| c.current_step)
             .unwrap_or(0)
     }
 
-    fn set_paused(&mut self, handle: SeqHandle, paused: bool) {
+    fn set_paused(&mut self, handle: PatternHandle, paused: bool) {
         if let Some(clock) = self.clocks.get_mut(&handle.id()) {
             clock.paused = paused;
         }
@@ -154,58 +154,58 @@ impl SeqRegistry {
         }
     }
 
-    fn register_track_voice(&mut self, seq_id: u64, track_name: String, voice_id: u32) {
-        self.track_voices.insert((seq_id, track_name), voice_id);
+    fn register_track_voice(&mut self, pattern_id: u64, track_name: String, voice_id: u32) {
+        self.track_voices.insert((pattern_id, track_name), voice_id);
     }
 }
 
-pub fn compile_and_add(pattern: Pattern) -> SeqHandle {
-    SEQ_REGISTRY.lock().unwrap().add(pattern)
+pub fn compile_and_add(pattern: Pattern) -> PatternHandle {
+    PATTERN_REGISTRY.lock().unwrap().add(pattern)
 }
 
-pub fn play(handle: SeqHandle) -> bool {
-    SEQ_REGISTRY.lock().unwrap().play(handle)
+pub fn play(handle: PatternHandle) -> bool {
+    PATTERN_REGISTRY.lock().unwrap().play(handle)
 }
 
 #[allow(dead_code)]
-pub fn stop(handle: SeqHandle) -> bool {
-    SEQ_REGISTRY.lock().unwrap().stop(handle)
+pub fn stop(handle: PatternHandle) -> bool {
+    PATTERN_REGISTRY.lock().unwrap().stop(handle)
 }
 
 pub fn stop_all() -> Vec<u64> {
-    SEQ_REGISTRY.lock().unwrap().stop_all()
+    PATTERN_REGISTRY.lock().unwrap().stop_all()
 }
 
 pub fn advance(dt: f32) -> (Vec<(u64, NoteOn)>, Vec<u64>) {
-    SEQ_REGISTRY.lock().unwrap().advance(dt)
+    PATTERN_REGISTRY.lock().unwrap().advance(dt)
 }
 
 #[allow(dead_code)]
-pub fn current_step(handle: SeqHandle) -> usize {
-    SEQ_REGISTRY.lock().unwrap().current_step(handle)
+pub fn current_step(handle: PatternHandle) -> usize {
+    PATTERN_REGISTRY.lock().unwrap().current_step(handle)
 }
 
 #[allow(dead_code)]
-pub fn set_paused(handle: SeqHandle, paused: bool) {
-    SEQ_REGISTRY.lock().unwrap().set_paused(handle, paused)
+pub fn set_paused(handle: PatternHandle, paused: bool) {
+    PATTERN_REGISTRY.lock().unwrap().set_paused(handle, paused)
 }
 
 pub fn set_paused_all(paused: bool) {
-    SEQ_REGISTRY.lock().unwrap().set_paused_all(paused)
+    PATTERN_REGISTRY.lock().unwrap().set_paused_all(paused)
 }
 
-pub fn register_track_voice(seq_id: u64, track_name: String, voice_id: u32) {
-    SEQ_REGISTRY
+pub fn register_track_voice(pattern_id: u64, track_name: String, voice_id: u32) {
+    PATTERN_REGISTRY
         .lock()
         .unwrap()
-        .register_track_voice(seq_id, track_name, voice_id)
+        .register_track_voice(pattern_id, track_name, voice_id)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::audio_engine::Bus;
-    use crate::seq::{SynthPatch, compile_pattern};
+    use crate::pattern::{SynthPatch, compile_pattern};
     use std::sync::Mutex;
 
     lazy_static::lazy_static! {
@@ -301,7 +301,7 @@ mod tests {
         assert_eq!(current_step(handle), 0);
         assert!(!stop(handle));
 
-        let unknown = crate::seq::SeqHandle::new(handle.id() + 9_999);
+        let unknown = crate::pattern::PatternHandle::new(handle.id() + 9_999);
         assert_eq!(current_step(unknown), 0);
         assert!(!stop(unknown));
         reset_registry();

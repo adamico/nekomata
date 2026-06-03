@@ -125,7 +125,7 @@ impl PatchOpts {
 #[derive(Debug, Clone, Copy)]
 pub struct Patch {
     pub id: u32,
-    /// Owning sequence id, so the sequencer can stop only its own voices.
+    /// Owning pattern id, so the sequencer can stop only its own voices.
     pub owner: u64,
     pub spec: SynthSpec,
     /// Base frequency in Hz; the slide bends around it, set-param retargets it.
@@ -214,7 +214,7 @@ impl Voice {
         }
     }
 
-    /// Builds a live voice from a note-on patch. `seq` is the engine's claim
+    /// Builds a live voice from a note-on patch. `pattern` is the engine's claim
     /// counter, for the oldest-voice steal tie-break. Owns the ms→samples
     /// slide conversion and the volume clamp.
     fn from_patch(p: &Patch, seq: u64) -> Self {
@@ -371,7 +371,7 @@ pub struct AudioEngine {
     paused: AtomicBool,
 }
 
-// SAFETY: the ring is a correct SPSC structure and `voices`/`seq` are touched
+// SAFETY: the ring is a correct SPSC structure and `voices`/`pattern` are touched
 // only by the audio thread. See the module-level threading model.
 unsafe impl Sync for AudioEngine {}
 
@@ -518,7 +518,7 @@ impl AudioEngine {
 }
 
 /// Picks a slot for a new note: first inactive slot, else the quietest active
-/// voice (lowest envelope gain), tie-broken by oldest `seq`.
+/// voice (lowest envelope gain), tie-broken by oldest `pattern`.
 fn pick_slot(voices: &[Voice; MAX_VOICES]) -> usize {
     if let Some(i) = voices.iter().position(|v| !v.active) {
         return i;
