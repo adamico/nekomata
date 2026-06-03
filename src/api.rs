@@ -168,28 +168,17 @@ pub fn setup_api(lua: &Lua, dev: bool) -> LuaResult<()> {
     lua.globals().set("input", input)?;
 
     let sfx = lua.create_table()?;
-    // Waveform selectors for sfx.synth. Integer constants mirror the
-    // engine's enum idiom (gfx.COLOR_*, input.BTN1) and match
-    // crate::synth::Waveform::from_i32.
-    sfx.set("SINE", 0)?;
-    sfx.set("SAW", 1)?;
-    sfx.set("SQUARE", 2)?;
-    sfx.set("NOISE", 3)?;
-    sfx.set("TRIANGLE", 4)?;
-    // Envelope (amplitude modulator) shapes for sfx.synth, matching
-    // crate::modulator::ModShape::from_i32. AHD / DRUM self-terminate
-    // (one-shots); ADSR sustains until sfx.stop(id).
-    sfx.set("AHD", 0)?;
-    sfx.set("ADSR", 1)?;
-    sfx.set("DRUM", 2)?;
     lua.globals().set("sfx", sfx)?;
 
     let music = lua.create_table()?;
     lua.globals().set("music", music)?;
 
-    // Synthesized sound is its own namespace (not `sfx`) because a voice can
-    // sustain for music as readily as it fires a one-shot effect; its waveform
-    // and envelope constants live here, its play/stop closures in the session.
+    // Synthesized sound namespace. Waveform selectors (SINE, SAW, SQUARE,
+    // NOISE, TRIANGLE) mirror the engine's enum idiom and match
+    // crate::synth::Waveform::from_i32. Envelope shapes (AHD, ADSR, DRUM)
+    // match crate::modulator::ModShape::from_i32. AHD/DRUM self-terminate;
+    // ADSR sustains until synth.stop(id). Play/stop closures registered in
+    // the session.
     let synth = lua.create_table()?;
     for (name, value, _) in Waveform::LUA_CONSTS {
         synth.set(*name, *value)?;

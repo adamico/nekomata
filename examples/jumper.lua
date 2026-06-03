@@ -139,7 +139,6 @@ function _init()
     bpm = 167,
     steps_per_beat = 2,
     loop = true,
-    bus = "music",
     patches = {
       bass = {
         wave = synth.SQUARE,

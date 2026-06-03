@@ -617,12 +617,9 @@ fn register_seq_api(lua: &Lua) -> LuaResult<()> {
         let steps_per_beat: f32 = opts.get::<Option<f32>>("steps_per_beat")?.unwrap_or(4.0);
         let looping: bool = opts.get::<Option<bool>>("loop")?.unwrap_or(true);
 
-        let bus_str: Option<String> = opts.get("bus")?;
-        let bus = match bus_str.as_deref() {
-            Some("sfx") => Bus::Sfx,
-            Some("music") | None => Bus::Music,
-            Some(s) => return Err(LuaError::RuntimeError(format!("unknown bus: {}", s))),
-        };
+        // Sequences always ride the music bus. For sfx-style event sounds, use
+        // direct synth.sfx() calls instead of sequences.
+        let bus = Bus::Music;
 
         let parse_patch = |patch_tbl_opt: Option<LuaTable>| -> SynthPatch {
             let wave: u32 = patch_tbl_opt
