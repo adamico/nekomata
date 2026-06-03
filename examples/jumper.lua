@@ -96,6 +96,7 @@ local PAD_PATCH = {
   decay = 200,
   sustain = 0.9,
   release = 600,
+  shape = synth.ADSR,
 }
 
 -- Spike an instrument's meter to full (call when it sounds).

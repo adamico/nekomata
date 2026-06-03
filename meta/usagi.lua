@@ -434,9 +434,10 @@ pattern = {}
 ---0.2, slide = true }`).
 ---
 ---Every track needs a matching entry in `opts.patches`; a patch is the
----synth voice shape (the same fields as `synth.sfx` opts). A `sustain`
----> 0 selects an ADSR (held) envelope so ties ring out. Sequences always
----ride the music bus (the pause-menu Music slider).
+---synth voice shape (the same fields as `synth.sfx` opts, including a
+---`shape` field: `synth.AHD` / `synth.ADSR` / `synth.DRUM`, default AHD).
+---Set `shape = synth.ADSR` to sustain a patch across rest steps so ties
+---ring out. Sequences always ride the music bus (the pause-menu Music slider).
 ---@param tracks table<string, string|table>  track name -> step string or token array
 ---@param opts { bpm: number, steps_per_beat?: number, loop?: boolean, patches: table<string, table> }
 ---  `bpm` beats per minute; `steps_per_beat` steps per beat (default 4);

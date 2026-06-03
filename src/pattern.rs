@@ -405,14 +405,7 @@ pub fn compile_multi_track_pattern(
             });
         }
 
-        let mut patch = *patches.get(track_name).unwrap();
-        if patch.shape.is_none() {
-            patch.shape = Some(if patch.sustain.is_some_and(|s| s > 0.0) {
-                1
-            } else {
-                0
-            });
-        }
+        let patch = *patches.get(track_name).unwrap();
 
         tracks.push(Track {
             name: track_name.clone(),
@@ -480,14 +473,7 @@ pub fn compile_multi_track_pattern_with_steps(
             });
         }
 
-        let mut patch = *patches.get(track_name).unwrap();
-        if patch.shape.is_none() {
-            patch.shape = Some(if patch.sustain.is_some_and(|s| s > 0.0) {
-                1
-            } else {
-                0
-            });
-        }
+        let patch = *patches.get(track_name).unwrap();
 
         tracks.push(Track {
             name: track_name.clone(),
