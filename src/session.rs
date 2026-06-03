@@ -1491,19 +1491,7 @@ impl Session {
         }
         self.music.borrow_mut().update();
 
-        let (note_ons, ended_pattern_ids) = crate::pattern_registry::advance(dt);
-        for (pattern_id, note_on) in note_ons {
-            use crate::audio_engine::engine;
-
-            let id = engine().next_id();
-            crate::pattern_registry::register_track_voice(pattern_id, note_on.track_name_hash, id);
-            let patch = note_on.patch.resolve(id, note_on.bus);
-            engine().post(crate::audio_engine::Event::NoteOn(patch));
-        }
-        for pattern_id in ended_pattern_ids {
-            crate::audio_engine::engine()
-                .post(crate::audio_engine::Event::StopOwner { owner: pattern_id });
-        }
+        let _ = crate::pattern_registry::advance(dt);
 
         if self.pause.open {
             self.run_draw(dt, fps);

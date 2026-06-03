@@ -132,6 +132,22 @@ impl PatternRegistry {
             engine().post(crate::audio_engine::Event::NoteOff { id: voice_id });
         }
 
+        // Audio dispatch: allocate voice ids, resolve patches, and post events
+        {
+            use crate::audio_engine::engine;
+
+            for (pattern_id, note_on) in &note_ons {
+                let voice_id = engine().next_id();
+                self.register_track_voice(*pattern_id, note_on.track_name_hash, voice_id);
+                let patch = note_on.patch.resolve(voice_id, note_on.bus);
+                engine().post(crate::audio_engine::Event::NoteOn(patch));
+            }
+
+            for pattern_id in &ended {
+                engine().post(crate::audio_engine::Event::StopOwner { owner: *pattern_id });
+            }
+        }
+
         (note_ons, ended)
     }
 
@@ -192,13 +208,6 @@ pub fn set_paused(handle: PatternHandle, paused: bool) {
 
 pub fn set_paused_all(paused: bool) {
     PATTERN_REGISTRY.lock().unwrap().set_paused_all(paused)
-}
-
-pub fn register_track_voice(pattern_id: u64, track_hash: u64, voice_id: u32) {
-    PATTERN_REGISTRY
-        .lock()
-        .unwrap()
-        .register_track_voice(pattern_id, track_hash, voice_id)
 }
 
 #[cfg(test)]
