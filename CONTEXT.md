@@ -3,6 +3,29 @@
 Canonical domain language for nekomata. Definitions only — no implementation
 details, no specs.
 
+## Input
+
+- **Action** — an abstract input intent (`LEFT`, `RIGHT`, `UP`, `DOWN`,
+  `BTN1`, `BTN2`, `BTN3`) that user Lua references by name. Decoupled
+  from any physical key, button, or stick direction; a single action is
+  satisfied by a union of those across keyboard and gamepad.
+- **Binding** — the set of physical inputs (keyboard keys, gamepad face
+  buttons/triggers, analog-stick directions) that count as an action
+  being active by default.
+- **Override** — a per-game remap of one action to one physical input,
+  saved per game. An override **replaces** that action's defaults on its
+  own side (keyboard or gamepad), independently — Pico-8 "replace"
+  semantics. Keyboard and gamepad override the action separately.
+- **Suppression** — the rule that a default key/button claimed as some
+  other action's override no longer fires its original action, so each
+  physical input fires only its current owner.
+- **Effective binding** — what an action actually resolves to *right now*
+  for a given input source and gamepad family, after applying override
+  and suppression. The single resolved truth the per-frame poll and the
+  pause-menu glyph/label views both read; its first element is the
+  **primary** binding (gamepad ordering is buttons before stick axes).
+  Gamepad override of an action drops that action's stick fallback.
+
 ## Audio
 
 - **Sound effect (sfx)** — a short, fire-and-forget audio cue, either
