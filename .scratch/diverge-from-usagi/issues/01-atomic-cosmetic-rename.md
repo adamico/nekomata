@@ -13,8 +13,9 @@ files renamed (`meta/nekomata.lua`, `runtime/nekomata.lua`, `web/neko_*.js`,
 `just ok` green (492 tests, fmt, clippy). Rename driver kept at
 `scripts/rename_to_nekomata.sh`.
 
-NOTE: web/wasm FFI rename not exercised by native `just ok` — validate with an
-`emcc` web build. Distribution/community refs (`usagiengine.com`, `brettchalupa`
+NOTE: web/wasm FFI rename validated via `just build-web` — emscripten link
+resolved all `--js-library` symbols (`neko_save_*`, `neko_fullscreen_toggle`)
+into `nekomata.js`, zero leftover `usagi_*`. Distribution/community refs (`usagiengine.com`, `brettchalupa`
 release base, `r/UsagiEngine`, Homebrew formula, install scripts) intentionally
 left to [[02-upstream-fetch-endpoints]].
 
