@@ -75,7 +75,7 @@ jobs:
         run: |
           mkdir -p staging
           cp "target/release/nekomata${{ matrix.ext }}" staging/
-          cp UNLICENSE THIRD_PARTY_LICENSES.md staging/
+          cp THIRD_PARTY_LICENSES.md staging/
 
       - name: Package (tar.gz)
         if: matrix.archive == 'tar.gz'
@@ -141,10 +141,10 @@ jobs:
           mkdir -p dist
           archive="nekomata-${{ steps.ver.outputs.version }}-wasm.tar.gz"
           cp web/shell.html target/wasm32-unknown-emscripten/release/
-          cp UNLICENSE THIRD_PARTY_LICENSES.md target/wasm32-unknown-emscripten/release/
+          cp THIRD_PARTY_LICENSES.md target/wasm32-unknown-emscripten/release/
           tar -czf "dist/$archive" \
             -C target/wasm32-unknown-emscripten/release \
-            nekomata.js nekomata.wasm shell.html UNLICENSE THIRD_PARTY_LICENSES.md
+            nekomata.js nekomata.wasm shell.html THIRD_PARTY_LICENSES.md
           (cd dist && (sha256sum "$archive" 2>/dev/null || shasum -a 256 "$archive") > "$archive.sha256")
 
       - uses: actions/upload-artifact@v4
