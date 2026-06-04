@@ -1,17 +1,26 @@
-# 01 — Atomic cosmetic rename (once name is chosen)
+# 01 — Atomic cosmetic rename to `nekomata`
 
-Status: needs-info
-Blocked-by: final project name (undecided)
+Status: ready-for-agent
+Blocked-by: none
 
 ## Parent
 
 `.scratch/diverge-from-usagi/PRD.md`
 
+## Name
+
+**`nekomata`** (猫又/猫股 — a forked-tail yōkai cat; the 股 writing literally
+encodes "forked", apt for a fork). Collision check (2026-06): crates.io free;
+no competing game engine; GitHub org handles `nekomata`/`nekomata-d` taken so
+host under `adamico/nekomata`; only same-name trademarks are apparel (class 25),
+not software — avoid implying any apparel-brand association. Crate name reserved
+on crates.io as a placeholder.
+
 ## What to build
 
 A single, atomic search-replace pass that renames every `usagi`-derived
-identifier once the new project name is decided. Deferred deliberately so the
-mechanical sever could land without bikeshedding the name.
+identifier to `nekomata`. Deferred deliberately so the mechanical sever could
+land without bikeshedding the name.
 
 Rename blast radius (every site found 2026-06):
 
@@ -35,4 +44,4 @@ Rename blast radius (every site found 2026-06):
 
 ## Blocked by
 
-Final name undecided — that is the only blocker.
+None — name (`nekomata`) chosen, crate reserved.
