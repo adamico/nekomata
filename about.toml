@@ -26,3 +26,8 @@ accepted = [
 ignore-build-dependencies = false
 ignore-dev-dependencies = true
 ignore-transitive-dependencies = false
+
+# This crate itself is proprietary (publish = false); only third-party deps
+# need license attribution here, so skip our own unpublished workspace crate.
+[private]
+ignore = true
