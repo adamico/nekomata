@@ -3,6 +3,33 @@
 Status: ready-for-human
 Blocked-by: none (but coordinate with 01 rename)
 
+## Decision (2026-06-04)
+
+- **Source**: publish release artifacts under `adamico/nekomata`. `update.rs` and
+  `templates.rs` already point there; the live dependency stays, sourced from our
+  own releases.
+- **Branding**: deferred to a separate issue. Functional download URLs in
+  `Formula/nekomata.rb` and `scripts/*.rb` already point at `adamico/nekomata`
+  with `nekomata-*` artifact names. Leftover cosmetic refs (`usagiengine.com`
+  homepage, `r/UsagiEngine`, install.sh/layout.html) NOT swept here.
+
+### Done
+
+- Fixed `.github/workflows/release.yml` + `ci.yml`: they still staged/packaged the
+  old `usagi` binary name, so published archives would not match the `nekomata-*`
+  / `nekomata` names `templates.rs`/`update.rs` expect. Now produce
+  `nekomata-<ver>-<target>.{tar.gz,zip}` containing `nekomata[.exe]` and the wasm
+  trio `nekomata.js`/`nekomata.wasm`/`shell.html`. This was the actual blocker to
+  publishing usable releases.
+- SHA-256 sidecars unchanged (`*.sha256` generated per archive) — verification in
+  `download_with_verify` stays enforced.
+
+### Remaining for closure
+
+- Cut a real tag under `adamico/nekomata` so a `releases/latest` exists (manual,
+  needs repo push access).
+- File the deferred branding sweep as its own issue.
+
 ## Parent
 
 `.scratch/diverge-from-usagi/PRD.md`

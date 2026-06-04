@@ -74,7 +74,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p staging
-          cp "target/release/usagi${{ matrix.ext }}" staging/
+          cp "target/release/nekomata${{ matrix.ext }}" staging/
           cp UNLICENSE THIRD_PARTY_LICENSES.md staging/
 
       - name: Package (tar.gz)
@@ -82,7 +82,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          archive="usagi-${{ steps.ver.outputs.version }}-${{ matrix.name }}.tar.gz"
+          archive="nekomata-${{ steps.ver.outputs.version }}-${{ matrix.name }}.tar.gz"
           tar -czf "dist/$archive" -C staging .
           (cd dist && (sha256sum "$archive" 2>/dev/null || shasum -a 256 "$archive") > "$archive.sha256")
 
@@ -91,13 +91,13 @@ jobs:
         shell: bash
         run: |
           mkdir -p dist
-          archive="usagi-${{ steps.ver.outputs.version }}-${{ matrix.name }}.zip"
+          archive="nekomata-${{ steps.ver.outputs.version }}-${{ matrix.name }}.zip"
           (cd staging && 7z a -tzip "../dist/$archive" .)
           (cd dist && (sha256sum "$archive" 2>/dev/null || shasum -a 256 "$archive") > "$archive.sha256")
 
       - uses: actions/upload-artifact@v4
         with:
-          name: usagi-${{ matrix.name }}
+          name: nekomata-${{ matrix.name }}
           path: dist/*
 
   build-web:
@@ -134,22 +134,22 @@ jobs:
         run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
 
       - name: Package
-        # Bundle shell.html alongside the wasm runtime so `usagi export
+        # Bundle shell.html alongside the wasm runtime so `nekomata export
         # --target wasm` against a downloaded template has every file it
         # needs without falling back to anywhere else.
         run: |
           mkdir -p dist
-          archive="usagi-${{ steps.ver.outputs.version }}-wasm.tar.gz"
+          archive="nekomata-${{ steps.ver.outputs.version }}-wasm.tar.gz"
           cp web/shell.html target/wasm32-unknown-emscripten/release/
           cp UNLICENSE THIRD_PARTY_LICENSES.md target/wasm32-unknown-emscripten/release/
           tar -czf "dist/$archive" \
             -C target/wasm32-unknown-emscripten/release \
-            usagi.js usagi.wasm shell.html UNLICENSE THIRD_PARTY_LICENSES.md
+            nekomata.js nekomata.wasm shell.html UNLICENSE THIRD_PARTY_LICENSES.md
           (cd dist && (sha256sum "$archive" 2>/dev/null || shasum -a 256 "$archive") > "$archive.sha256")
 
       - uses: actions/upload-artifact@v4
         with:
-          name: usagi-wasm
+          name: nekomata-wasm
           path: dist/*
 
   publish:

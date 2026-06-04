@@ -99,10 +99,10 @@ jobs:
       - name: Upload binary
         uses: actions/upload-artifact@v4
         with:
-          name: usagi-${{ matrix.os }}
+          name: nekomata-${{ matrix.os }}
           path: |
-            target/release/usagi
-            target/release/usagi.exe
+            target/release/nekomata
+            target/release/nekomata.exe
           if-no-files-found: ignore
 
   web:
@@ -156,7 +156,7 @@ jobs:
       - name: Upload wasm runtime
         uses: actions/upload-artifact@v4
         with:
-          name: usagi-wasm
+          name: nekomata-wasm
           path: |
-            target/wasm32-unknown-emscripten/release/usagi.js
-            target/wasm32-unknown-emscripten/release/usagi.wasm
+            target/wasm32-unknown-emscripten/release/nekomata.js
+            target/wasm32-unknown-emscripten/release/nekomata.wasm
