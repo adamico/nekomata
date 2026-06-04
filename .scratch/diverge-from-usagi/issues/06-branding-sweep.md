@@ -1,7 +1,7 @@
 # 06 — Branding sweep (drop upstream identity)
 
-Status: ready
-Blocked-by:
+Status: done
+Blocked-by: none
 
 ## Parent
 
