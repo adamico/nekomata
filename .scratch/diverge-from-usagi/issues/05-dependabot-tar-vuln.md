@@ -1,7 +1,13 @@
 # 05 — Resolve Dependabot alert: tar PAX desync
 
-Status: ready-for-agent
+Status: done
 Blocked-by: none
+
+## Resolution (2026-06-04)
+
+Dependabot PR #2 (`tar` 0.4.45 → 0.4.46) squash-merged to `main`; `Cargo.lock`
+now pins `tar 0.4.46`. Alert GHSA-3pv8-6f4r-ffg2 auto-closes on the patched
+lockfile landing on the default branch.
 
 ## Parent
 
