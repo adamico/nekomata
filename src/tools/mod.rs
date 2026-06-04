@@ -1,4 +1,4 @@
-//! Usagi tools window. Hosts the shell (fixed 1280x720 window, tab bar,
+//! Nekomata tools window. Hosts the shell (fixed 1280x720 window, tab bar,
 //! shared toast, asset loading + live reload); individual tools live in
 //! sibling modules and expose a small `State` + `handle_input` + `draw`
 //! API.
@@ -86,15 +86,15 @@ pub fn run(project_path: Option<&str>) -> crate::Result<()> {
     // Same log-level handling as the game session: raylib defaults
     // to LOG_INFO and floods the terminal with GLFW/GL/audio init
     // chatter. Drop to LOG_WARNING so real failures still surface.
-    // `USAGI_RAYLIB_VERBOSE=1` brings the full raylib log back.
-    let log_level = if std::env::var_os("USAGI_RAYLIB_VERBOSE").is_some() {
+    // `NEKOMATA_RAYLIB_VERBOSE=1` brings the full raylib log back.
+    let log_level = if std::env::var_os("NEKOMATA_RAYLIB_VERBOSE").is_some() {
         TraceLogLevel::LOG_INFO
     } else {
         TraceLogLevel::LOG_WARNING
     };
     let (mut rl, thread) = sola_raylib::init()
         .size(CANVAS_W as i32, CANVAS_H as i32)
-        .title("Usagi Tools")
+        .title("Nekomata Tools")
         .log_level(log_level)
         .vsync()
         .resizable()
@@ -399,7 +399,7 @@ fn fit_initial_window(rl: &mut RaylibHandle) {
     rl.set_window_position(cx, cy);
 }
 
-/// Resolves the `usagi tools <path>` arg to a project directory:
+/// Resolves the `nekomata tools <path>` arg to a project directory:
 ///   - a directory is used directly
 ///   - anything that resolves via `cli::resolve_script_path` uses its parent dir
 ///   - otherwise None (tools open with no project loaded)

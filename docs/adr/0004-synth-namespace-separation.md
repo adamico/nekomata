@@ -98,6 +98,6 @@ from `sfx` (file-based `.wav` playback).**
 - All 491 tests pass after migration
 - `examples/jumper.lua` (the primary synth/seq showcase) updated and runs
   correctly with the new API
-- `meta/usagi.lua` (LSP type definitions) reflects the final surface
+- `meta/nekomata.lua` (LSP type definitions) reflects the final surface
 - CONTEXT.md glossary updated to clarify the separation of file-based and
   synthesized audio systems

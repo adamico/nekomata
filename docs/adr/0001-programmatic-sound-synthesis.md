@@ -9,7 +9,7 @@ Proposed
 ## Context
 
 Issue #297 asks for generating tones (sine/saw/square/noise) at runtime
-without shipping `.wav` files. usagi already loads file sfx through
+without shipping `.wav` files. nekomata already loads file sfx through
 raylib: bytes → `RaylibAudio::new_wave_from_memory(".wav", bytes)` →
 `Sound` → `VoicePool` (`assets.rs`).
 

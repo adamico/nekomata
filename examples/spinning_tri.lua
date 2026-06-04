@@ -27,8 +27,8 @@ end
 function _draw(_dt)
   gfx.clear(gfx.COLOR_BLACK)
 
-  local cx, cy = usagi.GAME_W / 2, usagi.GAME_H / 2
-  local angle = usagi.elapsed * 2 -- radians per second
+  local cx, cy = neko.GAME_W / 2, neko.GAME_H / 2
+  local angle = neko.elapsed * 2 -- radians per second
 
   -- Big filled triangle in the middle. As `angle` walks through 0..2pi,
   -- the same three vertices alternate between CW and CCW screen order;
@@ -41,7 +41,7 @@ function _draw(_dt)
   gfx.tri(x1, y1, x2, y2, x3, y3, gfx.COLOR_GREEN)
 
   -- And a fast filled one on the right.
-  x1, y1, x2, y2, x3, y3 = tri_points(usagi.GAME_W - 60, cy, 22, angle * 2.2)
+  x1, y1, x2, y2, x3, y3 = tri_points(neko.GAME_W - 60, cy, 22, angle * 2.2)
   gfx.tri_fill(x1, y1, x2, y2, x3, y3, gfx.COLOR_ORANGE)
 
   gfx.text("spinning triangles", 4, 4, gfx.COLOR_WHITE)

@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>Usagi</title>
+    <title>Nekomata</title>
     <style>
       html,
       body {
@@ -90,14 +90,14 @@
       // `(100vw / W) / H` (near-zero, black screen). Re-run after
       // callMain since raylib's emscripten canvas resize doesn't
       // fire DOM mutation events.
-      function _usagi_update_aspect() {
+      function _nekomata_update_aspect() {
         const c = document.getElementById("canvas");
         document.documentElement.style.setProperty(
           "--game-aspect",
           c.width / c.height,
         );
       }
-      _usagi_update_aspect();
+      _nekomata_update_aspect();
     </script>
     <script>
       // Stop game-input keys from triggering the host page's default
@@ -133,15 +133,15 @@
       // Click-to-play overlay. Two jobs:
       //   1. Browsers block AudioContext until a user gesture, so we hold
       //      `main()` until a click and start everything inside it.
-      //   2. We fetch the game bundle (`game.usagi`) over HTTP and write it
+      //   2. We fetch the game bundle (`game.neko`) over HTTP and write it
       //      to the wasm virtual FS before calling main(). This is how a
-      //      single prebuilt usagi runtime can ship any game without an
+      //      single prebuilt nekomata runtime can ship any game without an
       //      emcc rebuild. Override the bundle URL by setting
-      //      `window.USAGI_BUNDLE_URL` before this script runs.
+      //      `window.NEKOMATA_BUNDLE_URL` before this script runs.
       const overlay = document.getElementById("overlay");
       const startBtn = document.getElementById("start");
       const subText = overlay.querySelector(".sub");
-      const bundleUrl = window.USAGI_BUNDLE_URL || "game.usagi";
+      const bundleUrl = window.NEKOMATA_BUNDLE_URL || "game.neko";
       let runtimeReady = false;
       let started = false;
 
@@ -171,9 +171,9 @@
             );
           }
           const bytes = new Uint8Array(await res.arrayBuffer());
-          Module.FS.writeFile("/game.usagi", bytes);
+          Module.FS.writeFile("/game.neko", bytes);
         } catch (e) {
-          console.error("usagi: bundle fetch failed", e);
+          console.error("nekomata: bundle fetch failed", e);
           startBtn.textContent = "Failed to load";
           subText.textContent = String(e.message || e);
           started = false;
@@ -196,12 +196,12 @@
         try {
           Module.callMain([]);
         } catch (e) {
-          console.error("usagi: main() threw", e);
+          console.error("nekomata: main() threw", e);
         }
 
         // raylib resized the canvas backing-store inside callMain;
         // re-derive --game-aspect from the post-init dims.
-        _usagi_update_aspect();
+        _nekomata_update_aspect();
       }
 
       overlay.addEventListener("click", start);
@@ -209,6 +209,6 @@
         if (e.key === "Enter" || e.key === " ") start();
       });
     </script>
-    <script src="usagi.js"></script>
+    <script src="nekomata.js"></script>
   </body>
 </html>

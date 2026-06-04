@@ -1,10 +1,10 @@
-//! Runtime templates for `usagi export`: download or read a release
+//! Runtime templates for `nekomata export`: download or read a release
 //! archive, extract it, locate the runtime files inside.
 //!
 //! Archives come from `.github/workflows/release.yml`:
-//! - linux / macos: tar.gz with `usagi` at root
-//! - windows: zip with `usagi.exe`
-//! - wasm: tar.gz with `usagi.js`, `usagi.wasm`, `shell.html`
+//! - linux / macos: tar.gz with `nekomata` at root
+//! - windows: zip with `nekomata.exe`
+//! - wasm: tar.gz with `nekomata.js`, `nekomata.wasm`, `shell.html`
 //!
 //! `find_file` walks the extraction tree so the layout doesn't have to
 //! be flat.
@@ -14,7 +14,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-/// Names match the suffix in release artifacts (`usagi-<ver>-<target>.<ext>`).
+/// Names match the suffix in release artifacts (`nekomata-<ver>-<target>.<ext>`).
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     Linux,
@@ -49,7 +49,7 @@ impl Target {
     }
 
     /// Full platform string used in release-artifact filenames and the
-    /// auto-fetch URL (`usagi-<ver>-<platform>.<ext>`). Carries the
+    /// auto-fetch URL (`nekomata-<ver>-<platform>.<ext>`). Carries the
     /// architecture so multi-arch builds for the same OS stay distinct.
     pub fn platform_str(self) -> &'static str {
         match self {
@@ -88,27 +88,27 @@ impl Target {
 }
 
 /// GitHub Releases page for the canonical project. Override at runtime
-/// with `USAGI_TEMPLATE_BASE` for forks, mirrors, or air-gapped registries.
-pub const DEFAULT_TEMPLATE_BASE: &str = "https://github.com/brettchalupa/usagi/releases/download";
+/// with `NEKOMATA_TEMPLATE_BASE` for forks, mirrors, or air-gapped registries.
+pub const DEFAULT_TEMPLATE_BASE: &str = "https://github.com/adamico/nekomata/releases/download";
 
 pub fn template_base() -> String {
-    std::env::var("USAGI_TEMPLATE_BASE").unwrap_or_else(|_| DEFAULT_TEMPLATE_BASE.to_string())
+    std::env::var("NEKOMATA_TEMPLATE_BASE").unwrap_or_else(|_| DEFAULT_TEMPLATE_BASE.to_string())
 }
 
 pub fn template_url(base_url: &str, version: &str, target: Target) -> String {
     let base = base_url.trim_end_matches('/');
     format!(
-        "{base}/v{version}/usagi-{version}-{}.{}",
+        "{base}/v{version}/nekomata-{version}-{}.{}",
         target.platform_str(),
         target.archive_ext()
     )
 }
 
-/// Per-OS cache root: `<XDG_CACHE_HOME>/usagi/` on linux,
-/// `~/Library/Caches/com.usagiengine.usagi/` on macOS,
-/// `%LOCALAPPDATA%\usagiengine\usagi\cache\` on windows.
+/// Per-OS cache root: `<XDG_CACHE_HOME>/nekomata/` on linux,
+/// `~/Library/Caches/com.nekomata.nekomata/` on macOS,
+/// `%LOCALAPPDATA%\nekomata\nekomata\cache\` on windows.
 pub fn cache_dir() -> Result<PathBuf> {
-    directories::ProjectDirs::from("com", "usagiengine", "usagi")
+    directories::ProjectDirs::from("com", "nekomata", "nekomata")
         .map(|d| d.cache_dir().to_path_buf())
         .ok_or_else(|| Error::Cli("could not resolve OS cache directory".into()))
 }
@@ -119,7 +119,7 @@ pub fn cache_templates_root() -> Result<PathBuf> {
 }
 
 /// Prints `<version> <target> <bytes>` for every cached template entry.
-/// Used by `usagi templates list`.
+/// Used by `nekomata templates list`.
 pub fn list_cache(root: &Path) -> Result<()> {
     if !root.exists() {
         crate::msg::info!("no templates cached at {}", root.display());
@@ -146,7 +146,7 @@ pub fn list_cache(root: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Wipes every cached template at `root`. Used by `usagi templates clear`.
+/// Wipes every cached template at `root`. Used by `nekomata templates clear`.
 pub fn clear_cache(root: &Path) -> Result<()> {
     if !root.exists() {
         crate::msg::info!("nothing to clear at {}", root.display());
@@ -213,7 +213,7 @@ pub fn ensure_cached(
     let scratch =
         tempfile::tempdir().map_err(|e| Error::Cli(format!("creating download tmpdir: {e}")))?;
     let archive = scratch.path().join(format!(
-        "usagi-{version}-{}.{}",
+        "nekomata-{version}-{}.{}",
         target.platform_str(),
         target.archive_ext()
     ));
@@ -242,7 +242,7 @@ pub enum Runtime {
 }
 
 /// Hard ceiling on a single archive download. Real binaries are a few
-/// MB; the cap is just to keep a misconfigured `USAGI_TEMPLATE_BASE` or
+/// MB; the cap is just to keep a misconfigured `NEKOMATA_TEMPLATE_BASE` or
 /// hostile mirror from streaming gigabytes onto disk.
 const MAX_ARCHIVE_BYTES: u64 = 256 * 1024 * 1024;
 
@@ -355,14 +355,14 @@ pub fn extract(archive: &Path, dest: &Path) -> Result<()> {
 pub fn locate(dir: &Path, target: Target) -> Result<Runtime> {
     match target {
         Target::Linux | Target::LinuxAarch64 | Target::Macos => Ok(Runtime::Native {
-            exe: find_file(dir, "usagi")?,
+            exe: find_file(dir, "nekomata")?,
         }),
         Target::Windows => Ok(Runtime::Native {
-            exe: find_file(dir, "usagi.exe")?,
+            exe: find_file(dir, "nekomata.exe")?,
         }),
         Target::Wasm => {
-            let js = find_file(dir, "usagi.js")?;
-            let wasm = find_file(dir, "usagi.wasm")?;
+            let js = find_file(dir, "nekomata.js")?;
+            let wasm = find_file(dir, "nekomata.wasm")?;
             // Fall back to the source tree's shell.html for templates
             // built before release.yml started bundling it.
             let html = find_file(dir, "shell.html")
@@ -557,12 +557,12 @@ mod tests {
     }
 
     #[test]
-    fn extracts_linux_tarball_and_locates_usagi() {
+    fn extracts_linux_tarball_and_locates_nekomata() {
         let archive_dir = tempdir().unwrap();
         let archive = write_archive(
             archive_dir.path(),
-            "usagi-x-linux.tar.gz",
-            &make_tar_gz(&[("usagi", b"#!/bin/sh\nexit 0\n")]),
+            "nekomata-x-linux.tar.gz",
+            &make_tar_gz(&[("nekomata", b"#!/bin/sh\nexit 0\n")]),
         );
         let extract_dir = tempdir().unwrap();
         extract(&archive, extract_dir.path()).unwrap();
@@ -570,7 +570,7 @@ mod tests {
         match rt {
             Runtime::Native { exe } => {
                 assert!(exe.is_file());
-                assert_eq!(exe.file_name().unwrap(), "usagi");
+                assert_eq!(exe.file_name().unwrap(), "nekomata");
             }
             _ => panic!("expected Native runtime"),
         }
@@ -581,8 +581,8 @@ mod tests {
         let archive_dir = tempdir().unwrap();
         let archive = write_archive(
             archive_dir.path(),
-            "usagi-x-macos.tar.gz",
-            &make_tar_gz(&[("usagi", b"\xCF\xFA\xED\xFEmacho-stub")]),
+            "nekomata-x-macos.tar.gz",
+            &make_tar_gz(&[("nekomata", b"\xCF\xFA\xED\xFEmacho-stub")]),
         );
         let extract_dir = tempdir().unwrap();
         extract(&archive, extract_dir.path()).unwrap();
@@ -594,12 +594,12 @@ mod tests {
     }
 
     #[test]
-    fn extracts_windows_zip_and_locates_usagi_exe() {
+    fn extracts_windows_zip_and_locates_nekomata_exe() {
         let archive_dir = tempdir().unwrap();
         let archive = write_archive(
             archive_dir.path(),
-            "usagi-x-windows.zip",
-            &make_zip(&[("usagi.exe", b"MZpe-stub")]),
+            "nekomata-x-windows.zip",
+            &make_zip(&[("nekomata.exe", b"MZpe-stub")]),
         );
         let extract_dir = tempdir().unwrap();
         extract(&archive, extract_dir.path()).unwrap();
@@ -607,7 +607,7 @@ mod tests {
         match rt {
             Runtime::Native { exe } => {
                 assert!(exe.is_file());
-                assert_eq!(exe.file_name().unwrap(), "usagi.exe");
+                assert_eq!(exe.file_name().unwrap(), "nekomata.exe");
             }
             _ => panic!("expected Native runtime"),
         }
@@ -618,10 +618,10 @@ mod tests {
         let archive_dir = tempdir().unwrap();
         let archive = write_archive(
             archive_dir.path(),
-            "usagi-x-wasm.tar.gz",
+            "nekomata-x-wasm.tar.gz",
             &make_tar_gz(&[
-                ("usagi.js", b"// js"),
-                ("usagi.wasm", b"\x00asm"),
+                ("nekomata.js", b"// js"),
+                ("nekomata.wasm", b"\x00asm"),
                 ("shell.html", b"<!doctype html>"),
             ]),
         );
@@ -646,16 +646,16 @@ mod tests {
         let archive = write_archive(
             archive_dir.path(),
             "nested.tar.gz",
-            &make_tar_gz(&[("target/release/usagi", b"stub")]),
+            &make_tar_gz(&[("target/release/nekomata", b"stub")]),
         );
         let extract_dir = tempdir().unwrap();
         extract(&archive, extract_dir.path()).unwrap();
         let rt = locate(extract_dir.path(), Target::Linux).unwrap();
         match rt {
             Runtime::Native { exe } => {
-                // Found nested at target/release/usagi.
+                // Found nested at target/release/neko.
                 assert!(exe.is_file());
-                assert!(exe.ends_with("target/release/usagi"));
+                assert!(exe.ends_with("target/release/nekomata"));
             }
             _ => panic!("expected Native runtime"),
         }
@@ -673,7 +673,7 @@ mod tests {
         extract(&archive, extract_dir.path()).unwrap();
         let err = locate(extract_dir.path(), Target::Linux).unwrap_err();
         match err {
-            Error::Cli(msg) => assert!(msg.contains("usagi"), "got: {msg}"),
+            Error::Cli(msg) => assert!(msg.contains("nekomata"), "got: {msg}"),
             _ => panic!("expected Cli error"),
         }
     }
@@ -693,7 +693,7 @@ mod tests {
 
     #[test]
     fn download_writes_response_body_to_dest() {
-        let payload = make_tar_gz(&[("usagi", b"stub")]);
+        let payload = make_tar_gz(&[("nekomata", b"stub")]);
         let url = one_shot_server("200 OK", payload.clone());
         let dir = tempdir().unwrap();
         let dest = dir.path().join("template.tar.gz");
@@ -704,7 +704,7 @@ mod tests {
 
     #[test]
     fn download_then_extract_then_locate_round_trip() {
-        let payload = make_tar_gz(&[("usagi", b"stub")]);
+        let payload = make_tar_gz(&[("nekomata", b"stub")]);
         let url = one_shot_server("200 OK", payload);
         let dir = tempdir().unwrap();
         let archive = dir.path().join("template.tar.gz");
@@ -751,7 +751,7 @@ mod tests {
         let url = template_url("https://example.com/dl", "0.1.0", Target::Linux);
         assert_eq!(
             url,
-            "https://example.com/dl/v0.1.0/usagi-0.1.0-linux-x86_64.tar.gz"
+            "https://example.com/dl/v0.1.0/nekomata-0.1.0-linux-x86_64.tar.gz"
         );
     }
 
@@ -760,26 +760,26 @@ mod tests {
         let url = template_url("https://example.com/dl/", "0.1.0", Target::Windows);
         assert_eq!(
             url,
-            "https://example.com/dl/v0.1.0/usagi-0.1.0-windows-x86_64.zip"
+            "https://example.com/dl/v0.1.0/nekomata-0.1.0-windows-x86_64.zip"
         );
     }
 
     #[test]
     fn wasm_template_url_has_no_arch_suffix() {
         let url = template_url("https://example.com", "0.1.0", Target::Wasm);
-        assert_eq!(url, "https://example.com/v0.1.0/usagi-0.1.0-wasm.tar.gz");
+        assert_eq!(url, "https://example.com/v0.1.0/nekomata-0.1.0-wasm.tar.gz");
     }
 
     #[test]
     fn ensure_cached_fetches_extracts_on_cold_cache() {
-        let payload = make_tar_gz(&[("usagi", b"stub")]);
+        let payload = make_tar_gz(&[("nekomata", b"stub")]);
         let hash = sha256_hex(&payload);
         let sidecar = format!("{hash}  archive.tar.gz\n").into_bytes();
         let base_url = canned_server(vec![("200 OK", payload), ("200 OK", sidecar)]);
         let base = base_url.trim_end_matches('/');
         let cache = tempdir().unwrap();
         let dir = ensure_cached(cache.path(), base, "0.1.0", Target::Linux, false).unwrap();
-        assert!(dir.join("usagi").is_file());
+        assert!(dir.join("nekomata").is_file());
         assert_eq!(dir, cache.path().join("templates/0.1.0/linux"));
     }
 
@@ -790,11 +790,11 @@ mod tests {
         let cache = tempdir().unwrap();
         let dir = cache.path().join("templates/0.1.0/linux");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("usagi"), b"prefilled").unwrap();
+        std::fs::write(dir.join("nekomata"), b"prefilled").unwrap();
         let dead_base = "http://127.0.0.1:1";
         let got = ensure_cached(cache.path(), dead_base, "0.1.0", Target::Linux, false).unwrap();
         assert_eq!(got, dir);
-        assert_eq!(std::fs::read(dir.join("usagi")).unwrap(), b"prefilled");
+        assert_eq!(std::fs::read(dir.join("nekomata")).unwrap(), b"prefilled");
     }
 
     #[test]
@@ -802,14 +802,14 @@ mod tests {
         let cache = tempdir().unwrap();
         let dir = cache.path().join("templates/0.1.0/linux");
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("usagi"), b"old").unwrap();
-        let payload = make_tar_gz(&[("usagi", b"fresh")]);
+        std::fs::write(dir.join("nekomata"), b"old").unwrap();
+        let payload = make_tar_gz(&[("nekomata", b"fresh")]);
         let hash = sha256_hex(&payload);
         let sidecar = format!("{hash}  archive.tar.gz\n").into_bytes();
         let base_url = canned_server(vec![("200 OK", payload), ("200 OK", sidecar)]);
         let base = base_url.trim_end_matches('/');
         let got = ensure_cached(cache.path(), base, "0.1.0", Target::Linux, true).unwrap();
-        assert_eq!(std::fs::read(got.join("usagi")).unwrap(), b"fresh");
+        assert_eq!(std::fs::read(got.join("nekomata")).unwrap(), b"fresh");
     }
 
     #[test]
@@ -909,7 +909,7 @@ mod tests {
         let archive = write_archive(
             dir.path(),
             "template.tgz",
-            &make_tar_gz(&[("usagi", b"stub")]),
+            &make_tar_gz(&[("nekomata", b"stub")]),
         );
         let dest = tempdir().unwrap();
         extract(&archive, dest.path()).unwrap();

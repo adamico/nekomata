@@ -84,7 +84,7 @@ pub struct Maps<'a> {
 
 /// Read-only per-frame state the pause menu needs from the session.
 /// Bundles `settings`, the input override maps, and the snapshot of
-/// `usagi.menu_item` labels so `update` / `draw` don't grow a long
+/// `neko.menu_item` labels so `update` / `draw` don't grow a long
 /// tail of positional args (clippy flags 7+, and bundling these is
 /// the cleaner fix than a `#[allow]`).
 #[derive(Copy, Clone)]

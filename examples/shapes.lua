@@ -41,7 +41,7 @@ end
 function _draw(_dt)
   gfx.clear(gfx.COLOR_BLACK)
 
-  gfx.text("usagi shape primitives", 4, 4, gfx.COLOR_WHITE)
+  gfx.text("nekomata shape primitives", 4, 4, gfx.COLOR_WHITE)
 
   -- gfx.rect (outline)
   gfx.text("gfx.rect", 4, 18, gfx.COLOR_LIGHT_GRAY)

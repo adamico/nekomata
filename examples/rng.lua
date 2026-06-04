@@ -1,4 +1,4 @@
--- Lua's `math.random` is already wired up: usagi's Lua State auto-seeds
+-- Lua's `math.random` is already wired up: nekomata's Lua State auto-seeds
 -- the PRNG at startup, so a fresh launch produces a fresh sequence.
 -- Press BTN1 to reroll the scene from the current PRNG. Press BTN2
 -- to pin `math.randomseed(42)` so you can watch the same sequence
@@ -15,8 +15,8 @@ local function reroll()
   State.dots = {}
   for i = 1, DOTS do
     State.dots[i] = {
-      x = math.random(0, usagi.GAME_W - 1),
-      y = math.random(20, usagi.GAME_H - 1),
+      x = math.random(0, neko.GAME_W - 1),
+      y = math.random(20, neko.GAME_H - 1),
       c = math.random(1, 15),
       r = math.random(1, 3),
     }
@@ -65,5 +65,5 @@ function _draw(_dt)
   if State.pinned then
     hint = hint .. "  [pinned]"
   end
-  gfx.text(hint, 4, usagi.GAME_H - 10, gfx.COLOR_PEACH)
+  gfx.text(hint, 4, neko.GAME_H - 10, gfx.COLOR_PEACH)
 end

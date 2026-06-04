@@ -1,4 +1,4 @@
-//! Verbose-mode runtime diagnostics. Active when `USAGI_VERBOSE=1`.
+//! Verbose-mode runtime diagnostics. Active when `NEKOMATA_VERBOSE=1`.
 //!
 //! Two surfaces:
 //!

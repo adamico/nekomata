@@ -1,5 +1,5 @@
 //! User-visible engine config returned by `_config()`. Loaded once
-//! per session at startup (and once per `usagi export` invocation),
+//! per session at startup (and once per `nekomata export` invocation),
 //! and consumed by every other module that cares about
 //! project-level settings (window title, save namespace, app icon,
 //! pixel-perfect scaling).
@@ -15,7 +15,7 @@
 //!
 //! Centralizing here keeps the spin-up-a-VM-just-to-read-one-field
 //! sprawl from creeping into `game_id`, `icon`, `macos_app`, etc.
-//! `usagi export` reads the config once and passes the resulting
+//! `nekomata export` reads the config once and passes the resulting
 //! struct down to every consumer.
 
 use mlua::prelude::*;
@@ -31,8 +31,8 @@ pub struct Resolution {
 }
 
 impl Resolution {
-    /// Engine default. Mirrored into Lua as `usagi.GAME_W` /
-    /// `usagi.GAME_H` when `_config().game_width / game_height` are
+    /// Engine default. Mirrored into Lua as `neko.GAME_W` /
+    /// `neko.GAME_H` when `_config().game_width / game_height` are
     /// not set.
     pub const DEFAULT: Self = Self { w: 320.0, h: 180.0 };
 }
@@ -45,7 +45,7 @@ impl Default for Resolution {
 
 /// Default cell size, in pixels, of one tile in `sprites.png` when
 /// `_config().sprite_size` isn't set. Mirrored into Lua as
-/// `usagi.SPRITE_SIZE`. Drives `gfx.spr` indexing, the tile-picker
+/// `neko.SPRITE_SIZE`. Drives `gfx.spr` indexing, the tile-picker
 /// tool's grid, and the window-icon slicer.
 pub const DEFAULT_SPRITE_SIZE: i32 = 16;
 
@@ -67,7 +67,7 @@ pub struct Config {
     /// when missing.
     pub game_id: Option<String>,
     /// 1-based tile index into `sprites.png` (same indexing as
-    /// `gfx.spr`). `None` means "use the embedded usagi default
+    /// `gfx.spr`). `None` means "use the embedded nekomata default
     /// icon".
     pub icon: Option<u32>,
     /// Game render dimensions, defaulting to 320x180. Set via
@@ -88,7 +88,7 @@ pub struct Config {
     /// gamepad Start to open its built-in pause menu. When `false` via
     /// `_config().pause_menu = false`, those keys flow through to user
     /// code so games can roll their own menu with the existing
-    /// `usagi.menu_item`, `usagi.toggle_fullscreen`, `usagi.quit`, and
+    /// `neko.menu_item`, `neko.toggle_fullscreen`, `neko.quit`, and
     /// `input.key_*` APIs. Disabling also silences the Test / Configure
     /// Keys / Configure Gamepad screens, since they're sub-views of the
     /// same overlay.

@@ -65,8 +65,8 @@ function _update(dt)
 
   State.x = State.x + State.vx * dt
   State.y = State.y + State.vy * dt
-  if State.x < 4 or State.x > usagi.GAME_W - 4 then State.vx = -State.vx end
-  if State.y < 4 or State.y > usagi.GAME_H - 4 then State.vy = -State.vy end
+  if State.x < 4 or State.x > neko.GAME_W - 4 then State.vx = -State.vx end
+  if State.y < 4 or State.y > neko.GAME_H - 4 then State.vy = -State.vy end
 end
 
 function _draw(dt)
@@ -87,8 +87,8 @@ function _draw(dt)
     local life_t = t.age / TOAST_TTL
     local blinking = life_t > 0.75 and math.floor(t.age * 30) % 2 == 0
     if not blinking then
-      local w = usagi.measure_text(t.text)
-      local x = usagi.GAME_W - w - 6
+      local w = neko.measure_text(t.text)
+      local x = neko.GAME_W - w - 6
       local y = 6 + (i - 1) * 10
       gfx.text(t.text, x + 1, y + 1, gfx.COLOR_BLACK)
       gfx.text(t.text, x, y, gfx.COLOR_YELLOW)

@@ -1,5 +1,5 @@
 [package]
-name = "usagi"
+name = "nekomata"
 version = "1.1.0-dev"
 edition = "2024"
 license = "LicenseRef-Proprietary"
@@ -22,16 +22,16 @@ sola-raylib = { version = "6.2", features = ["noscreenshot"] }
 # Runtime PNG chunk parser. The engine reads the embedded zTXt glyph
 # metadata from `font.png` at startup, so `png` has to compile on every
 # target (including wasm). The bake-side encode path is only used by
-# the native `usagi font bake` subcommand.
+# the native `nekomata font bake` subcommand.
 png = "0.17"
 
-# Export-only deps. The wasm runtime never reaches `usagi export`
+# Export-only deps. The wasm runtime never reaches `nekomata export`
 # (there's no CLI on web), and `ureq`'s rustls dep transitively pulls in
 # `ring`, which doesn't build for wasm32-unknown-emscripten. Gating the
 # whole export+templates dep chain keeps the wasm build green and the
 # wasm binary smaller.
 # Enables ANSI virtual-terminal processing on Windows so the colorized
-# `[usagi]` log prefix renders correctly in cmd.exe. Modern Win10+ conhost
+# `[nekomata]` log prefix renders correctly in cmd.exe. Modern Win10+ conhost
 # supports VT sequences but only after a process opts in via
 # `SetConsoleMode(handle, ENABLE_VIRTUAL_TERMINAL_PROCESSING)`. Windows
 # Terminal and PowerShell inherit this from the parent; bare cmd.exe does
@@ -40,7 +40,7 @@ png = "0.17"
 enable-ansi-support = "0.3"
 
 [target.'cfg(not(target_os = "emscripten"))'.dependencies]
-# Archive extraction for `usagi export --template-path`. Pure-Rust gzip
+# Archive extraction for `nekomata export --template-path`. Pure-Rust gzip
 # (no system zlib needed); zip with only the deflate codec to keep size
 # down. `tempfile` is also used at runtime to extract templates into a
 # scratch dir.
@@ -52,7 +52,7 @@ zip = { version = "8", default-features = false, features = ["deflate", "time"] 
 # it only takes time::OffsetDateTime for std-compatible conversions.
 time = { version = "0.3", default-features = false, features = ["std"] }
 tempfile = "3"
-# HTTP fetcher for `usagi export --template-url`. Sync (no tokio) and
+# HTTP fetcher for `nekomata export --template-url`. Sync (no tokio) and
 # rustls-only (no system openssl). Default features are heavy (cookies,
 # brotli, json, etc.) and we don't need any of them.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
@@ -61,17 +61,17 @@ directories = "6"
 # ICNS encoder for macOS .app bundles. Pure Rust, encodes a multi-
 # resolution Apple icon container from raw RGBA pixel buffers (the
 # crate handles PNG-encoding the entries internally). Only the
-# `usagi export --target macos` path needs it.
+# `nekomata export --target macos` path needs it.
 icns = "0.3"
 # GIF encoder for the in-game recorder (F9 / Cmd+G). Pure Rust, streams
 # frames to disk so memory stays bounded on long recordings. Web has no
 # file system to write to, hence non-emscripten only.
 gif = "0.13"
-# In-place binary replacement for `usagi update`. Handles the rename
+# In-place binary replacement for `nekomata update`. Handles the rename
 # dance on Windows (you can't overwrite a running .exe) and the simple
 # atomic rename on Unix.
 self-replace = "1"
-# FreeType rasterizer for the `usagi font bake` subcommand. Bundled
+# FreeType rasterizer for the `nekomata font bake` subcommand. Bundled
 # feature vendors FreeType source and builds it statically; no system
 # install required at user-side, but needs a C compiler at engine
 # build time. Picked over pure-Rust alternatives (fontdue, ab_glyph,

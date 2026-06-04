@@ -2,7 +2,7 @@
 -- in dev (reads `examples/level_from_json/data/levels.json`) and in
 -- exported builds (reads it out of the bundle).
 --
--- `usagi.read_json` is called at the top of the chunk so live reload
+-- `neko.read_json` is called at the top of the chunk so live reload
 -- picks up edits to `data/levels.json` without F5. Try opening
 -- `data/levels.json` while this is running, swap a `.` for a `2`, and
 -- save. The new wall shows up immediately.
@@ -11,7 +11,7 @@ function _config()
   return { name = "Level from JSON" }
 end
 
-local LEVELS = usagi.read_json("levels.json").levels
+local LEVELS = neko.read_json("levels.json").levels
 
 -- Map the JSON-side palette names back to gfx.COLOR_* constants.
 -- Strings in JSON, integers in gfx; one lookup table bridges them.
@@ -40,8 +40,8 @@ function _draw(_dt)
   gfx.clear(gfx.COLOR_BLACK)
   local level = LEVELS[State.level_idx]
   local size  = level.tile_size
-  local offx  = (usagi.GAME_W - size * #level.tiles[1]) / 2
-  local offy  = (usagi.GAME_H - size * #level.tiles) / 2 + 6
+  local offx  = (neko.GAME_W - size * #level.tiles[1]) / 2
+  local offy  = (neko.GAME_H - size * #level.tiles) / 2 + 6
 
   for row, line in ipairs(level.tiles) do
     for col = 1, #line do
@@ -54,5 +54,5 @@ function _draw(_dt)
   end
 
   gfx.text("level: " .. level.name, 4, 4, gfx.COLOR_WHITE)
-  gfx.text("BTN1: next level", 4, usagi.GAME_H - 12, gfx.COLOR_LIGHT_GRAY)
+  gfx.text("BTN1: next level", 4, neko.GAME_H - 12, gfx.COLOR_LIGHT_GRAY)
 end

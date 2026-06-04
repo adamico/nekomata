@@ -47,10 +47,10 @@ cat <<EOF
 
 Add that line to your ~/.bashrc / ~/.zshrc to make it persistent.
 
-Then in the usagi project:
+Then in the nekomata project:
 
     just setup-web    # adds the wasm rustup target + simple-http-server
-    just build-web    # produces target/web/{usagi.wasm, usagi.js, usagi.data, index.html}
+    just build-web    # produces target/web/{nekomata.wasm, nekomata.js, neko.data, index.html}
     just serve-web    # serves it at http://localhost:3535
 
 EOF

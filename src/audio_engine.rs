@@ -397,7 +397,7 @@ impl AudioEngine {
     /// Posts an event from the game thread. Returns `false` if the ring was
     /// full and the event dropped. Lock-free; safe to call every frame.
     pub fn post(&self, ev: Event) -> bool {
-        // SAFETY: usagi posts from a single thread (the game loop).
+        // SAFETY: nekomata posts from a single thread (the game loop).
         unsafe { self.ring.push(ev) }
     }
 

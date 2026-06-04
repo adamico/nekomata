@@ -1,5 +1,5 @@
 ---@meta
--- Usagi API stubs for lua-language-server.
+-- Nekomata API stubs for lua-language-server.
 -- Declarations only; this file is never executed by the runtime.
 
 ---Palette slot indices `1..16`, matching `gfx.spr` and Lua array
@@ -7,7 +7,7 @@
 ---unless a `palette.png` overrides it. Slot `0` is `COLOR_TRUE_WHITE`
 ---(pure white regardless of palette); any index above the active
 ---palette's length renders as a magenta sentinel.
----@class Usagi.Gfx
+---@class Nekomata.Gfx
 ---@field COLOR_TRUE_WHITE   integer  0
 ---@field COLOR_BLACK        integer  1
 ---@field COLOR_DARK_BLUE    integer  2
@@ -246,7 +246,7 @@ function gfx.sspr_ex(sx, sy, sw, sh, dx, dy, dw, dh, flip_x, flip_y, rotation, t
 ---game render target is blitted to the window. Pass nil to clear.
 ---On web the loader prefers `<name>_es.fs` (GLSL ES 100); on desktop
 ---it prefers `<name>.fs` (GLSL 330). Shader source live-reloads on
----save in `usagi dev`.
+---save in `nekomata dev`.
 ---@param name string|nil  shader name (file stem under `shaders/`), or nil to clear
 function gfx.shader_set(name) end
 
@@ -258,7 +258,7 @@ function gfx.shader_set(name) end
 ---@param value number|number[]                           float, or {x, y} / {x, y, z} / {x, y, z, w}
 function gfx.shader_uniform(name, value) end
 
----@class Usagi.Sfx
+---@class Nekomata.Sfx
 sfx = {}
 
 ---Plays a sound effect by name. Names are file stems from the `sfx/`
@@ -299,7 +299,7 @@ function sfx.play_ex(name, volume, pitch, pan) end
 ---- AHD:  Attack→Hold→Decay to zero; a *timed* one-shot (self-terminating)
 ---- ADSR: Attack→Decay→Sustain (held) →Release; sustains until `synth.stop`
 ---- DRUM: punchy percussive one-shot (fast attack, curved decay)
----@class Usagi.Synth
+---@class Nekomata.Synth
 ---@field SINE     integer  0
 ---@field SAW      integer  1
 ---@field SQUARE   integer  2
@@ -371,7 +371,7 @@ function synth.set_freq(id, freq) end
 ---@param volume number   `0..1`
 function synth.set_volume(id, volume) end
 
----@class Usagi.Music
+---@class Nekomata.Music
 music = {}
 
 ---Plays a music track once and stops at the end. Names are file stems
@@ -419,7 +419,7 @@ function music.mutate(volume, pitch, pan) end
 ---rides the music bus (pause-menu Music slider). Two-phase: `compile` a
 ---pattern once, then `play` the returned handle. `examples/jumper.lua`
 ---is the worked example.
----@class Usagi.Pattern
+---@class Nekomata.Pattern
 pattern = {}
 
 ---Compiles a multi-track pattern into a playable **sequence handle**.
@@ -491,7 +491,7 @@ function pattern.step(handle) end
 ---
 ---- SOURCE_KEYBOARD: "keyboard"
 ---- SOURCE_GAMEPAD:  "gamepad"
----@class Usagi.Input
+---@class Nekomata.Input
 ---@field LEFT             integer
 ---@field RIGHT            integer
 ---@field UP               integer
@@ -617,7 +617,7 @@ function input.last_source() end
 ---Cursor position in game-space pixels (so it lines up with `gfx.*`
 ---coords regardless of window size or pixel-perfect scaling). Returns
 ---two values: `x, y`. When the cursor sits over the letterbox bars,
----the values fall outside `0..usagi.GAME_W` / `0..usagi.GAME_H` —
+---the values fall outside `0..neko.GAME_W` / `0..neko.GAME_H` —
 ---bounds-check before treating them as in-game coords.
 ---@return integer x  game-space x in pixels
 ---@return integer y  game-space y in pixels
@@ -685,14 +685,14 @@ function input.mouse_visible() end
 
 ---Engine-level info. The per-domain APIs (`gfx`, `input`) are top-level
 ---globals, not fields on this table.
----@class Usagi
+---@class Nekomata
 ---@field GAME_W      number   game render width in pixels
 ---@field GAME_H      number   game render height in pixels
 ---@field SPRITE_SIZE integer  side length, in pixels, of one cell in `sprites.png` (drives `gfx.spr` indexing)
 ---@field PLATFORM    string   build target: "web" | "macos" | "linux" | "windows" | "unknown"
----@field IS_DEV      boolean  true under `usagi dev`; false for `usagi run` and compiled binaries
+---@field IS_DEV      boolean  true under `nekomata dev`; false for `nekomata run` and compiled binaries
 ---@field elapsed     number   wall-clock seconds since session start; updated once per frame before _update
-usagi = {}
+neko = {}
 
 ---Measures `text` in the bundled font and returns its rendered size
 ---in pixels. Returns two values: `width, height`. Available from any
@@ -701,59 +701,59 @@ usagi = {}
 ---@param text string  string to measure
 ---@return integer width   pixel width
 ---@return integer height  pixel height (equals the font's line height)
-function usagi.measure_text(text) end
+function neko.measure_text(text) end
 
 ---Pretty-prints any Lua value to a string. Tables are recursed with
 ---sorted keys; arrays render in order; cycles render as `<cycle>`;
 ---non-serializable values (functions, userdata, threads) render as
----placeholders. Pair with `print(usagi.dump(state))` for terminal
+---placeholders. Pair with `print(neko.dump(state))` for terminal
 ---debugging or feed the result into `gfx.text` to draw it on screen.
 ---@param v any  the value to inspect
 ---@return string pretty  human-readable Lua-ish source for `v`
-function usagi.dump(v) end
+function neko.dump(v) end
 
 ---Persist a Lua table as JSON. Saves are per-game, namespaced by
 ---`game_id` from `_config()`. One file per game; nest your own
 ---structure inside (settings, run state, unlocks).
 ---@param t table   table to serialize. functions, userdata, NaN, and cycles error
-function usagi.save(t) end
+function neko.save(t) end
 
 ---Read the persisted save table back. Returns `nil` on first run
----(no save file). Idiomatic call: `state = usagi.load() or { ... defaults ... }`.
+---(no save file). Idiomatic call: `state = neko.load() or { ... defaults ... }`.
 ---@return table?
-function usagi.load() end
+function neko.load() end
 
 ---Reads a JSON file from the project's `data/` dir and returns it
 ---as a Lua table. `path` is forward-slash-separated and relative to
----`data/` (e.g. `"levels/01.json"`). Bundled by `usagi export`, so
+---`data/` (e.g. `"levels/01.json"`). Bundled by `nekomata export`, so
 ---the same call works in dev and shipped builds. Hot-reload-aware:
 ---editing any file under `data/` triggers a script reload, so
----top-level `local levels = usagi.read_json("levels.json")` picks
+---top-level `local levels = neko.read_json("levels.json")` picks
 ---up new bytes without F5.
 ---@param path string  forward-slash path under `data/`, e.g. `"levels/01.json"`
 ---@return table
-function usagi.read_json(path) end
+function neko.read_json(path) end
 
 ---Reads a text file from the project's `data/` dir as a UTF-8
----string. Same path rules as `usagi.read_json` (forward slashes,
----under `data/`, bundled by `usagi export`). Use this for plain
+---string. Same path rules as `neko.read_json` (forward slashes,
+---under `data/`, bundled by `nekomata export`). Use this for plain
 ---text (dialog scripts, CSV grids, hand-rolled formats) and split /
 ---parse in Lua.
 ---@param path string  forward-slash path under `data/`, e.g. `"dialog/intro.txt"`
 ---@return string
-function usagi.read_text(path) end
+function neko.read_text(path) end
 
 ---Serializes a Lua table to a pretty-printed JSON string. Shares its
----shape validator with `usagi.save`, so the same rules apply: keys
+---shape validator with `neko.save`, so the same rules apply: keys
 ---must be all strings or a dense `1..n` integer array; functions,
 ---userdata, NaN, and cycles raise an error. Useful for devtools
 ---overlays, structured logs, and any place you want JSON without
----going through the save file. Pair with `usagi.read_json` for a
----read/encode story; `usagi.dump` is the cycle-tolerant
+---going through the save file. Pair with `neko.read_json` for a
+---read/encode story; `neko.dump` is the cycle-tolerant
 ---pretty-printer for ad-hoc debugging.
 ---@param t table   table to serialize
 ---@return string json  pretty-printed JSON
-function usagi.to_json(t) end
+function neko.to_json(t) end
 
 ---Register a custom row on the pause menu's Top view, between
 ---Continue and Settings. Up to 3 items can be registered; calls past
@@ -765,51 +765,51 @@ function usagi.to_json(t) end
 ---(useful for toggles like "Mute").
 ---@param label string    label drawn on the row
 ---@param callback fun(): boolean?  called on selection; return true to keep the menu open
-function usagi.menu_item(label, callback) end
+function neko.menu_item(label, callback) end
 
 ---Wipes every Lua-registered menu item. Rarely needed in practice:
 ---items auto-clear on `_init` re-run. Call manually if you want to
 ---swap the registered items mid-game.
-function usagi.clear_menu_items() end
+function neko.clear_menu_items() end
 
 ---Flips fullscreen state and persists to `settings.json`. Same effect
 ---as the pause-menu Fullscreen row and the Alt+Enter shortcut, so all
 ---three paths stay in sync. The actual window flip happens at the
 ---next frame start; this call's return value reflects the new state
----immediately so `if usagi.toggle_fullscreen() then ... end` reads
+---immediately so `if neko.toggle_fullscreen() then ... end` reads
 ---naturally.
 ---@return boolean fullscreen  true if fullscreen is now on
-function usagi.toggle_fullscreen() end
+function neko.toggle_fullscreen() end
 
 ---Returns whether the window is currently fullscreen. Useful for
 ---rendering a "Fullscreen: On/Off" row in a custom settings menu.
 ---@return boolean
-function usagi.is_fullscreen() end
+function neko.is_fullscreen() end
 
 ---Terminate the main loop the same way the pause-menu Quit row and
 ---Shift+Esc do. Intended for custom in-game menus. On web the
 ---internal flag still flips but the emscripten main loop owns
 ---lifetime, so the canvas freezes on the last frame rather than
----tearing down the page; gate with `usagi.PLATFORM == "web"` if your
+---tearing down the page; gate with `neko.PLATFORM == "web"` if your
 ---menu shouldn't offer a quit option there.
-function usagi.quit() end
+function neko.quit() end
 
 ---Config table returned by `_config()`. All fields optional except
----`game_id`, which is only required if you call `usagi.save` /
----`usagi.load`. Missing fields fall back to engine defaults.
----@class Usagi.Config
----@field name? string  display name. Window title, macOS .app bundle directory, and (slugged) archive/binary names on `usagi export` (default: project directory name)
+---`game_id`, which is only required if you call `neko.save` /
+---`neko.load`. Missing fields fall back to engine defaults.
+---@class Nekomata.Config
+---@field name? string  display name. Window title, macOS .app bundle directory, and (slugged) archive/binary names on `nekomata export` (default: project directory name)
 ---@field pixel_perfect? boolean false (default) = any scale that fits the window while preserving aspect ratio; true = integer scale only with letterbox bars
 ---@field game_id? string  reverse-DNS identifier (e.g. "com.you.mygame"), required for save/load
----@field icon? integer  1-based tile index into sprites.png to use as the window icon (same indexing as gfx.spr); omit for the default Usagi bunny
+---@field icon? integer  1-based tile index into sprites.png to use as the window icon (same indexing as gfx.spr); omit for the default Nekomata bunny
 ---@field game_width? number  game render width in pixels (default 320). Tested range 160..640
 ---@field game_height? number  game render height in pixels (default 180). Tested range 90..360
 ---@field sprite_size? integer  side length, in pixels, of one cell in sprites.png (default 16). Drives gfx.spr indexing, the tilepicker tool's grid, and the window-icon slicer. sprites.png must be a multiple of this value on both axes.
----@field pause_menu? boolean  true (default) = engine handles Esc/P/Enter/Start to open the built-in pause overlay; false = those keys flow through to user code so games can roll their own menu. With it off you also give up keyboard remap UI, the Input Tester, and gamepad-driven menu nav. `usagi.menu_item` registrations no longer render. Suitable for keyboard-driven prototypes.
+---@field pause_menu? boolean  true (default) = engine handles Esc/P/Enter/Start to open the built-in pause overlay; false = those keys flow through to user code so games can roll their own menu. With it off you also give up keyboard remap UI, the Input Tester, and gamepad-driven menu nav. `neko.menu_item` registrations no longer render. Suitable for keyboard-driven prototypes.
 
 ---Optional. Returns engine config read once before the window opens.
 ---Omit if the defaults are fine.
----@return Usagi.Config?
+---@return Nekomata.Config?
 function _config() end
 
 ---Called once when the game starts. Use for loading assets and initializing state.
@@ -823,17 +823,17 @@ function _update(dt) end
 ---@param dt number  delta-time: seconds since last frame
 function _draw(dt) end
 
----@class Usagi.Vec2
+---@class Nekomata.Vec2
 ---@field x number
 ---@field y number
 
----@class Usagi.Rect
+---@class Nekomata.Rect
 ---@field x number
 ---@field y number
 ---@field w number
 ---@field h number
 
----@class Usagi.Circ
+---@class Nekomata.Circ
 ---@field x number
 ---@field y number
 ---@field r number
@@ -841,7 +841,7 @@ function _draw(dt) end
 ---Drop-in math/geometry helpers. Pure Lua, no engine state. Source
 ---lives in `runtime/util.lua` — read it for full implementations or
 ---fork it if you want different semantics.
----@class Usagi.Util
+---@class Nekomata.Util
 util = {}
 
 ---Clamps `v` into `[lo, hi]`.
@@ -897,21 +897,21 @@ function util.flash(t, hz) end
 
 ---Normalizes a `{x, y}` vector to unit length. Returns a new table;
 ---the input is unchanged. A zero vector returns `{x = 0, y = 0}`.
----@param v Usagi.Vec2
----@return Usagi.Vec2
+---@param v Nekomata.Vec2
+---@return Nekomata.Vec2
 function util.vec_normalize(v) end
 
 ---Distance between two `{x, y}` points.
----@param a Usagi.Vec2
----@param b Usagi.Vec2
+---@param a Nekomata.Vec2
+---@param b Nekomata.Vec2
 ---@return number
 function util.vec_dist(a, b) end
 
 ---Squared distance between two `{x, y}` points. Cheaper than
 ---`vec_dist` (skips the sqrt); use for "is X closer than Y?" by
 ---comparing against `r * r`.
----@param a Usagi.Vec2
----@param b Usagi.Vec2
+---@param a Nekomata.Vec2
+---@param b Nekomata.Vec2
 ---@return number
 function util.vec_dist_sq(a, b) end
 
@@ -920,42 +920,42 @@ function util.vec_dist_sq(a, b) end
 ---convert any direction into a velocity.
 ---@param angle number  radians
 ---@param len? number   magnitude (default 1)
----@return Usagi.Vec2
+---@return Nekomata.Vec2
 function util.vec_from_angle(angle, len) end
 
 ---True when the `{x, y}` point is inside the rect `{x, y, w, h}`.
 ---Half-open: left/top edges are inside, right/bottom edges are
 ---outside. Matches typical sprite-rect hit testing.
----@param p Usagi.Vec2
----@param r Usagi.Rect
+---@param p Nekomata.Vec2
+---@param r Nekomata.Rect
 ---@return boolean
 function util.point_in_rect(p, r) end
 
 ---True when the `{x, y}` point is strictly inside the circle
 ---`{x, y, r}`. Points on the boundary are considered outside.
----@param p Usagi.Vec2
----@param c Usagi.Circ
+---@param p Nekomata.Vec2
+---@param c Nekomata.Circ
 ---@return boolean
 function util.point_in_circ(p, c) end
 
 ---True when the two AABBs share interior area. Edge-adjacent rects
 ---are considered non-overlapping.
----@param a Usagi.Rect
----@param b Usagi.Rect
+---@param a Nekomata.Rect
+---@param b Nekomata.Rect
 ---@return boolean
 function util.rect_overlap(a, b) end
 
 ---True when the two circles overlap. Tangent circles are
 ---considered non-overlapping.
----@param a Usagi.Circ
----@param b Usagi.Circ
+---@param a Nekomata.Circ
+---@param b Nekomata.Circ
 ---@return boolean
 function util.circ_overlap(a, b) end
 
 ---True when a circle and a rect overlap. Uses the closest-point
 ---method: clamp the circle center to the rect, test distance.
----@param c Usagi.Circ
----@param r Usagi.Rect
+---@param c Nekomata.Circ
+---@param r Nekomata.Rect
 ---@return boolean
 function util.circ_rect_overlap(c, r) end
 

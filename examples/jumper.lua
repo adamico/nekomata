@@ -1,7 +1,7 @@
 -- A tiny platformer that shows the synth engine in actual gameplay: every
 -- sound is generated on the audio thread (no .wav files), and the arcade
 -- "blip" character comes from `slide` -- a per-sample pitch bend in
--- semitones (see synth.sfx in meta/usagi.lua).
+-- semitones (see synth.sfx in meta/nekomata.lua).
 --
 --   LEFT / RIGHT : walk
 --   BTN1 (Z / A) : jump
@@ -106,8 +106,8 @@ end
 
 local function reset_player()
   State.Player = {
-    x = usagi.GAME_W / 2 - 8,
-    y = usagi.GAME_H - 26,
+    x = neko.GAME_W / 2 - 8,
+    y = neko.GAME_H - 26,
     w = 12,
     h = 16,
     vx = 0,
@@ -155,11 +155,11 @@ function _init()
   })
   pattern.play(State.Pattern)
 
-  State.Ground = { x = 0, y = usagi.GAME_H - 10, w = usagi.GAME_W, h = 10 }
+  State.Ground = { x = 0, y = neko.GAME_H - 10, w = neko.GAME_W, h = 10 }
   State.Platforms = {
-    { x = 24,                    y = usagi.GAME_H - 44, w = 56, h = 6 },
-    { x = usagi.GAME_W / 2 - 28, y = usagi.GAME_H - 80, w = 56, h = 6 },
-    { x = usagi.GAME_W - 80,     y = usagi.GAME_H - 48, w = 56, h = 6 },
+    { x = 24,                    y = neko.GAME_H - 44, w = 56, h = 6 },
+    { x = neko.GAME_W / 2 - 28, y = neko.GAME_H - 80, w = 56, h = 6 },
+    { x = neko.GAME_W - 80,     y = neko.GAME_H - 48, w = 56, h = 6 },
   }
 
   State.Coins = {}
@@ -210,7 +210,7 @@ function _update(dt)
     p.vx = 0
   end
   p.x += p.vx * dt
-  p.x = math.max(0, math.min(usagi.GAME_W - p.w, p.x))
+  p.x = math.max(0, math.min(neko.GAME_W - p.w, p.x))
 
   -- Jump (only from the ground).
   if input.pressed(input.BTN1) and p.on_ground then
@@ -280,7 +280,7 @@ end
 -- label, a pulsing dot, and a bar whose length tracks the meter's level.
 local function draw_meters()
   local bar_w = 46
-  local x = usagi.GAME_W - bar_w - 56
+  local x = neko.GAME_W - bar_w - 56
   local y = 6
   for _, m in ipairs(METERS) do
     local level = State.meters[m.key]
@@ -330,7 +330,7 @@ function _draw(_dt)
   gfx.spr(p.sprite_index, p.x, p.y)
 
   gfx.text("score: " .. State.Score, 6, 6, gfx.COLOR_WHITE)
-  gfx.text("arrows: move   Z: jump", 6, usagi.GAME_H - 12, gfx.COLOR_WHITE)
+  gfx.text("arrows: move   Z: jump", 6, neko.GAME_H - 12, gfx.COLOR_WHITE)
 
   draw_meters()
 end

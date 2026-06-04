@@ -150,7 +150,7 @@ const STICK_DEADZONE: f32 = 0.3;
 /// Upper bound on gamepad slots to poll. Matches sola-raylib max. Any connected
 /// pad (Steam Deck built-in, external pad over USB/Bluetooth, dongle) fires
 /// every action, independent of slot index. So hot-swapping works no problem.
-/// This is naive but works for what Usagi needs.
+/// This is naive but works for what Nekomata needs.
 pub const MAX_GAMEPADS: i32 = 4;
 
 /// Bindings for a single action: the keyboard keys, gamepad buttons, and
@@ -1397,7 +1397,7 @@ mod tests {
     #[test]
     fn nintendo_swaps_btn1_and_btn2_face_buttons() {
         // Switch convention: A (east) = primary, B (south) = cancel.
-        // Usagi swaps so BTN1 fires from A and BTN2 from B, matching
+        // Nekomata swaps so BTN1 fires from A and BTN2 from B, matching
         // every native Switch game.
         let keymap = Keymap::default();
         let pad_map = PadMap::default();
@@ -1638,7 +1638,7 @@ mod tests {
     #[test]
     fn unknown_mouse_buttons_map_to_none() {
         // 0/1/2 are LEFT/RIGHT/MIDDLE. raylib also defines SIDE/EXTRA/
-        // FORWARD/BACK at 3..=6 but Usagi only exposes the three core
+        // FORWARD/BACK at 3..=6 but Nekomata only exposes the three core
         // buttons; anything past those should miss.
         assert!(mouse_button_from_u32(3).is_none());
         assert!(mouse_button_from_u32(99).is_none());

@@ -1,6 +1,6 @@
 # Context glossary
 
-Canonical domain language for usagi. Definitions only — no implementation
+Canonical domain language for nekomata. Definitions only — no implementation
 details, no specs.
 
 ## Audio

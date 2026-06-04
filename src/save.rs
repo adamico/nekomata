@@ -3,8 +3,8 @@
 //! API surface (in Lua):
 //!
 //! ```lua
-//! usagi.save({ score = 200, settings = { volume = 0.7 } })
-//! local data = usagi.load()  -- table on hit, nil on first run
+//! neko.save({ score = 200, settings = { volume = 0.7 } })
+//! local data = neko.load()  -- table on hit, nil on first run
 //! ```
 //!
 //! ## Format choice: JSON
@@ -19,7 +19,7 @@
 //!   the `directories` crate considers right for the OS (linux:
 //!   `~/.local/share`, macOS: `~/Library/Application Support`, Windows:
 //!   `%APPDATA%`).
-//! - Web: `localStorage` under key `usagi.save.<game_id>`. localStorage
+//! - Web: `localStorage` under key `neko.save.<game_id>`. localStorage
 //!   was picked over IDBFS so the save layer Just Works regardless of
 //!   what custom shells do — there's no `FS.syncfs()` dance, no
 //!   shell-side cooperation needed.
@@ -53,8 +53,8 @@ const SAVE_FILE_TMP: &str = "save.json.tmp";
 /// string. Validates the table shape up front so the user gets a clear
 /// "JSON can't hold this" message instead of a cryptic serde error or,
 /// worse, silent data loss when mlua treats a sparse near-array as its
-/// dense prefix. Shared by `usagi.save` (which then writes the result
-/// to disk) and `usagi.to_json` (which just returns it).
+/// dense prefix. Shared by `neko.save` (which then writes the result
+/// to disk) and `neko.to_json` (which just returns it).
 pub fn lua_to_json(lua: &Lua, value: Value) -> mlua::Result<String> {
     if let Value::Table(ref t) = value {
         validate_json_table(t)?;
@@ -70,7 +70,7 @@ pub fn lua_to_json(lua: &Lua, value: Value) -> mlua::Result<String> {
 /// non-integer keys. The error message points at the workaround
 /// (`tostring(k)` for maps, fill `1..n` for arrays) instead of the raw
 /// serde "expected a string key" wording. Prefix is `JSON:` rather
-/// than `usagi.save:` because the same validator backs `usagi.to_json`;
+/// than `neko.save:` because the same validator backs `neko.to_json`;
 /// the constraint is a JSON property, not a save-specific one.
 fn validate_json_table(table: &mlua::Table) -> mlua::Result<()> {
     let mut int_keys: Vec<i64> = Vec::new();
@@ -208,19 +208,19 @@ mod web {
     use std::ffi::{CStr, CString};
     use std::os::raw::c_char;
 
-    // Defined by `web/usagi_save.js` and linked via `--js-library`.
-    // `usagi_save_read` returns a malloc'd C string the caller must
-    // free with `usagi_save_free`, or a null pointer if the key is
+    // Defined by `web/neko_save.js` and linked via `--js-library`.
+    // `neko_save_read` returns a malloc'd C string the caller must
+    // free with `neko_save_free`, or a null pointer if the key is
     // absent. We could free with `libc::free` directly but routing it
     // through the JS side keeps the allocation lifecycle symmetric.
     unsafe extern "C" {
-        fn usagi_save_write(key: *const c_char, val: *const c_char);
-        fn usagi_save_read(key: *const c_char) -> *mut c_char;
-        fn usagi_save_free(val: *mut c_char);
+        fn neko_save_write(key: *const c_char, val: *const c_char);
+        fn neko_save_read(key: *const c_char) -> *mut c_char;
+        fn neko_save_free(val: *mut c_char);
     }
 
     /// Generic key/value write into the JS-side storage shim. Despite
-    /// the FFI symbols being named `usagi_save_*`, the JS side just
+    /// the FFI symbols being named `neko_save_*`, the JS side just
     /// proxies localStorage with no opinion on the key. Exposed
     /// `pub(crate)` so siblings (settings, future per-game state)
     /// can share one localStorage-shaped backend without duplicating
@@ -230,7 +230,7 @@ mod web {
         let val =
             CString::new(val).map_err(|_| std::io::Error::other("value contained NUL byte"))?;
         unsafe {
-            usagi_save_write(key.as_ptr(), val.as_ptr());
+            neko_save_write(key.as_ptr(), val.as_ptr());
         }
         Ok(())
     }
@@ -240,22 +240,22 @@ mod web {
     pub(crate) fn kv_read(key: &str) -> std::io::Result<Option<String>> {
         let key = CString::new(key).map_err(|_| std::io::Error::other("key contained NUL byte"))?;
         unsafe {
-            let p = usagi_save_read(key.as_ptr());
+            let p = neko_save_read(key.as_ptr());
             if p.is_null() {
                 return Ok(None);
             }
             let s = CStr::from_ptr(p).to_string_lossy().into_owned();
-            usagi_save_free(p);
+            neko_save_free(p);
             Ok(Some(s))
         }
     }
 
     pub fn write_save(game_id: &super::GameId, contents: &str) -> std::io::Result<()> {
-        kv_write(&format!("usagi.save.{}", game_id.as_str()), contents)
+        kv_write(&format!("neko.save.{}", game_id.as_str()), contents)
     }
 
     pub fn read_save(game_id: &super::GameId) -> std::io::Result<Option<String>> {
-        kv_read(&format!("usagi.save.{}", game_id.as_str()))
+        kv_read(&format!("neko.save.{}", game_id.as_str()))
     }
 }
 
@@ -264,7 +264,7 @@ pub use web::{read_save, write_save};
 
 // Shared key/value primitives backed by the same JS storage shim as
 // save data. Used by `settings.rs` to land on web localStorage with
-// the same persistence semantics as `usagi.save` / `usagi.load`.
+// the same persistence semantics as `neko.save` / `neko.load`.
 #[cfg(target_os = "emscripten")]
 pub(crate) use web::{kv_read, kv_write};
 

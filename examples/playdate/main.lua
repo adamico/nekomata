@@ -1,10 +1,10 @@
 -- Playdate Prototype: resolution at half the Playdate's screen size with a
 -- shader to make it look like Playdate's colors. Useful for prototyping and
--- eventual shim to run the Usagi API via the Playdate SDK.
+-- eventual shim to run the Nekomata API via the Playdate SDK.
 
 function _config()
   return {
-    name = "Usagi Playdate Prototype",
+    name = "Nekomata Playdate Prototype",
     game_width = 200,
     game_height = 120,
     pixel_perfect = true
@@ -30,26 +30,26 @@ function _update(dt)
   if State.x < State.r then
     State.x = State.r
     State.vx = -State.vx
-  elseif State.x + State.r > usagi.GAME_W then
-    State.x = usagi.GAME_W - State.r
+  elseif State.x + State.r > neko.GAME_W then
+    State.x = neko.GAME_W - State.r
     State.vx = -State.vx
   end
 
   if State.y < State.r then
     State.y = State.r
     State.vy = -State.vy
-  elseif State.y + State.r > usagi.GAME_H then
-    State.y = usagi.GAME_H - State.r
+  elseif State.y + State.r > neko.GAME_H then
+    State.y = neko.GAME_H - State.r
     State.vy = -State.vy
   end
 
   local cx, cy, r = 100, 50, 20
   local speed = 2 -- radians / sec
-  local angle = usagi.elapsed * speed
+  local angle = neko.elapsed * speed
 end
 
 function _draw(_dt)
   gfx.clear(gfx.COLOR_WHITE)
   gfx.circ_fill(State.x, State.y, State.r, gfx.COLOR_BLACK)
-  gfx.text("Usagi Playdate Prototype", 10, 10, gfx.COLOR_BLACK)
+  gfx.text("Nekomata Playdate Prototype", 10, 10, gfx.COLOR_BLACK)
 end

@@ -1,4 +1,4 @@
--- usagi.menu_item demo: register custom pause-menu rows that are
+-- neko.menu_item demo: register custom pause-menu rows that are
 -- *contextual* to the current scene. Title screen has no game-action
 -- items registered; entering gameplay registers three items at the
 -- 3-item cap, including one that uses the stay-open escape hatch.
@@ -10,7 +10,7 @@
 -- reopening the menu each tap.
 --
 -- Items auto-clear right before each `_init` re-run (Reset Game / F5).
--- `usagi.clear_menu_items()` is for swapping the registered set
+-- `neko.clear_menu_items()` is for swapping the registered set
 -- mid-game, which is what this demo uses on scene transitions.
 
 function _config()
@@ -28,16 +28,16 @@ local function enter_title()
   -- Title scene has no game actions in the pause menu, so wipe any
   -- previously-registered items. Calling clear when none are
   -- registered is a safe no-op.
-  usagi.clear_menu_items()
+  neko.clear_menu_items()
 end
 
 local function enter_playing()
   state = "playing"
-  usagi.clear_menu_items()
+  neko.clear_menu_items()
 
-  usagi.menu_item("Title Screen", enter_title)
+  neko.menu_item("Title Screen", enter_title)
 
-  usagi.menu_item("Skip Level", function()
+  neko.menu_item("Skip Level", function()
     level = level + 1
   end)
 
@@ -46,7 +46,7 @@ local function enter_playing()
   -- coins without reopening the menu between presses. Also prints
   -- to the terminal each call so the developer can confirm the
   -- callback fired in the log.
-  usagi.menu_item("Add 10 Coins", function()
+  neko.menu_item("Add 10 Coins", function()
     coins = coins + 10
     print("[menu_item demo] coins = " .. coins)
     return true

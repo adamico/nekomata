@@ -10,12 +10,12 @@ The page you are looking for could not be found.
 `;
 
 const SITE_URL = "https://usagiengine.com";
-const HOME_TITLE = "Usagi Engine - Rapid 2D Game Prototyping";
+const HOME_TITLE = "Nekomata Engine - Rapid 2D Game Prototyping";
 const DEFAULT_DESCRIPTION =
-  "Usagi is a free and open source game engine for making pixel art games coded with Lua. It features live reloading of code and assets during development and cross-platform export in a single command.";
+  "Nekomata is a free and open source game engine for making pixel art games coded with Lua. It features live reloading of code and assets during development and cross-platform export in a single command.";
 
 type PageOpts = {
-  // Page name; appended with " | Usagi Engine". Omit for the home page.
+  // Page name; appended with " | Nekomata Engine". Omit for the home page.
   title?: string;
   description: string;
   path: string;
@@ -24,7 +24,7 @@ type PageOpts = {
 
 async function renderPage(opts: PageOpts): Promise<string> {
   const layout = await Deno.readTextFile("./layout.html");
-  const fullTitle = opts.title ? `${opts.title} | Usagi Engine` : HOME_TITLE;
+  const fullTitle = opts.title ? `${opts.title} | Nekomata Engine` : HOME_TITLE;
   const values: Record<string, string> = {
     "title": fullTitle,
     "description": opts.description,
@@ -65,7 +65,7 @@ async function handler(req: Request): Promise<Response> {
       const html = await renderPage({
         title: "Changelog",
         description:
-          "Release notes and version history for Usagi Engine, the open source 2D game engine for prototyping with Lua.",
+          "Release notes and version history for Nekomata Engine, the open source 2D game engine for prototyping with Lua.",
         path: "/changelog",
         body,
       });
@@ -87,7 +87,7 @@ async function handler(req: Request): Promise<Response> {
       const html = await renderPage({
         title: "License",
         description:
-          "Usagi Engine is public domain software released under The Unlicense. Free to copy, modify, and use for any purpose.",
+          "Nekomata Engine is public domain software released under The Unlicense. Free to copy, modify, and use for any purpose.",
         path: "/unlicense",
         body,
       });
@@ -109,7 +109,7 @@ async function handler(req: Request): Promise<Response> {
       const html = await renderPage({
         title: "Third-Party Licenses",
         description:
-          "Licenses of every Rust crate Usagi Engine depends on, with full license text. Generated from Cargo.lock by cargo-about.",
+          "Licenses of every Rust crate Nekomata Engine depends on, with full license text. Generated from Cargo.lock by cargo-about.",
         path: "/third-parties",
         body,
       });

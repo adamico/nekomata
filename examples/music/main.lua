@@ -85,8 +85,8 @@ function _draw(_dt)
   local left = input.mapping_for(input.LEFT) or "LEFT"
   local right = input.mapping_for(input.RIGHT) or "RIGHT"
 
-  gfx.text(b1 .. ": loop   " .. b2 .. ": play once", 10, usagi.GAME_H - 60, gfx.COLOR_LIGHT_GRAY)
-  gfx.text("hold " .. b3 .. ": duck volume", 10, usagi.GAME_H - 46, gfx.COLOR_LIGHT_GRAY)
-  gfx.text("hold " .. up .. " / " .. down .. ": pitch up / down", 10, usagi.GAME_H - 32, gfx.COLOR_LIGHT_GRAY)
-  gfx.text("hold " .. left .. " / " .. right .. ": pan left / right", 10, usagi.GAME_H - 18, gfx.COLOR_LIGHT_GRAY)
+  gfx.text(b1 .. ": loop   " .. b2 .. ": play once", 10, neko.GAME_H - 60, gfx.COLOR_LIGHT_GRAY)
+  gfx.text("hold " .. b3 .. ": duck volume", 10, neko.GAME_H - 46, gfx.COLOR_LIGHT_GRAY)
+  gfx.text("hold " .. up .. " / " .. down .. ": pitch up / down", 10, neko.GAME_H - 32, gfx.COLOR_LIGHT_GRAY)
+  gfx.text("hold " .. left .. " / " .. right .. ": pan left / right", 10, neko.GAME_H - 18, gfx.COLOR_LIGHT_GRAY)
 end

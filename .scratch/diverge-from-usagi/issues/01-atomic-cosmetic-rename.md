@@ -1,7 +1,22 @@
 # 01 — Atomic cosmetic rename to `nekomata`
 
-Status: ready-for-agent
+Status: done
 Blocked-by: none
+
+## Outcome
+
+Crate/binary → `nekomata`; Lua API global table → `neko`; bundle extension
+→ `.neko`; magic bytes `NEKOMBND`/`NEKOMEXE`; `game_id` domain `com.nekomata`;
+FFI symbols `neko_save_*`/`neko_fullscreen_*` (Rust↔JS↔`--js-library` flags);
+files renamed (`meta/nekomata.lua`, `runtime/nekomata.lua`, `web/neko_*.js`,
+`hello_nekomata.lua`, `nekomata_shim.lua`, `Formula/nekomata.rb`, `NEKOMATA.md`).
+`just ok` green (492 tests, fmt, clippy). Rename driver kept at
+`scripts/rename_to_nekomata.sh`.
+
+NOTE: web/wasm FFI rename not exercised by native `just ok` — validate with an
+`emcc` web build. Distribution/community refs (`usagiengine.com`, `brettchalupa`
+release base, `r/UsagiEngine`, Homebrew formula, install scripts) intentionally
+left to [[02-upstream-fetch-endpoints]].
 
 ## Parent
 

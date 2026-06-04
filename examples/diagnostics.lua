@@ -1,7 +1,7 @@
 -- diagnostics: stress the Lua GC and watch the verbose-mode
 -- diagnostics line. Designed to be run with the env var set, e.g.
 --
---   USAGI_VERBOSE=1 just example diagnostics
+--   NEKOMATA_VERBOSE=1 just example diagnostics
 --
 -- Under verbose mode the engine emits a one-shot startup snapshot
 -- (build profile, GC params, resolution, palette / font source, lua
@@ -26,7 +26,7 @@ local BURST_SIZE = 50000
 function _config()
   return {
     name = "Diagnostics",
-    game_id = "com.usagi.diagnostics",
+    game_id = "com.neko.diagnostics",
   }
 end
 
@@ -70,7 +70,7 @@ function _update(dt)
       State.allocs_per_frame = math.max(0, State.allocs_per_frame - ALLOC_STEP)
     elseif input.pressed(input.BTN1) then
       alloc_some(BURST_SIZE)
-      State.last_burst_t = usagi.elapsed
+      State.last_burst_t = neko.elapsed
       State.cooldown = 0.15
     end
   end
@@ -79,8 +79,8 @@ end
 
 function _draw(_dt)
   gfx.clear(gfx.COLOR_BLACK)
-  gfx.text("usagi diagnostics", 6, 6, gfx.COLOR_WHITE)
-  gfx.text("set USAGI_VERBOSE=1 to see snapshot + frame summary", 6, 22, gfx.COLOR_LIGHT_GRAY)
+  gfx.text("nekomata diagnostics", 6, 6, gfx.COLOR_WHITE)
+  gfx.text("set NEKOMATA_VERBOSE=1 to see snapshot + frame summary", 6, 22, gfx.COLOR_LIGHT_GRAY)
 
   local y = 50
   gfx.text("allocs/frame: " .. State.allocs_per_frame, 6, y, gfx.COLOR_WHITE)
@@ -88,11 +88,11 @@ function _draw(_dt)
   gfx.text("survivors held: " .. #State.survivors, 6, y, gfx.COLOR_WHITE)
   y = y + 14
   if State.last_burst_t > 0 then
-    local since = usagi.elapsed - State.last_burst_t
+    local since = neko.elapsed - State.last_burst_t
     gfx.text(string.format("last burst: %.1fs ago", since), 6, y, gfx.COLOR_WHITE)
   end
 
-  y = usagi.GAME_H - 26
+  y = neko.GAME_H - 26
   gfx.text("up/down: alloc rate", 6, y, gfx.COLOR_LIGHT_GRAY)
   gfx.text("btn1: burst " .. BURST_SIZE, 6, y + 12, gfx.COLOR_LIGHT_GRAY)
 end

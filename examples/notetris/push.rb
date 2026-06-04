@@ -4,7 +4,7 @@ def butler_push(build)
   puts `butler push export/notetris-#{build}.zip brettchalupa/notetris:#{build}`
 end
 
-puts `usagi export`
+puts `nekomata export`
 butler_push("linux")
 butler_push("macos")
 butler_push("windows")

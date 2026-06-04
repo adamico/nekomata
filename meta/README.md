@@ -1,13 +1,13 @@
-# Usagi Lua API Meta Stubs
+# Nekomata Lua API Meta Stubs
 
-`usagi.lua` in this directory is a **type-declaration file** for
+`neko.lua` in this directory is a **type-declaration file** for
 [lua-language-server][lls]. It describes every global, table, constant, and
-callback that the Usagi runtime exposes to game scripts so the LSP can give
+callback that the Nekomata runtime exposes to game scripts so the LSP can give
 editors completion, hover docs, and type-checking — **the file is never
 executed**, the `---@meta` pragma at the top marks it as declarations-only.
 
 The repo's `.luarc.json` points the LSP at this folder via `workspace.library`,
-so any `.lua` file in the workspace gets the Usagi API in scope automatically.
+so any `.lua` file in the workspace gets the Nekomata API in scope automatically.
 
 ## When to edit this file
 
@@ -28,7 +28,7 @@ hover.
 
 ## EmmyLua cheatsheet
 
-Only the annotations actually used in `usagi.lua`. Full reference:
+Only the annotations actually used in `neko.lua`. Full reference:
 [LuaLS annotations docs][ann].
 
 ```lua
@@ -44,7 +44,7 @@ function tbl.fn(name) end      -- body is empty; only the signature matters
 ```
 
 Types: `nil`, `boolean`, `number`, `integer`, `string`, `table`, `function`, a
-class name (`Usagi.Gfx`), or a union (`integer|string`). Lua 5.5 distinguishes
+class name (`Nekomata.Gfx`), or a union (`integer|string`). Lua 5.5 distinguishes
 `integer` from `number` — use `integer` for constants and key codes, `number`
 for coordinates/times.
 
@@ -61,7 +61,7 @@ Say you add `gfx.circle(x, y, r, color)` in `src/main.rs`. The meta entry:
 function gfx.circle(x, y, r, color) end
 ```
 
-Drop it inside the `gfx` section of `usagi.lua`.
+Drop it inside the `gfx` section of `neko.lua`.
 
 [lls]: https://luals.github.io/
 [ann]: https://luals.github.io/wiki/annotations/

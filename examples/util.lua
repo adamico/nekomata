@@ -48,13 +48,13 @@ function _update(dt)
   p.vx = util.approach(p.vx, tx * PSPEED, PACCEL * dt)
   p.vy = util.approach(p.vy, ty * PSPEED, PACCEL * dt)
 
-  local nx = util.clamp(p.x + p.vx * dt, p.r, usagi.GAME_W - p.r)
+  local nx = util.clamp(p.x + p.vx * dt, p.r, neko.GAME_W - p.r)
   if util.rect_overlap({ x = nx - p.r, y = p.y - p.r, w = p.r * 2, h = p.r * 2 }, w) then
     p.vx = 0
   else
     p.x = nx
   end
-  local ny = util.clamp(p.y + p.vy * dt, p.r, usagi.GAME_H - p.r)
+  local ny = util.clamp(p.y + p.vy * dt, p.r, neko.GAME_H - p.r)
   if util.rect_overlap({ x = p.x - p.r, y = ny - p.r, w = p.r * 2, h = p.r * 2 }, w) then
     p.vy = 0
   else
@@ -178,7 +178,7 @@ function _draw(_dt)
   gfx.text(string.format("DIST %d%s", util.round(d), danger_text), 4, 14, gfx.COLOR_LIGHT_GRAY)
 
   -- Lerp demo: a green bar whose width tracks the player's X position.
-  local t = util.clamp(p.x / usagi.GAME_W, 0, 1)
+  local t = util.clamp(p.x / neko.GAME_W, 0, 1)
   local bar_w = util.round(util.lerp(0, 80, t))
   gfx.rect(4, 168, 80, 6, gfx.COLOR_LIGHT_GRAY)
   gfx.rect_fill(4, 168, bar_w, 6, gfx.COLOR_GREEN)

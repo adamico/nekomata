@@ -24,8 +24,8 @@ use std::collections::HashMap;
 use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-const BUNDLE_MAGIC: &[u8; 8] = b"USAGIBND";
-const EXE_MAGIC: &[u8; 8] = b"USAGIEXE";
+const BUNDLE_MAGIC: &[u8; 8] = b"NEKOMBND";
+const EXE_MAGIC: &[u8; 8] = b"NEKOMEXE";
 const VERSION: u32 = 1;
 
 #[derive(Default)]
@@ -80,7 +80,7 @@ impl Bundle {
         if &magic != BUNDLE_MAGIC {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                "not a usagi bundle",
+                "not a nekomata bundle",
             ));
         }
         let version = read_u32(r)?;
@@ -112,7 +112,7 @@ impl Bundle {
     /// can find them at runtime), `sprites.png` / `palette.png` /
     /// `font.png` if present, any `sfx/*.wav`, `shaders/*.fs|.vs`,
     /// recognized `music/*` files, and the entire `data/` tree (any
-    /// file shape, any depth) so `usagi.read_json` / `usagi.read_text`
+    /// file shape, any depth) so `neko.read_json` / `neko.read_text`
     /// resolve identically in dev and exported builds.
     pub fn from_project(script_path: &Path) -> io::Result<Self> {
         let mut bundle = Self::new();
@@ -132,9 +132,9 @@ impl Bundle {
                 continue;
             }
             let bytes = std::fs::read(&path)?;
-            // `---@meta` files are LSP type stubs (e.g. `meta/usagi.lua`
-            // from `usagi init`). Bundling them would waste space and let
-            // a stray `require "meta.usagi"` clobber the engine's real
+            // `---@meta` files are LSP type stubs (e.g. `meta/nekomata.lua`
+            // from `nekomata init`). Bundling them would waste space and let
+            // a stray `require "meta.nekomata"` clobber the engine's real
             // globals at runtime.
             if crate::vfs::is_meta_chunk(&bytes) {
                 continue;
@@ -153,7 +153,7 @@ impl Bundle {
         }
 
         // Custom font (single-file PNG with embedded zTXt metadata,
-        // produced by `usagi font bake`).
+        // produced by `nekomata font bake`).
         let font_png = root.join("font.png");
         if font_png.is_file() {
             bundle.insert("font.png", std::fs::read(&font_png)?);
@@ -213,7 +213,7 @@ impl Bundle {
 
         // Arbitrary game data: every file under `data/`, any shape
         // (json/txt/csv/whatever), keyed with the `data/` prefix so
-        // `usagi.read_json("foo.json")` and friends resolve identically
+        // `neko.read_json("foo.json")` and friends resolve identically
         // in dev and in the exported bundle. Nested subdirs are kept
         // (`data/levels/01.json` stays at that path).
         let data_dir = root.join("data");
@@ -259,7 +259,7 @@ impl Bundle {
     }
 
     /// Loads a standalone bundle file from disk. Use this for shipping a
-    /// game as a `.usagi` data file (run with `usagi run game.usagi`),
+    /// game as a `.nekomata` data file (run with `nekomata run game.nekomata`),
     /// the counterpart to a fused exe.
     pub fn load_from_path(path: &Path) -> io::Result<Self> {
         let mut f = std::fs::File::open(path)?;
@@ -273,7 +273,7 @@ impl Bundle {
     }
 
     /// Checks the current executable for a fused bundle and loads it if
-    /// present. Returns None if the exe isn't fused (normal Usagi dev run).
+    /// present. Returns None if the exe isn't fused (normal Nekomata dev run).
     pub fn load_from_current_exe() -> Option<Self> {
         let exe = std::env::current_exe().ok()?;
         let mut f = std::fs::File::open(&exe).ok()?;
@@ -418,7 +418,7 @@ mod tests {
         fs::write(root.join("main.lua"), b"-- main").unwrap();
         fs::create_dir_all(root.join("meta")).unwrap();
         fs::write(
-            root.join("meta/usagi.lua"),
+            root.join("meta/nekomata.lua"),
             b"---@meta\nfunction gfx.clear(c) end\n",
         )
         .unwrap();
@@ -429,14 +429,14 @@ mod tests {
         fs::write(root.join("util.lua"), b"return {}").unwrap();
 
         let bundle = Bundle::from_project(&root.join("main.lua")).unwrap();
-        assert!(bundle.get("meta/usagi.lua").is_none());
+        assert!(bundle.get("meta/nekomata.lua").is_none());
         assert!(bundle.get("local_stubs.lua").is_none());
         assert_eq!(bundle.get("util.lua"), Some(b"return {}".as_slice()));
     }
 
     #[test]
     fn from_project_renames_alt_script_to_main_without_duplicating() {
-        // When the user runs `usagi export game.lua`, game.lua is the
+        // When the user runs `nekomata export game.lua`, game.lua is the
         // entry point — it goes in the bundle as `main.lua`, and the walk
         // must NOT also drop a `game.lua` entry.
         let dir = TempDir::new().unwrap();
@@ -488,8 +488,8 @@ mod tests {
 
     #[test]
     fn from_project_picks_up_data_files_at_any_depth() {
-        // `usagi export` must mirror dev-mode `data/` so
-        // `usagi.read_json("levels/01.json")` resolves identically
+        // `nekomata export` must mirror dev-mode `data/` so
+        // `neko.read_json("levels/01.json")` resolves identically
         // in both. Nested subdirs are preserved; non-`.lua` shapes
         // (json/txt/csv) ride through with no extension filtering.
         let dir = TempDir::new().unwrap();
@@ -535,7 +535,7 @@ mod tests {
     #[test]
     fn write_and_load_standalone_roundtrip() {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join("game.usagi");
+        let path = dir.path().join("game.nekomata");
 
         let mut b = Bundle::new();
         b.insert("main.lua", b"print('hi')".to_vec());

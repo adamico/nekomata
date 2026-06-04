@@ -1,15 +1,15 @@
-//! Usagi: rapid 2D game prototyping with Lua.
+//! Nekomata: rapid 2D game prototyping with Lua.
 //!
 //! The binary has two modes of operation:
 //!
 //! 1. **Normal mode** parses the CLI and dispatches to a subcommand
 //!    (`run` / `dev` / `tools` / `templates` / `export` / `init`).
-//! 2. **Fused mode** (when a `usagi export` output has appended a bundle)
+//! 2. **Fused mode** (when a `nekomata export` output has appended a bundle)
 //!    detects the bundle at startup and runs the embedded game directly,
 //!    skipping the CLI entirely. This is how shipped game binaries work.
 //!
 //! On the web build (target_os = "emscripten") there is no CLI: the JS
-//! shell fetches a `.usagi` bundle and writes it to `/game.usagi` in the
+//! shell fetches a `.nekomata` bundle and writes it to `/game.nekomata` in the
 //! wasm virtual FS before `main()` runs, and that bundle is executed.
 
 mod api;
@@ -56,8 +56,8 @@ mod capture;
 
 // Per-game settings (volume, future user knobs). Native: persisted to
 // `settings.json` next to save.json in the OS data dir. Web: routed
-// through localStorage under `usagi.settings.<game_id>`, sharing the
-// same JS storage shim that powers `usagi.save` / `usagi.load`.
+// through localStorage under `neko.settings.<game_id>`, sharing the
+// same JS storage shim that powers `neko.save` / `neko.load`.
 mod settings;
 
 // Per-game keyboard remapping. Sits next to settings.json in the same
@@ -71,7 +71,7 @@ mod keymap;
 // dpad + left stick.
 mod pad_map;
 
-// Custom pause-menu items registered from Lua (usagi.menu_item).
+// Custom pause-menu items registered from Lua (neko.menu_item).
 // Storage + Lua bindings + clear/reset lifecycle live here; the
 // pause module renders the labels.
 mod menu_items;
@@ -112,7 +112,11 @@ use export::ExportTarget;
 
 #[cfg(not(target_os = "emscripten"))]
 #[derive(Parser)]
-#[command(name = "usagi", version, about = "Rapid 2D game prototyping with Lua")]
+#[command(
+    name = "nekomata",
+    version,
+    about = "Rapid 2D game prototyping with Lua"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -138,7 +142,7 @@ enum Command {
         /// Directory to initialize. Defaults to ".". Created if missing.
         path: Option<String>,
     },
-    /// Open the Usagi tools window (jukebox, tile picker). Defaults to
+    /// Open the Nekomata tools window (jukebox, tile picker). Defaults to
     /// the current directory.
     Tools {
         /// Path to the game project (dir or .lua file). Defaults to ".".
@@ -150,17 +154,17 @@ enum Command {
         #[command(subcommand)]
         cmd: TemplatesCmd,
     },
-    /// Export a game as shippable artifacts (zips per platform + `.usagi`
+    /// Export a game as shippable artifacts (zips per platform + `.nekomata`
     /// bundle). Defaults to the current directory.
     Export {
         /// Path to a .lua file or a directory with main.lua. Defaults to ".".
         path: Option<String>,
         /// Output path. Defaults to `export/` for `all`,
-        /// `<name>.usagi` for `bundle`, `<name>-<target>.zip` otherwise.
+        /// `<name>.nekomata` for `bundle`, `<name>-<target>.zip` otherwise.
         #[arg(short, long)]
         output: Option<String>,
         /// What to produce. `all` (default) emits every platform zip plus
-        /// the portable `.usagi` bundle. `bundle` writes only the bundle.
+        /// the portable `.nekomata` bundle. `bundle` writes only the bundle.
         /// `linux` / `macos` / `windows` / `web` write one platform zip.
         /// Templates auto-fetch by version on first use; override with
         /// `--template-path` or `--template-url`.
@@ -187,9 +191,9 @@ enum Command {
         #[arg(long)]
         web_shell: Option<String>,
     },
-    /// Update the usagi binary in place to the latest GitHub release.
+    /// Update the nekomata binary in place to the latest GitHub release.
     Update,
-    /// Re-sync engine-managed files (USAGI.md, meta/usagi.lua,
+    /// Re-sync engine-managed files (NEKOMATA.md, meta/nekomata.lua,
     /// .luarc.json) from the running engine version. Interactive by
     /// default; never touches main.lua or .gitignore.
     Refresh {
@@ -207,15 +211,15 @@ enum Command {
         #[command(subcommand)]
         cmd: FontCmd,
     },
-    /// One-time port of an Usagi project to a Love2D 11.5 project.
+    /// One-time port of an Nekomata project to a Love2D 11.5 project.
     /// Copies the source dir to a new destination, applying Lua source
     /// transforms (compound assignment expansion) for LuaJIT compat,
-    /// drops in the Love shim runtime (`usagi-shim.lua`, `conf.lua`),
+    /// drops in the Love shim runtime (`nekomata-shim.lua`, `conf.lua`),
     /// and includes the bundled monogram font when the source has no
     /// custom `font.png`. Refuses to write if the destination already
     /// exists.
     Loveify {
-        /// Path to the source Usagi project (directory with main.lua).
+        /// Path to the source Nekomata project (directory with main.lua).
         src: String,
         /// Path to the destination directory. Must not exist.
         dst: String,
@@ -269,12 +273,12 @@ enum TemplatesCmd {
 
 fn main() -> ExitCode {
     // Web build: there is no CLI, no fused-exe trick, no export mode. The
-    // JS shell preloads the bundle at `/game.usagi` in the wasm virtual FS
+    // JS shell preloads the bundle at `/game.nekomata` in the wasm virtual FS
     // before calling main(); the runtime then loads and runs it. See
     // `web/shell.html` and `docs/web-build.md`.
     #[cfg(target_os = "emscripten")]
     {
-        return finish(start_session("/game.usagi", false));
+        return finish(start_session("/game.nekomata", false));
     }
 
     // Native: if this binary has a fused bundle appended, run that;
@@ -333,11 +337,11 @@ fn start_session(path_arg: &str, dev: bool) -> Result<()> {
     if Path::new(path_arg)
         .extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("usagi"))
+        .is_some_and(|e| e.eq_ignore_ascii_case("nekomata"))
     {
         if dev {
             return Err(Error::Cli(
-                "live-reload (`usagi dev`) only works on source projects, not .usagi bundles"
+                "live-reload (`nekomata dev`) only works on source projects, not .nekomata bundles"
                     .into(),
             ));
         }

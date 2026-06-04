@@ -13,7 +13,7 @@ local SPR = {
 }
 
 -- Warm palette cycle for the ship's exhaust trail. Pico-8 color indices
--- (0-15) — the shim adds 1 when forwarding to usagi's gfx layer.
+-- (0-15) — the shim adds 1 when forwarding to nekomata's gfx layer.
 local EXHAUST_COLORS = { 10, 9, 8, 4 } -- yellow, orange, red, brown
 
 function _config()
@@ -63,8 +63,8 @@ function _update(dt)
     State.count += 1
   end
 
-  State.p.x = mid(0, State.p.x, usagi.GAME_W - 16)
-  State.p.y = mid(0, State.p.y, usagi.GAME_H - 16)
+  State.p.x = mid(0, State.p.x, neko.GAME_W - 16)
+  State.p.y = mid(0, State.p.y, neko.GAME_H - 16)
   State.spin = State.spin + dt * 0.25
 
   -- Two sparks per frame, then update positions and drop dead ones.
@@ -83,14 +83,14 @@ end
 
 function _draw(_dt)
   -- Pico-8 color literals (0-15) throughout — the shim adds 1 to map
-  -- to usagi's 1-based slots. This is the idiom a real Pico-8 cart
+  -- to nekomata's 1-based slots. This is the idiom a real Pico-8 cart
   -- would use, which is the whole point of the shim.
   cls(1) -- dark blue
 
   -- HUD bar with rectfill (inclusive corners, Pico-8 style) and a
   -- horizontal `line` separator below it.
-  rectfill(0, 0, usagi.GAME_W - 1, 13, 0)            -- black
-  line(0, 14, usagi.GAME_W - 1, 14, 5)               -- dark gray
+  rectfill(0, 0, neko.GAME_W - 1, 13, 0)            -- black
+  line(0, 14, neko.GAME_W - 1, 14, 5)               -- dark gray
   print("pico-8 flavor", 2, 1, 15)                   -- peach
   print("count: " .. State.count, 200, 1, 10)        -- yellow
 
@@ -117,5 +117,5 @@ function _draw(_dt)
   local py = cy + sin(State.spin) * 18
   circfill(px, py, 3, 14)                            -- pink
 
-  print("arrows move, btn1 fires", 2, usagi.GAME_H - 10, 6) -- light gray
+  print("arrows move, btn1 fires", 2, neko.GAME_H - 10, 6) -- light gray
 end

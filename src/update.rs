@@ -1,4 +1,4 @@
-//! `usagi update` replaces the running binary with the latest tagged release
+//! `nekomata update` replaces the running binary with the latest tagged release
 //! from GitHub. Reuses the templates download + verify + extract pipeline (same
 //! archives, same SHA-256 sidecars), then hands the extracted binary to
 //! `self_replace` for the platform-specific in-place swap.
@@ -9,7 +9,7 @@ use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-const RELEASES_API: &str = "https://api.github.com/repos/brettchalupa/usagi/releases/latest";
+const RELEASES_API: &str = "https://api.github.com/repos/adamico/nekomata/releases/latest";
 
 /// Cap on the JSON body returned by the GitHub releases API. The
 /// real response is ~16 KB; 1 MiB is comfortable headroom and bounds
@@ -20,14 +20,14 @@ pub fn run() -> Result<()> {
     let target = Target::host().ok_or_else(|| {
         Error::Cli(format!(
             "no published binary for this platform ({} / {}). \
-             See https://github.com/brettchalupa/usagi/releases",
+             See https://github.com/adamico/nekomata/releases",
             std::env::consts::OS,
             std::env::consts::ARCH,
         ))
     })?;
     if matches!(target, Target::Wasm) {
         return Err(Error::Cli(
-            "`usagi update` is not supported on the web build".into(),
+            "`nekomata update` is not supported on the web build".into(),
         ));
     }
 
@@ -55,7 +55,7 @@ pub fn run() -> Result<()> {
     // the parent dir isn't writable, this fails before we touch the
     // network.
     let scratch = tempfile::Builder::new()
-        .prefix(".usagi-update-")
+        .prefix(".nekomata-update-")
         .tempdir_in(parent)
         .map_err(|e| {
             Error::Cli(format!(
@@ -81,7 +81,7 @@ pub fn run() -> Result<()> {
     msg::info!("updating v{current} -> v{latest}");
 
     let archive = scratch.path().join(format!(
-        "usagi-{latest}-{}.{}",
+        "nekomata-{latest}-{}.{}",
         target.platform_str(),
         target.archive_ext()
     ));
@@ -130,9 +130,9 @@ pub fn run() -> Result<()> {
 }
 
 /// Appends `.bak` to the path without replacing the existing extension,
-/// so `usagi.exe` becomes `usagi.exe.bak` on Windows (still recognized
+/// so `nekomata.exe` becomes `nekomata.exe.bak` on Windows (still recognized
 /// as a non-executable so it can't accidentally be invoked, and a `mv
-/// usagi.exe.bak usagi.exe` is a clear rollback).
+/// nekomata.exe.bak nekomata.exe` is a clear rollback).
 fn backup_path(exe: &Path) -> PathBuf {
     let mut s = OsString::from(exe);
     s.push(".bak");
@@ -142,7 +142,7 @@ fn backup_path(exe: &Path) -> PathBuf {
 /// Refuses to update binaries that look like they were placed by a
 /// package manager, build tree, or shim. We don't ship to any of these
 /// channels yet, so a hit here is almost certainly an end user running
-/// `usagi update` against the wrong binary (cargo install, a dev
+/// `nekomata update` against the wrong binary (cargo install, a dev
 /// build, a Nix store path) and we'd just clobber state they didn't
 /// expect us to touch.
 fn refuse_managed_install(exe: &Path) -> Result<()> {
@@ -159,7 +159,7 @@ fn refuse_managed_install(exe: &Path) -> Result<()> {
     if let Some(marker) = blocked.iter().find(|m| path.contains(*m)) {
         return Err(Error::Cli(format!(
             "refusing to update {}: path contains '{marker}'. \
-             `usagi update` only replaces binaries downloaded from GitHub releases.",
+             `nekomata update` only replaces binaries downloaded from GitHub releases.",
             exe.display()
         )));
     }
@@ -193,7 +193,10 @@ fn is_valid_version(s: &str) -> bool {
 
 fn fetch_latest_version() -> Result<String> {
     match ureq::get(RELEASES_API)
-        .header("User-Agent", concat!("usagi/", env!("CARGO_PKG_VERSION")))
+        .header(
+            "User-Agent",
+            concat!("nekomata/", env!("CARGO_PKG_VERSION")),
+        )
         .header("Accept", "application/vnd.github+json")
         .call()
     {
@@ -286,38 +289,38 @@ mod tests {
     #[test]
     fn backup_path_appends_bak_without_replacing_extension() {
         assert_eq!(
-            backup_path(Path::new("/usr/local/bin/usagi")),
-            PathBuf::from("/usr/local/bin/usagi.bak")
+            backup_path(Path::new("/usr/local/bin/nekomata")),
+            PathBuf::from("/usr/local/bin/nekomata.bak")
         );
         assert_eq!(
-            backup_path(Path::new(r"C:\Tools\usagi.exe")),
-            PathBuf::from(r"C:\Tools\usagi.exe.bak")
+            backup_path(Path::new(r"C:\Tools\nekomata.exe")),
+            PathBuf::from(r"C:\Tools\nekomata.exe.bak")
         );
     }
 
     #[test]
     fn refuses_cargo_install_path() {
-        let p = PathBuf::from("/home/alice/.cargo/bin/usagi");
+        let p = PathBuf::from("/home/alice/.cargo/bin/nekomata");
         let err = refuse_managed_install(&p).unwrap_err();
         assert!(format!("{err}").contains(".cargo/bin"));
     }
 
     #[test]
     fn refuses_cargo_target_release_build() {
-        let p = PathBuf::from("/home/alice/code/usagi/target/release/usagi");
+        let p = PathBuf::from("/home/alice/code/nekomata/target/release/nekomata");
         let err = refuse_managed_install(&p).unwrap_err();
         assert!(format!("{err}").contains("target/release"));
     }
 
     #[test]
     fn refuses_homebrew_path() {
-        let p = PathBuf::from("/opt/homebrew/bin/usagi");
+        let p = PathBuf::from("/opt/homebrew/bin/nekomata");
         assert!(refuse_managed_install(&p).is_err());
     }
 
     #[test]
     fn refuses_nix_store_path() {
-        let p = PathBuf::from("/nix/store/abc-usagi/bin/usagi");
+        let p = PathBuf::from("/nix/store/abc-nekomata/bin/nekomata");
         assert!(refuse_managed_install(&p).is_err());
     }
 
@@ -325,23 +328,23 @@ mod tests {
     fn refuses_unc_path() {
         // Path::to_string_lossy on Windows preserves backslashes; we
         // normalize them to '/' so the UNC check is portable.
-        let p = PathBuf::from(r"\\server\share\usagi.exe");
+        let p = PathBuf::from(r"\\server\share\nekomata.exe");
         let err = refuse_managed_install(&p).unwrap_err();
         assert!(format!("{err}").contains("network paths"));
     }
 
     #[test]
     fn allows_normal_user_install() {
-        assert!(refuse_managed_install(Path::new("/usr/local/bin/usagi")).is_ok());
-        assert!(refuse_managed_install(Path::new("/home/alice/bin/usagi")).is_ok());
-        assert!(refuse_managed_install(Path::new(r"C:\Tools\usagi.exe")).is_ok());
+        assert!(refuse_managed_install(Path::new("/usr/local/bin/nekomata")).is_ok());
+        assert!(refuse_managed_install(Path::new("/home/alice/bin/nekomata")).is_ok());
+        assert!(refuse_managed_install(Path::new(r"C:\Tools\nekomata.exe")).is_ok());
     }
 
     #[test]
     fn allows_windows_verbatim_local_path() {
         // `std::fs::canonicalize` on Windows returns these for normal
         // installs; they must not be rejected as UNC.
-        assert!(refuse_managed_install(Path::new(r"\\?\C:\Tools\usagi.exe")).is_ok());
-        assert!(refuse_managed_install(Path::new(r"\\.\C:\Tools\usagi.exe")).is_ok());
+        assert!(refuse_managed_install(Path::new(r"\\?\C:\Tools\nekomata.exe")).is_ok());
+        assert!(refuse_managed_install(Path::new(r"\\.\C:\Tools\nekomata.exe")).is_ok());
     }
 }

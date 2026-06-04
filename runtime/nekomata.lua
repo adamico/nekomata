@@ -1,8 +1,8 @@
--- Pure-Lua helpers attached to the `usagi` global. Loaded by
+-- Pure-Lua helpers attached to the `nekomata` global. Loaded by
 -- `setup_api` after the table is constructed; functions that don't
 -- need a Rust closure live here so they're easy to read, fork, and
 -- override at the script level.
--- NOTE: only `usagi.dump` is actually available from this file. The other
+-- NOTE: only `neko.dump` is actually available from this file. The other
 -- functions are helpers that it uses.
 
 -- Render a table key. Bare-identifier keys stay unquoted for
@@ -69,7 +69,7 @@ end
 -- Pretty-prints any Lua value to a string. Tables are recursed with
 -- sorted keys; arrays render in order; cycles render as `<cycle>`;
 -- functions / userdata / threads render as placeholders. Pair with
--- `print(usagi.dump(state))` for terminal logging or feed the result
+-- `print(neko.dump(state))` for terminal logging or feed the result
 -- into `gfx.text` to draw it on screen during dev.
 local function dump(v)
   return dump_value(v, "", {})

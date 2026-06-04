@@ -14,13 +14,13 @@ end
 function _update(dt)
   State.x = State.x + State.vx * dt
   State.y = State.y + State.vy * dt
-  if State.x < 2 or State.x > usagi.GAME_W - 2 then State.vx = -State.vx end
-  if State.y < 2 or State.y > usagi.GAME_H - 2 then State.vy = -State.vy end
+  if State.x < 2 or State.x > neko.GAME_W - 2 then State.vx = -State.vx end
+  if State.y < 2 or State.y > neko.GAME_H - 2 then State.vy = -State.vy end
 end
 
 function _draw(_dt)
   gfx.clear(gfx.COLOR_DARK_GREEN)
-  gfx.rect(0, 0, usagi.GAME_W - 1, usagi.GAME_H - 1, gfx.COLOR_GREEN)
+  gfx.rect(0, 0, neko.GAME_W - 1, neko.GAME_H - 1, gfx.COLOR_GREEN)
   gfx.circ_fill(State.x, State.y, 2, gfx.COLOR_WHITE)
-  gfx.text(string.format("%dx%d", usagi.GAME_W, usagi.GAME_H), 4, 4, gfx.COLOR_WHITE)
+  gfx.text(string.format("%dx%d", neko.GAME_W, neko.GAME_H), 4, 4, gfx.COLOR_WHITE)
 end

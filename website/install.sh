@@ -1,16 +1,16 @@
 #!/bin/sh
-# Usagi Engine installer (Linux, macOS)
+# Nekomata Engine installer (Linux, macOS)
 #
 # Usage:
 #   curl -fsSL https://usagiengine.com/install.sh | sh
 #   curl -fsSL https://usagiengine.com/install.sh | sh -s -- v0.7.0
 #   USAGI_INSTALL=$HOME/tools curl -fsSL https://usagiengine.com/install.sh | sh
 #
-# Source: https://github.com/brettchalupa/usagi/blob/main/website/install.sh
+# Source: https://github.com/brettchalupa/nekomata/blob/main/website/install.sh
 
 set -eu
 
-GITHUB_REPO="brettchalupa/usagi"
+GITHUB_REPO="brettchalupa/nekomata"
 
 err() {
   printf 'error: %s\n' "$*" >&2
@@ -35,7 +35,7 @@ need tar
 need mktemp
 
 if [ "$(id -u)" = "0" ]; then
-  warn "running as root; Usagi installs per-user and does not need root"
+  warn "running as root; Nekomata installs per-user and does not need root"
 fi
 
 os="$(uname -s)"
@@ -74,20 +74,20 @@ case "$version" in
 esac
 
 ver_no_v="${version#v}"
-archive="usagi-${ver_no_v}-${target}.tar.gz"
+archive="nekomata-${ver_no_v}-${target}.tar.gz"
 checksum="${archive}.sha256"
 base_url="https://github.com/${GITHUB_REPO}/releases/download/${version}"
 
-install_dir="${USAGI_INSTALL:-${HOME}/.usagi}"
+install_dir="${USAGI_INSTALL:-${HOME}/.neko}"
 bin_dir="${install_dir}/bin"
-exe="${bin_dir}/usagi"
+exe="${bin_dir}/nekomata"
 
 mkdir -p "$bin_dir"
 
-tmp="$(mktemp -d 2>/dev/null || mktemp -d -t usagi-install)"
+tmp="$(mktemp -d 2>/dev/null || mktemp -d -t nekomata-install)"
 trap 'rm -rf "$tmp"' EXIT INT HUP TERM
 
-info "Installing Usagi ${version} (${target}) to ${exe}"
+info "Installing Nekomata ${version} (${target}) to ${exe}"
 
 info "Downloading ${archive}..."
 curl -fsSL --proto '=https' --tlsv1.2 -o "${tmp}/${archive}" "${base_url}/${archive}"
@@ -110,11 +110,11 @@ info "Verifying checksum..."
 info "Extracting..."
 tar -xzf "${tmp}/${archive}" -C "$tmp"
 
-src="${tmp}/usagi"
+src="${tmp}/nekomata"
 if [ ! -f "$src" ]; then
-  src="$(find "$tmp" -name usagi -type f 2>/dev/null | head -n 1)"
+  src="$(find "$tmp" -name nekomata -type f 2>/dev/null | head -n 1)"
 fi
-[ -n "${src:-}" ] && [ -f "$src" ] || err "could not find usagi binary inside archive"
+[ -n "${src:-}" ] && [ -f "$src" ] || err "could not find nekomata binary inside archive"
 
 # Quarantine xattr on macOS keeps Gatekeeper from blocking the binary that the
 # user just explicitly downloaded and asked to install.
@@ -137,9 +137,9 @@ case ":${PATH-}:" in
     info ""
     info "  export PATH=\"${bin_dir}:\$PATH\""
     info ""
-    info "Then restart your shell, or run that line directly to use Usagi now."
+    info "Then restart your shell, or run that line directly to use Nekomata now."
     ;;
 esac
 
 info ""
-info "Get started: usagi help"
+info "Get started: nekomata help"

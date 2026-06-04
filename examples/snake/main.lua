@@ -3,12 +3,12 @@
 -- so frame rate doesn't affect gameplay speed.
 
 local CELL = 10
-local COLS = 32 -- usagi.GAME_W / CELL
-local ROWS = 18 -- usagi.GAME_H / CELL
+local COLS = 32 -- neko.GAME_W / CELL
+local ROWS = 18 -- neko.GAME_H / CELL
 local TICK = 0.12
 
 function _config()
-  return { name = "Snake", game_id = "com.brettmakesgames.usagisnake" }
+  return { name = "Snake", game_id = "com.brettmakesgames.snake" }
 end
 
 local function die()
@@ -16,12 +16,12 @@ local function die()
   State.alive = false
   if State.score > State.high_score then
     State.high_score = State.score
-    usagi.save({ high_score = State.high_score })
+    neko.save({ high_score = State.high_score })
   end
 end
 
 function _init()
-  local save = usagi.load()
+  local save = neko.load()
   State = {
     snake = { { x = 16, y = 9 }, { x = 15, y = 9 }, { x = 14, y = 9 } },
     dir = { x = 1, y = 0 },
@@ -135,8 +135,8 @@ function _draw(dt)
 
   if not State.alive then
     local game_over_txt = "game over"
-    gfx.text(game_over_txt, usagi.GAME_W / 2 - usagi.measure_text(game_over_txt) / 2, 80, gfx.COLOR_RED)
+    gfx.text(game_over_txt, neko.GAME_W / 2 - neko.measure_text(game_over_txt) / 2, 80, gfx.COLOR_RED)
     local restart_txt = "press " .. (input.mapping_for(input.BTN1) or "BTN1")
-    gfx.text(restart_txt, usagi.GAME_W / 2 - usagi.measure_text(restart_txt) / 2, 96, gfx.COLOR_WHITE)
+    gfx.text(restart_txt, neko.GAME_W / 2 - neko.measure_text(restart_txt) / 2, 96, gfx.COLOR_WHITE)
   end
 end

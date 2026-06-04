@@ -386,7 +386,7 @@ fn io_err(e: gif::EncodingError) -> std::io::Error {
 /// understood as the "stuff I just got" bucket, and writable from
 /// shipped binaries even when the launch cwd is weird (macOS .app
 /// bundles cwd to `/`). Falls back to `<cwd>/captures` if the OS
-/// doesn't expose a Downloads dir, which keeps `usagi dev` / `usagi
+/// doesn't expose a Downloads dir, which keeps `nekomata dev` / `nekomata
 /// run` working in odd shells and CI.
 pub fn default_captures_dir() -> PathBuf {
     if let Some(dirs) = directories::UserDirs::new()
@@ -535,7 +535,7 @@ mod tests {
     #[test]
     fn next_capture_path_honors_extension_arg() {
         let tmp = tempfile::tempdir().unwrap();
-        let png = next_capture_path(tmp.path(), "usagi", "png").unwrap();
+        let png = next_capture_path(tmp.path(), "nekomata", "png").unwrap();
         assert_eq!(
             png.extension().and_then(|s: &std::ffi::OsStr| s.to_str()),
             Some("png")
@@ -545,9 +545,9 @@ mod tests {
     #[test]
     fn next_capture_path_avoids_collision_with_suffix() {
         let tmp = tempfile::tempdir().unwrap();
-        let first = next_capture_path(tmp.path(), "usagi", "gif").unwrap();
+        let first = next_capture_path(tmp.path(), "nekomata", "gif").unwrap();
         std::fs::write(&first, b"").unwrap();
-        let second = next_capture_path(tmp.path(), "usagi", "gif").unwrap();
+        let second = next_capture_path(tmp.path(), "nekomata", "gif").unwrap();
         assert_ne!(first, second, "should not return the same path twice");
     }
 

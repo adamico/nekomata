@@ -41,7 +41,7 @@ pub(super) struct State {
 }
 
 impl State {
-    /// `project_path` is the same arg `usagi tools` was invoked with;
+    /// `project_path` is the same arg `nekomata tools` was invoked with;
     /// we re-resolve the script path here (rather than reusing the
     /// shell's project-dir vfs) because the shell's vfs is built with
     /// `from_project_dir`, which leaves `script_filename` unset, and
@@ -114,8 +114,8 @@ impl State {
 /// `main.lua` top-level just defines functions; `_init` / `_update` /
 /// `_draw` aren't called here.
 /// Resolves the project arg to a fully-formed `FsBacked` with both
-/// `root` and `script_filename` set, mirroring how `usagi run` /
-/// `usagi dev` build their vfs. The shell's own vfs uses
+/// `root` and `script_filename` set, mirroring how `nekomata run` /
+/// `nekomata dev` build their vfs. The shell's own vfs uses
 /// `from_project_dir` which omits the script filename (intentional;
 /// asset-only browsing doesn't need it).
 fn script_aware_vfs(project_path: &str) -> Result<FsBacked, String> {
@@ -205,7 +205,7 @@ pub(super) fn draw(
 
     let project_line = match project_path {
         Some(p) => format!("project: {}", p),
-        None => "no project. Run `usagi tools path/to/project`.".into(),
+        None => "no project. Run `nekomata tools path/to/project`.".into(),
     };
     d.draw_text_ex(
         font,

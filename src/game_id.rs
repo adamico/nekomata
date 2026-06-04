@@ -9,13 +9,13 @@
 //! 1. `_config().game_id` (explicit). Validated with `save::validate_game_id`
 //!    before being accepted; an ill-formed value falls through to the next
 //!    layer rather than erroring.
-//! 2. `com.usagiengine.<sanitized-name-hint>`. Stable as long as the project
+//! 2. `com.nekomata.<sanitized-name-hint>`. Stable as long as the project
 //!    name (directory or file stem) doesn't change.
-//! 3. `com.usagiengine.auto<short-bundle-hash>`. Last resort, kicks in only
+//! 3. `com.nekomata.auto<short-bundle-hash>`. Last resort, kicks in only
 //!    when no name hint is available or it sanitizes to empty. Changes when
 //!    the bundle's bytes change, so saves keyed off this id won't survive an
 //!    update; better than every such game colliding on a single literal id.
-//! 4. `com.usagiengine.unknown` if the caller had no inputs to chain
+//! 4. `com.nekomata.unknown` if the caller had no inputs to chain
 //!    against. Should not happen in practice, persistence is at least
 //!    consistent within one runtime if it does.
 //!
@@ -34,8 +34,8 @@ use sha2::{Digest, Sha256};
 /// constructors are `resolve` / `resolve_for_export`, which run the
 /// layered fallback chain so the inner value is always one of:
 /// an explicitly-validated `_config().game_id`, a sanitized
-/// `com.usagiengine.<name>`, an auto-hashed `com.usagiengine.auto<hex>`,
-/// or the `com.usagiengine.unknown` sentinel.
+/// `com.nekomata.<name>`, an auto-hashed `com.nekomata.auto<hex>`,
+/// or the `com.nekomata.unknown` sentinel.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct GameId(String);
 
@@ -57,7 +57,7 @@ impl GameId {
         if let Some(b) = bundle {
             return Self(from_bundle_hash(b));
         }
-        Self("com.usagiengine.unknown".to_string())
+        Self("com.nekomata.unknown".to_string())
     }
 
     /// Wraps an already-validated id string without running the
@@ -79,9 +79,9 @@ impl GameId {
     /// Friendly short name extracted from the resolved id, suitable for
     /// use as a filename prefix on capture artifacts (gif, png, etc).
     /// Returns the last dot-separated segment so
-    /// `com.brettmakesgames.snake` becomes `snake`. Substitutes `usagi`
-    /// for the `com.usagiengine.unknown` sentinel because
-    /// `unknown-20260101.gif` reads worse than `usagi-20260101.gif`.
+    /// `com.brettmakesgames.snake` becomes `snake`. Substitutes `nekomata`
+    /// for the `com.nekomata.unknown` sentinel because
+    /// `unknown-20260101.gif` reads worse than `nekomata-20260101.gif`.
     ///
     /// The id is always restricted to filesystem-safe characters by the
     /// resolver, so the returned slice is always a usable filename
@@ -89,7 +89,7 @@ impl GameId {
     pub fn short_name(&self) -> &str {
         let last = self.0.rsplit('.').next().unwrap_or("");
         if last.is_empty() || last == "unknown" {
-            "usagi"
+            "nekomata"
         } else {
             last
         }
@@ -108,7 +108,7 @@ impl std::fmt::Display for GameId {
     }
 }
 
-/// Convenience entry for `usagi export`. Resolves the game id from a
+/// Convenience entry for `nekomata export`. Resolves the game id from a
 /// pre-read `Config` (so the export path doesn't spin up its own
 /// throwaway Lua VM just for this one field) plus the bundle for
 /// the hash fallback. Native-only because export itself is.
@@ -125,7 +125,7 @@ fn from_explicit(id: Option<&str>) -> Option<String> {
     Some(id.to_string())
 }
 
-/// `com.usagiengine.<sanitized-name>` when sanitization leaves something.
+/// `com.nekomata.<sanitized-name>` when sanitization leaves something.
 /// Returns None for inputs that sanitize to empty so the caller can drop
 /// to the bundle-hash fallback.
 fn from_name(name: &str) -> Option<String> {
@@ -133,7 +133,7 @@ fn from_name(name: &str) -> Option<String> {
     if s.is_empty() {
         None
     } else {
-        Some(format!("com.usagiengine.{s}"))
+        Some(format!("com.nekomata.{s}"))
     }
 }
 
@@ -150,7 +150,7 @@ fn from_bundle_hash(bundle: &Bundle) -> String {
     let _ = bundle.serialize(&mut buf);
     let digest = Sha256::digest(&buf);
     let hex: String = digest.iter().take(8).map(|b| format!("{b:02x}")).collect();
-    format!("com.usagiengine.auto{hex}")
+    format!("com.nekomata.auto{hex}")
 }
 
 /// Lower-cases and rewrites every non-`[a-z0-9-_]` char as `-`, then trims
@@ -203,13 +203,13 @@ mod tests {
     #[test]
     fn resolve_falls_through_invalid_explicit_to_name_hint() {
         let gid = GameId::resolve(Some(""), Some("snake"), None);
-        assert_eq!(gid.as_str(), "com.usagiengine.snake");
+        assert_eq!(gid.as_str(), "com.nekomata.snake");
     }
 
     #[test]
     fn resolve_uses_unknown_sentinel_when_all_inputs_missing() {
         let gid = GameId::resolve(None, None, None);
-        assert_eq!(gid.as_str(), "com.usagiengine.unknown");
+        assert_eq!(gid.as_str(), "com.nekomata.unknown");
     }
 
     #[test]
@@ -219,15 +219,15 @@ mod tests {
             "snake"
         );
         assert_eq!(
-            GameId::resolve(Some("com.usagiengine.notetris"), None, None).short_name(),
+            GameId::resolve(Some("com.nekomata.notetris"), None, None).short_name(),
             "notetris"
         );
     }
 
     #[test]
-    fn short_name_substitutes_usagi_for_unknown_sentinel() {
+    fn short_name_substitutes_nekomata_for_unknown_sentinel() {
         let gid = GameId::resolve(None, None, None);
-        assert_eq!(gid.short_name(), "usagi");
+        assert_eq!(gid.short_name(), "nekomata");
     }
 
     #[test]
@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn from_name_returns_namespaced_id_for_normal_name() {
-        assert_eq!(from_name("snake").as_deref(), Some("com.usagiengine.snake"));
+        assert_eq!(from_name("snake").as_deref(), Some("com.nekomata.snake"));
     }
 
     #[test]
@@ -285,8 +285,8 @@ mod tests {
         let id1 = from_bundle_hash(&b);
         let id2 = from_bundle_hash(&b);
         assert_eq!(id1, id2);
-        assert!(id1.starts_with("com.usagiengine.auto"));
-        let suffix = id1.trim_start_matches("com.usagiengine.auto");
+        assert!(id1.starts_with("com.nekomata.auto"));
+        let suffix = id1.trim_start_matches("com.nekomata.auto");
         assert_eq!(suffix.len(), 16);
         assert!(
             suffix
@@ -307,7 +307,7 @@ mod tests {
     #[test]
     fn resolve_uses_name_when_no_explicit() {
         let gid = GameId::resolve(None, Some("snake"), None);
-        assert_eq!(gid.as_str(), "com.usagiengine.snake");
+        assert_eq!(gid.as_str(), "com.nekomata.snake");
     }
 
     #[test]
@@ -315,7 +315,7 @@ mod tests {
         let mut b = Bundle::new();
         b.insert("main.lua", b"-- contents".to_vec());
         let gid = GameId::resolve(None, Some("!!!"), Some(&b));
-        assert!(gid.as_str().starts_with("com.usagiengine.auto"));
+        assert!(gid.as_str().starts_with("com.nekomata.auto"));
     }
 
     #[test]
@@ -323,7 +323,7 @@ mod tests {
         let mut b = Bundle::new();
         b.insert("main.lua", b"-- contents".to_vec());
         let gid = GameId::resolve(None, None, Some(&b));
-        assert!(gid.as_str().starts_with("com.usagiengine.auto"));
+        assert!(gid.as_str().starts_with("com.nekomata.auto"));
     }
 
     #[cfg(not(target_os = "emscripten"))]
@@ -363,7 +363,7 @@ mod tests {
             let bundle = Bundle::new();
             assert_eq!(
                 resolve_for_export(&cfg, "snake", &bundle).as_str(),
-                "com.usagiengine.snake",
+                "com.nekomata.snake",
             );
         }
 
@@ -373,7 +373,7 @@ mod tests {
             let bundle = Bundle::new();
             assert_eq!(
                 resolve_for_export(&cfg, "snake", &bundle).as_str(),
-                "com.usagiengine.snake",
+                "com.nekomata.snake",
             );
         }
 
@@ -383,7 +383,7 @@ mod tests {
             let mut bundle = Bundle::new();
             bundle.insert("main.lua", b"-- contents".to_vec());
             let id = resolve_for_export(&cfg, "!!!", &bundle);
-            assert!(id.as_str().starts_with("com.usagiengine.auto"));
+            assert!(id.as_str().starts_with("com.nekomata.auto"));
         }
 
         #[test]
@@ -392,7 +392,7 @@ mod tests {
             let bundle = Bundle::new();
             assert_eq!(
                 resolve_for_export(&cfg, "snake", &bundle).as_str(),
-                "com.usagiengine.snake",
+                "com.nekomata.snake",
             );
         }
     }

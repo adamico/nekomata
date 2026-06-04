@@ -24,7 +24,7 @@ end
 function _update(_dt)
   local mx, my = input.mouse()
   local mouse = { x = mx, y = my }
-  local in_bounds = mx >= 0 and mx < usagi.GAME_W and my >= 0 and my < usagi.GAME_H
+  local in_bounds = mx >= 0 and mx < neko.GAME_W and my >= 0 and my < neko.GAME_H
 
   -- Button: fires only on the press edge so holding the mouse down
   -- doesn't flip the message every frame.

@@ -179,7 +179,7 @@ pub(super) fn draw(
     let mut info_y = PANEL_Y + 30.0;
     let project_line = match project_path {
         Some(p) => format!("project: {}", p),
-        None => "no project. Run `usagi tools path/to/project`.".into(),
+        None => "no project. Run `nekomata tools path/to/project`.".into(),
     };
     d.draw_text_ex(
         font,

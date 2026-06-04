@@ -1,6 +1,6 @@
 # notetris
 
-A simple Tetris clone made with Usagi.
+A simple Tetris clone made with Nekomata.
 
 [Play on itch.io.](https://brettchalupa.itch.io/notetris)
 

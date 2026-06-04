@@ -2,7 +2,7 @@
 -- ship a CSV parser. For a prototyping engine, the simple-grid case is two
 -- `string.gmatch` loops and you see exactly what's happening.
 --
--- `usagi.read_text` is called at the top of the chunk so live reload
+-- `neko.read_text` is called at the top of the chunk so live reload
 -- picks up edits to `data/level.csv` without F5. Open the CSV,
 -- change a few digits, save, and the level updates in place.
 
@@ -38,12 +38,12 @@ local PALETTE   = {
   ["5"] = gfx.COLOR_RED,
 }
 
-local grid      = parse_csv(usagi.read_text("level.csv"))
+local grid      = parse_csv(neko.read_text("level.csv"))
 
 function _draw(_dt)
   gfx.clear(gfx.COLOR_BLACK)
-  local offx = (usagi.GAME_W - TILE_SIZE * #grid[1]) / 2
-  local offy = (usagi.GAME_H - TILE_SIZE * #grid) / 2 + 6
+  local offx = (neko.GAME_W - TILE_SIZE * #grid[1]) / 2
+  local offy = (neko.GAME_H - TILE_SIZE * #grid) / 2 + 6
 
   for row, cells in ipairs(grid) do
     for col, ch in ipairs(cells) do
@@ -55,5 +55,5 @@ function _draw(_dt)
   end
 
   gfx.text("level from CSV", 4, 4, gfx.COLOR_WHITE)
-  gfx.text("edit data/level.csv & save", 4, usagi.GAME_H - 12, gfx.COLOR_LIGHT_GRAY)
+  gfx.text("edit data/level.csv & save", 4, neko.GAME_H - 12, gfx.COLOR_LIGHT_GRAY)
 end
