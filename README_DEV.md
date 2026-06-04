@@ -36,13 +36,6 @@ The installer fetches the latest release from GitHub, verifies its SHA-256
 checksum, installs `nekomata` to `~/.neko/bin/` (or `%USERPROFILE%\.neko\bin\` on
 Windows), and adds it to `PATH`.
 
-**Homebrew (package manager):**
-
-```
-brew tap brettchalupa/nekomata https://github.com/brettchalupa/nekomata
-brew install nekomata
-```
-
 Manual download:
 [GitHub Releases](https://github.com/brettchalupa/nekomata/releases/latest) or
 [itch.io](https://brettchalupa.itch.io/nekomata)

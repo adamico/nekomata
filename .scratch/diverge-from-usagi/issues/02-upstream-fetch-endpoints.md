@@ -8,10 +8,13 @@ Blocked-by: none (but coordinate with 01 rename)
 - **Source**: publish release artifacts under `adamico/nekomata`. `update.rs` and
   `templates.rs` already point there; the live dependency stays, sourced from our
   own releases.
-- **Branding**: deferred to a separate issue. Functional download URLs in
-  `Formula/nekomata.rb` and `scripts/*.rb` already point at `adamico/nekomata`
-  with `nekomata-*` artifact names. Leftover cosmetic refs (`usagiengine.com`
-  homepage, `r/UsagiEngine`, install.sh/layout.html) NOT swept here.
+- **Homebrew**: removed entirely. `Formula/nekomata.rb` + `scripts/update_homebrew.rb`
+  deleted, and the Homebrew install block / "Update Homebrew" sections pulled from
+  `README_DEV.md` and `DEVELOPING.md`. Distribution is GitHub Releases +
+  `website/install.sh` only.
+- **Branding**: deferred to a separate issue. Leftover cosmetic refs
+  (`usagiengine.com`, `r/UsagiEngine`, brettchalupa links in README/install.sh)
+  NOT swept here.
 
 ### Done
 

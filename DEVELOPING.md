@@ -288,13 +288,6 @@ the URL convention `${NEKOMATA_TEMPLATE_BASE}/v<ver>/<file>`.
 1. `just push-itch`
 2. Publish a devlog with the changes
 
-### Update Homebrew
-
-Run `ruby scripts/update_homebrew.rb` (after the GitHub release is published) to
-refresh the version, download URLs, and sha256 values in `Formula/nekomata.rb` from
-the release's `.sha256` sidecars. Pass a tag to target a specific release, or
-`--dry-run` to preview. Review the diff and commit.
-
 ### Post Release
 
 Share the release:
