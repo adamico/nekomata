@@ -1,8 +1,7 @@
 # 06 — Branding sweep (drop upstream identity)
 
-Status: ready-for-agent
-Category: bug + enhancement (functional install breakage + cosmetic rebrand)
-Blocked-by: none
+Status: ready
+Blocked-by:
 
 ## Parent
 
