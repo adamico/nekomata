@@ -139,7 +139,11 @@ impl PatternRegistry {
             for (pattern_id, note_on) in &note_ons {
                 let voice_id = engine().next_id();
                 self.register_track_voice(*pattern_id, note_on.track_name_hash, voice_id);
-                let patch = note_on.patch.resolve(voice_id, note_on.bus);
+                let mut patch = note_on.patch.resolve(voice_id, note_on.bus);
+                // Tag the voice with its owning pattern so StopOwner (stop /
+                // stop_all / end-of-pattern) can release it; resolve() leaves
+                // owner at 0.
+                patch.owner = *pattern_id;
                 engine().post(crate::audio_engine::Event::NoteOn(patch));
             }
 
@@ -213,7 +217,7 @@ pub fn set_paused_all(paused: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::audio_engine::{Bus, PatchOpts};
+    use crate::audio_engine::{Bus, PatchOpts, engine};
     use crate::pattern::compile_pattern;
     use std::sync::Mutex;
 
@@ -397,6 +401,38 @@ mod tests {
         );
         assert_eq!(current_step(old_handle), 0);
         assert_eq!(current_step(new_handle), 1);
+        reset_registry();
+    }
+
+    #[test]
+    fn dispatched_voices_carry_owning_pattern_id() {
+        // Regression: advance() resolves each NoteOn into a Patch and posts it
+        // to the engine. resolve() leaves owner at 0, so the dispatch must tag
+        // the voice with its pattern id — otherwise StopOwner (stop /
+        // stop_all / end-of-pattern) matches nothing and voices ring forever.
+        let _guard = TEST_GUARD.lock().unwrap();
+        reset_registry();
+        // Flush any voices left active by earlier tests so we only see ours.
+        let _ = engine().active_owners();
+
+        // Sustained ADSR so the voice stays active long enough to inspect.
+        let mut patch = default_patch();
+        patch.shape = Some(1); // ADSR
+        patch.sustain = Some(0.9);
+        patch.release_ms = Some(600.0);
+        let pattern = compile_pattern("A4", 60.0, 1.0, patch, false, Bus::Music).unwrap();
+        let handle = compile_and_add(pattern);
+
+        let (note_ons, _ended) = advance(0.1); // still step 0: fires A4
+        assert!(note_ons.iter().any(|(owner, _)| *owner == handle.id()));
+
+        let owners = engine().active_owners();
+        assert!(
+            owners.contains(&handle.id()),
+            "dispatched voice must carry its pattern id (got owners {owners:?})"
+        );
+
+        let _ = stop_all();
         reset_registry();
     }
 

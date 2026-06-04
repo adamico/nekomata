@@ -545,6 +545,24 @@ pub fn engine() -> &'static AudioEngine {
     &ENGINE
 }
 
+#[cfg(test)]
+impl AudioEngine {
+    /// Test-only: drains pending events (via a short render) and returns the
+    /// `owner` of every currently-active voice. Lets a test assert that a
+    /// dispatched voice carries its owning pattern id, so `StopOwner` can
+    /// later release it.
+    pub(crate) fn active_owners(&self) -> Vec<u64> {
+        let mut buf = [0.0f32; 64];
+        unsafe { self.render(&mut buf, 32) };
+        let voices = unsafe { &*self.voices.get() };
+        voices
+            .iter()
+            .filter(|v| v.active)
+            .map(|v| v.owner)
+            .collect()
+    }
+}
+
 /// The master mixed processor. raylib invokes this on the audio thread with
 /// the interleaved f32 stereo buffer (`frames * 2` samples); we add in place.
 ///
