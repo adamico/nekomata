@@ -5,7 +5,7 @@
 //! Settings sub-menu so the Top stays short.
 //!
 //! The Lua-registered items between Continue and Settings come from
-//! `usagi.menu_item` (see `menu_items.rs`) and shift every following
+//! `neko.menu_item` (see `menu_items.rs`) and shift every following
 //! row's index by however many are registered.
 //!
 //! Side-effecting items (save clear, reset, quit, custom Lua items)

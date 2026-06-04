@@ -1,7 +1,7 @@
 //! Virtual filesystem abstraction so session/tools can read assets from
 //! either the real filesystem (dev/run modes) or an in-memory bundle
 //! (a fused, compiled game). The trait surface is intentionally narrow —
-//! just the three asset types Usagi knows about.
+//! just the three asset types Nekomata knows about.
 
 use crate::bundle::Bundle;
 use std::collections::HashMap;
@@ -76,7 +76,7 @@ pub trait VirtualFs {
     }
 
     /// Newest mtime across every file under the project's `data/` dir.
-    /// Backs hot reload for `usagi.read_json` / `usagi.read_text`:
+    /// Backs hot reload for `neko.read_json` / `neko.read_text`:
     /// editing any data file pokes the same script-reload path as
     /// editing a `.lua` file, so top-level `read_*` calls re-execute
     /// with the new bytes. `BundleBacked` returns None.
@@ -112,8 +112,8 @@ pub trait VirtualFs {
 /// like `gfx = {}` purely so the LSP can autocomplete them; executing
 /// one at runtime would clobber the engine's real tables. Used to
 /// exclude meta files from both the bundle walk and the `require`
-/// searcher, so projects bootstrapped by `usagi init` (which ships
-/// `meta/usagi.lua`) don't accidentally ship or import their stubs.
+/// searcher, so projects bootstrapped by `nekomata init` (which ships
+/// `meta/nekomata.lua`) don't accidentally ship or import their stubs.
 pub(crate) fn is_meta_chunk(bytes: &[u8]) -> bool {
     // The marker, when present, is on the first non-blank line. Scan a
     // small prefix so we don't pay a UTF-8 conversion on whole files.
@@ -245,16 +245,16 @@ pub(crate) fn for_each_data_file<F: FnMut(&std::fs::DirEntry, &str)>(dir: &Path,
 }
 
 /// Newest mtime across reload-relevant `.lua` files under `root`. The
-/// `meta/usagi.lua` LSP stub `usagi init` ships is excluded so editing
+/// `meta/nekomata.lua` LSP stub `nekomata init` ships is excluded so editing
 /// it doesn't trigger a no-op reload (it's never executable per
 /// `is_meta_chunk`). Skip is name-specific, not directory-wide.
 fn freshest_lua_mtime_under(root: &Path) -> Option<SystemTime> {
-    let usagi_meta_stub = Path::new("meta").join("usagi.lua");
+    let nekomata_meta_stub = Path::new("meta").join("nekomata.lua");
     let mut newest: Option<SystemTime> = None;
     for_each_lua_file(root, |entry| {
         let p = entry.path();
         if p.strip_prefix(root)
-            .map(|rel| rel == usagi_meta_stub)
+            .map(|rel| rel == nekomata_meta_stub)
             .unwrap_or(false)
         {
             return;
@@ -675,7 +675,7 @@ mod tests {
         assert!(vfs.supports_reload());
     }
 
-    /// `usagi dev main.lua` (bare filename, no directory component) used
+    /// `nekomata dev main.lua` (bare filename, no directory component) used
     /// to silently break live reload because `Path::parent` returns
     /// `Some("")` for bare names — not `None` — so the empty-path root
     /// failed every `read_dir` and `freshest_lua_mtime` returned `None`.
@@ -756,10 +756,10 @@ mod tests {
         let root = dir.path();
         fs::write(root.join("main.lua"), b"").unwrap();
         fs::create_dir_all(root.join("meta")).unwrap();
-        fs::write(root.join("meta/usagi.lua"), b"---@meta\ngfx = {}\n").unwrap();
+        fs::write(root.join("meta/nekomata.lua"), b"---@meta\ngfx = {}\n").unwrap();
         let vfs = FsBacked::from_script_path(&root.join("main.lua"));
         assert!(
-            vfs.read_module("meta.usagi").is_none(),
+            vfs.read_module("meta.nekomata").is_none(),
             "meta-marked files must not be loadable via require"
         );
     }
@@ -876,19 +876,19 @@ mod tests {
     }
 
     #[test]
-    fn freshest_lua_mtime_ignores_meta_usagi_stub() {
-        // `usagi init` ships `meta/usagi.lua` as an LSP type stub. It's
+    fn freshest_lua_mtime_ignores_meta_nekomata_stub() {
+        // `nekomata init` ships `meta/nekomata.lua` as an LSP type stub. It's
         // never executed at runtime, so saving it shouldn't trigger a
         // (wasted) live reload. Other files in `meta/` still drive
         // reload — the skip is name-specific, not directory-wide.
         let dir = TempDir::new().unwrap();
         let root = dir.path();
         fs::create_dir_all(root.join("meta")).unwrap();
-        fs::write(root.join("meta/usagi.lua"), b"---@meta\n").unwrap();
+        fs::write(root.join("meta/nekomata.lua"), b"---@meta\n").unwrap();
         let vfs = FsBacked::from_project_dir(root.to_path_buf());
         assert!(
             vfs.freshest_lua_mtime().is_none(),
-            "meta/usagi.lua alone must not register on the watcher"
+            "meta/nekomata.lua alone must not register on the watcher"
         );
 
         fs::write(root.join("meta/custom.lua"), b"---@meta\n").unwrap();
@@ -910,7 +910,7 @@ mod tests {
 
     #[test]
     fn fs_backed_reads_data_files_via_read_file() {
-        // `usagi.read_json("levels/01.json")` resolves through
+        // `neko.read_json("levels/01.json")` resolves through
         // `read_file("data/levels/01.json")`. Confirm both flat and
         // nested paths reach the right bytes.
         let dir = TempDir::new().unwrap();

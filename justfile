@@ -1,7 +1,7 @@
 # One-time per-clone setup: point git at .githooks/ so the pre-push hook (which runs `just ok`) fires for everyone working in this repo.
 setup:
     git config core.hooksPath .githooks
-    @echo "[usagi] git hooks installed (pre-push runs 'just ok')"
+    @echo "[nekomata] git hooks installed (pre-push runs 'just ok')"
 
 # Run all checks and tests
 ok:
@@ -10,7 +10,7 @@ ok:
     cargo test
 
 run:
-    cargo run -- dev examples/hello_usagi.lua
+    cargo run -- dev examples/hello_nekomata.lua
 
 test:
     cargo test
@@ -37,7 +37,7 @@ licenses:
     cargo about generate about.md.hbs --output-file THIRD_PARTY_LICENSES.md
     perl -i -pe 's/\r\n/\n/g' THIRD_PARTY_LICENSES.md
 
-# Open the Usagi tools window. Optional path is forwarded to `usagi tools`.
+# Open the Nekomata tools window. Optional path is forwarded to `nekomata tools`.
 
 # Example: `just tools examples/spr`.
 tools *args:
@@ -63,7 +63,7 @@ build-release:
 
 [doc("""
 Build the web (wasm) runtime. The runtime is game-agnostic: the bundle
-(game.usagi) is fetched by the JS shell at startup, so swapping games
+(game.neko) is fetched by the JS shell at startup, so swapping games
 does not require an emcc rebuild. `just example-web <name>` rebundles
 without touching the runtime.
 
@@ -74,40 +74,40 @@ the wasm-eh ABI rationale.
 """)]
 build-web:
     bash -c 'set -e; \
-      command -v emcc >/dev/null 2>&1 || source ~/.local/share/emsdk/emsdk_env.sh >/dev/null 2>&1 || { echo "[usagi] emcc not on PATH and no emsdk at ~/.local/share/emsdk/. Run scripts/setup_emscripten.sh first." >&2; exit 1; }; \
+      command -v emcc >/dev/null 2>&1 || source ~/.local/share/emsdk/emsdk_env.sh >/dev/null 2>&1 || { echo "[nekomata] emcc not on PATH and no emsdk at ~/.local/share/emsdk/. Run scripts/setup_emscripten.sh first." >&2; exit 1; }; \
       EMCC_CFLAGS="-fwasm-exceptions -sSUPPORT_LONGJMP=wasm -s USE_LIBPNG=1 -s USE_OGG=1 -s USE_VORBIS=1" \
         cargo build --target wasm32-unknown-emscripten'
     mkdir -p target/web
     rm -rf target/web/*
     cp web/shell.html target/web/index.html
     cp web/mock-itch.html target/web/
-    cp target/wasm32-unknown-emscripten/debug/usagi.wasm target/web/
-    cp target/wasm32-unknown-emscripten/debug/usagi.js target/web/
-    cargo run --quiet -- export examples/snake --target bundle -o target/web/game.usagi
+    cp target/wasm32-unknown-emscripten/debug/nekomata.wasm target/web/
+    cp target/wasm32-unknown-emscripten/debug/nekomata.js target/web/
+    cargo run --quiet -- export examples/snake --target bundle -o target/web/game.neko
 
 build-web-release:
     bash -c 'set -e; \
-      command -v emcc >/dev/null 2>&1 || source ~/.local/share/emsdk/emsdk_env.sh >/dev/null 2>&1 || { echo "[usagi] emcc not on PATH and no emsdk at ~/.local/share/emsdk/. Run scripts/setup_emscripten.sh first." >&2; exit 1; }; \
+      command -v emcc >/dev/null 2>&1 || source ~/.local/share/emsdk/emsdk_env.sh >/dev/null 2>&1 || { echo "[nekomata] emcc not on PATH and no emsdk at ~/.local/share/emsdk/. Run scripts/setup_emscripten.sh first." >&2; exit 1; }; \
       EMCC_CFLAGS="-fwasm-exceptions -sSUPPORT_LONGJMP=wasm -s USE_LIBPNG=1 -s USE_OGG=1 -s USE_VORBIS=1" \
         cargo build --release --target wasm32-unknown-emscripten'
     mkdir -p target/web
     rm -rf target/web/*
     cp web/shell.html target/web/index.html
     cp web/mock-itch.html target/web/
-    cp target/wasm32-unknown-emscripten/release/usagi.wasm target/web/
-    cp target/wasm32-unknown-emscripten/release/usagi.js target/web/
-    cargo run --release --quiet -- export examples/snake --target bundle -o target/web/game.usagi
+    cp target/wasm32-unknown-emscripten/release/nekomata.wasm target/web/
+    cp target/wasm32-unknown-emscripten/release/nekomata.js target/web/
+    cargo run --release --quiet -- export examples/snake --target bundle -o target/web/game.neko
 
 [doc("""
 Build the web runtime (via build-web) and bundle the named example into
-target/web/game.usagi. The runtime is rebuilt first so a Rust change can't
+target/web/game.neko. The runtime is rebuilt first so a Rust change can't
 leave a stale wasm running an old API; the cargo build no-ops when nothing
 changed, so repeat game-swaps stay cheap. Refresh the browser tab to load
 the new game. Example: `just example-web spr`.
 """)]
 example-web name: build-web
-    cargo run --quiet -- export examples/{{ name }} --target bundle -o target/web/game.usagi
-    @echo "[usagi] target/web/game.usagi swapped to examples/{{ name }}"
+    cargo run --quiet -- export examples/{{ name }} --target bundle -o target/web/game.neko
+    @echo "[nekomata] target/web/game.neko swapped to examples/{{ name }}"
 
 [doc("""
 Serve target/web/ locally on port 3535. Does NOT rebuild; pair with
@@ -123,19 +123,19 @@ itch-ready zip at `target/<name>-web.zip`. Use this for pre-release
 testing of the engine itself (verifies the in-development wasm
 against itch's actual iframe wrapper). Example: `just package-web-zip notetris`.
 
-Distinct from `usagi export --target web`: that ships with the
+Distinct from `nekomata export --target web`: that ships with the
 *released* engine binary; this ships with whatever's in the local
 working tree, which is what you want when validating an RC. The
 mock-itch.html dev harness is intentionally excluded.
 """)]
 package-web-zip name:
     just build-web-release
-    cargo run --release --quiet -- export examples/{{ name }} --target bundle -o target/web/game.usagi
-    cd target/web && rm -f ../{{ name }}-web.zip && zip -q ../{{ name }}-web.zip index.html usagi.js usagi.wasm game.usagi
-    @echo "[usagi] target/{{ name }}-web.zip"
+    cargo run --release --quiet -- export examples/{{ name }} --target bundle -o target/web/game.neko
+    cd target/web && rm -f ../{{ name }}-web.zip && zip -q ../{{ name }}-web.zip index.html nekomata.js nekomata.wasm game.neko
+    @echo "[nekomata] target/{{ name }}-web.zip"
 
 [doc("""
-Package and push a named example to brettchalupa/usagi-web-test on
+Package and push a named example to adamico/nekomata-web-test on
 itch via butler. Pair with the release checklist in DEVELOPING.md
 to validate web behavior in the actual itch wrapper before tagging
 an engine release. Requires `butler login` once. Example:
@@ -143,15 +143,15 @@ an engine release. Requires `butler login` once. Example:
 """)]
 push-web-test name:
     just package-web-zip {{ name }}
-    butler push target/{{ name }}-web.zip brettchalupa/usagi-web-test:html
+    butler push target/{{ name }}-web.zip adamico/nekomata-web-test:html
 
-# Smoke-test a `.usagi` bundle: export it, then run via `usagi run`. Drops the bundle file in the cwd. Example: `just bundle snake`.
+# Smoke-test a `.neko` bundle: export it, then run via `nekomata run`. Drops the bundle file in the cwd. Example: `just bundle snake`.
 bundle name:
     cargo run --quiet -- export examples/{{ name }} --target bundle
-    cargo run --quiet -- run {{ name }}.usagi
+    cargo run --quiet -- run {{ name }}.neko
 
 [doc("""
-Push usagi release archives to itch.io via butler. Defaults to the latest
+Push nekomata release archives to itch.io via butler. Defaults to the latest
 published GitHub release; pass a tag to push a different version. Use
 --dry-run to download archives without pushing.
 
@@ -163,19 +163,19 @@ Examples:
 push-itch *args:
     ruby scripts/push_itch.rb {{ args }}
 
-# Release-build the usagi binary and copy it to ~/.local/bin/ for testing.
+# Release-build the nekomata binary and copy it to ~/.local/bin/ for testing.
 install:
     cargo build --release
     mkdir -p ~/.local/bin
-    cp target/release/usagi ~/.local/bin/
-    @echo "[usagi] installed to ~/.local/bin/usagi"
+    cp target/release/nekomata ~/.local/bin/
+    @echo "[nekomata] installed to ~/.local/bin/nekomata"
 
-# Run a specific example in dev mode (live-reload on). Works for flat files (`just example hello_usagi`) and directory examples `just example spr` -> examples/spr/main.lua.
+# Run a specific example in dev mode (live-reload on). Works for flat files (`just example hello_nekomata`) and directory examples `just example spr` -> examples/spr/main.lua.
 example name:
     cargo run -- dev examples/{{ name }}
 
 examples:
-    just example hello_usagi
+    just example hello_nekomata
     just example shapes
     just example demoscene
     just example input

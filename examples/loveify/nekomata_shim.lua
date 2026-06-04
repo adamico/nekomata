@@ -17,16 +17,16 @@ if math.atan2 and math.atan then
   end
 end
 
--- usagi_shim.lua
+-- nekomata_shim.lua
 --
--- Drop next to a Usagi project's main.lua, add `require "usagi_shim"`
+-- Drop next to a Nekomata project's main.lua, add `require "nekomata_shim"`
 -- at the top, run `love .`. Targets Love2D 11.5 / LuaJIT.
 --
--- Routes Usagi's runtime API (gfx, input, sfx, music, usagi, util,
+-- Routes Nekomata's runtime API (gfx, input, sfx, music, nekomata, util,
 -- effect) through Love's APIs. Autoloads font.png, palette.png, and
--- sprites.png from the project root. `usagi loveify` is the canonical
+-- sprites.png from the project root. `nekomata loveify` is the canonical
 -- way to set up the destination project; see
--- examples/loveify/README.md in the Usagi repo for details.
+-- examples/loveify/README.md in the Nekomata repo for details.
 
 local PALETTE = {
   [0]  = { 1.000, 1.000, 1.000 }, -- COLOR_TRUE_WHITE
@@ -48,7 +48,7 @@ local PALETTE = {
   [16] = { 1.000, 204/255, 170/255 },  -- COLOR_PEACH
 }
 
--- Out-of-range indices render as bright magenta in Usagi as an
+-- Out-of-range indices render as bright magenta in Nekomata as an
 -- "obvious typo" sentinel. Mirror that here.
 local MAGENTA = { 1.0, 0.0, 1.0 }
 
@@ -61,7 +61,7 @@ local function load_palette()
   local data = love.image.newImageData("palette.png")
   local w, h = data:getDimensions()
   -- Clear slots 1..16 so a shorter palette doesn't leak Pico-8 defaults
-  -- into the high indices (they'll render magenta, matching Usagi).
+  -- into the high indices (they'll render magenta, matching Nekomata).
   for i = 1, 16 do PALETTE[i] = nil end
   local slot = 1
   for y = 0, h - 1 do
@@ -83,16 +83,16 @@ local letterbox_x = 0
 local letterbox_y = 0
 local pixel_perfect = false
 
--- Custom font state. Loaded from `font.png` (Usagi's baked atlas with
+-- Custom font state. Loaded from `font.png` (Nekomata's baked atlas with
 -- glyph metadata embedded as a zTXt chunk) in love.load. When set,
--- gfx.text / gfx.text_ex / usagi.measure_text route through it instead
+-- gfx.text / gfx.text_ex / neko.measure_text route through it instead
 -- of Love's default Vera Sans (which can't render pixel-art crisply).
 -- Forward-declared so gfx.text closures resolve the slot at call time.
 local custom_font_image
 local custom_font_meta
 local custom_font_quads = {}
 local draw_text_custom  -- assigned later, see "Custom font" section
-local utf8_iter         -- used by usagi.measure_text; defined alongside the font loader
+local utf8_iter         -- used by neko.measure_text; defined alongside the font loader
 
 local function rgb(c)
   return PALETTE[c] or MAGENTA
@@ -146,7 +146,7 @@ function gfx.rect(x, y, w, h, c)
   -- Love rasterizes "line" mode centered on the geometric path, so a
   -- rect at (x, y, w, h) can spill into the row at y+h / col at x+w.
   -- Insetting by 0.5 puts the path through pixel centers and the
-  -- stroke lands exactly inside the bounding box, matching Usagi
+  -- stroke lands exactly inside the bounding box, matching Nekomata
   -- (raylib) which draws the outline at x..x+w-1, y..y+h-1.
   love.graphics.rectangle("line", x + 0.5, y + 0.5, w - 1, h - 1)
 end
@@ -232,7 +232,7 @@ function gfx.text_ex(text, x, y, scale, rotation, c, alpha)
 end
 
 -- Post-process shaders are out of scope for the shim. These two stubs
--- exist so a Usagi project that uses shaders doesn't fail to load —
+-- exist so a Nekomata project that uses shaders doesn't fail to load —
 -- the calls are silent no-ops; use Love's native shader API
 -- (love.graphics.newShader / setShader / Shader:send) for real shader
 -- work in your port.
@@ -243,10 +243,10 @@ function gfx.shader_uniform(_name, _value)
 end
 
 -- Sprites -------------------------------------------------------------------
--- sprites.png lives next to main.lua in a Usagi project. The shim loads it
+-- sprites.png lives next to main.lua in a Nekomata project. The shim loads it
 -- lazily on the first sprite call so projects without sprites don't error
 -- at boot. `gfx.spr(index, x, y)` uses 1-based grid indexing left-to-right,
--- top-to-bottom over cells of `usagi.SPRITE_SIZE`.
+-- top-to-bottom over cells of `neko.SPRITE_SIZE`.
 
 local sprite_image
 local sprite_image_data  -- CPU mirror for gfx.get_spr_px readback
@@ -261,7 +261,7 @@ local function load_sprites()
     sprite_image_data = love.image.newImageData("sprites.png")
     sprite_image = love.graphics.newImage(sprite_image_data)
     sprite_image:setFilter("nearest", "nearest")
-    sprite_cols = math.floor(sprite_image:getWidth() / usagi.SPRITE_SIZE)
+    sprite_cols = math.floor(sprite_image:getWidth() / neko.SPRITE_SIZE)
   end
   return sprite_image
 end
@@ -271,7 +271,7 @@ local function quad_for_index(index)
   if cached then return cached end
   local img = sprite_image
   if not img then return nil end
-  local sz = usagi.SPRITE_SIZE
+  local sz = neko.SPRITE_SIZE
   local col = (index - 1) % sprite_cols
   local row = math.floor((index - 1) / sprite_cols)
   local q = love.graphics.newQuad(col * sz, row * sz, sz, sz,
@@ -294,7 +294,7 @@ function gfx.spr_ex(index, x, y, flip_x, flip_y, rotation, tint, alpha)
   if not img then return end
   local q = quad_for_index(index)
   if not q then return end
-  local sz = usagi.SPRITE_SIZE
+  local sz = neko.SPRITE_SIZE
   local sx = flip_x and -1 or 1
   local sy = flip_y and -1 or 1
   set_color(tint, alpha)
@@ -332,7 +332,7 @@ end
 -- (x, y). The screen is snapshotted from the canvas at the end of each
 -- love.draw, so the first call returns nil (no snapshot yet); subsequent
 -- frames see the previous frame's pixels. RGB is reported as 0..255
--- ints to match Usagi. palette_index is the 1-based slot if the color
+-- ints to match Nekomata. palette_index is the 1-based slot if the color
 -- matches the active palette exactly, or nil otherwise.
 
 local screen_snapshot
@@ -356,7 +356,7 @@ function gfx.get_px(x, y)
   if not screen_snapshot then return nil, nil, nil, nil end
   local xi = math.floor(x + 0.5)
   local yi = math.floor(y + 0.5)
-  if xi < 0 or yi < 0 or xi >= usagi.GAME_W or yi >= usagi.GAME_H then
+  if xi < 0 or yi < 0 or xi >= neko.GAME_W or yi >= neko.GAME_H then
     return nil, nil, nil, nil
   end
   local r, g, b = screen_snapshot:getPixel(xi, yi)
@@ -371,7 +371,7 @@ function gfx.get_spr_px(index, x, y)
   if not sprite_image_data or index < 1 then
     return nil, nil, nil, nil
   end
-  local sz = usagi.SPRITE_SIZE
+  local sz = neko.SPRITE_SIZE
   local xi = math.floor(x + 0.5)
   local yi = math.floor(y + 0.5)
   if xi < 0 or yi < 0 or xi >= sz or yi >= sz then
@@ -404,7 +404,7 @@ input.BTN1  = 5
 input.BTN2  = 6
 input.BTN3  = 7
 
--- Default action -> keyboard bindings, matching Usagi's defaults: each
+-- Default action -> keyboard bindings, matching Nekomata's defaults: each
 -- action accepts arrow / WASD equivalents, with ZXC and JKL bound to
 -- BTN1/BTN2/BTN3 on the home row.
 local ACTION_KEYS = {
@@ -417,7 +417,7 @@ local ACTION_KEYS = {
   [input.BTN3]  = { "c", "l" },
 }
 
--- SDL gamepad-mapped button bindings, mirroring Usagi's BINDINGS gamepad
+-- SDL gamepad-mapped button bindings, mirroring Nekomata's BINDINGS gamepad
 -- portion (raylib's GAMEPAD_BUTTON_* names translated to SDL's names that
 -- Love exposes via Joystick:isGamepadDown). BTN3 covers both Y and X face
 -- buttons because either is easier to hit than the opposite corner.
@@ -441,7 +441,7 @@ local ACTION_PAD_AXES = {
 }
 
 -- Stick deflection past this magnitude counts as a digital action press
--- in either direction. Matches Usagi's default deadzone.
+-- in either direction. Matches Nekomata's default deadzone.
 local PAD_AXIS_DEADZONE = 0.3
 
 -- All connected gamepad-capable joysticks. Inputs are OR'd across every
@@ -609,7 +609,7 @@ function input.key_released(key)
 end
 
 -- Mouse ---------------------------------------------------------------------
--- Usagi numbers MOUSE_LEFT=0, RIGHT=1, MIDDLE=2; Love uses 1, 2, 3. Use
+-- Nekomata numbers MOUSE_LEFT=0, RIGHT=1, MIDDLE=2; Love uses 1, 2, 3. Use
 -- Love's numbering directly so the user passes constants and we don't
 -- have to translate.
 
@@ -773,56 +773,56 @@ function input.mapping_for(action)
   return nil
 end
 
--- usagi module --------------------------------------------------------------
+-- nekomata module --------------------------------------------------------------
 
-local usagi = {}
+local neko = {}
 
-usagi.GAME_W = 320
-usagi.GAME_H = 180
-usagi.SPRITE_SIZE = 16
-usagi.elapsed = 0.0
--- Map Love's love.system.getOS() return values to Usagi's PLATFORM names.
--- Web is "Web" in Love.js; Usagi uses lowercased short forms.
+neko.GAME_W = 320
+neko.GAME_H = 180
+neko.SPRITE_SIZE = 16
+neko.elapsed = 0.0
+-- Map Love's love.system.getOS() return values to Nekomata's PLATFORM names.
+-- Web is "Web" in Love.js; Nekomata uses lowercased short forms.
 local _os = love.system.getOS()
-usagi.PLATFORM =
+neko.PLATFORM =
     (_os == "OS X" and "macos")
     or (_os == "Windows" and "windows")
     or (_os == "Linux" and "linux")
     or (_os == "Web" and "web")
     or "unknown"
--- Usagi uses IS_DEV to gate debug overlays etc.; Love has no equivalent
+-- Nekomata uses IS_DEV to gate debug overlays etc.; Love has no equivalent
 -- dev vs. shipped distinction (you run `love .` either way), so default
 -- false and let users override it themselves if their dev/release
 -- builds need different code paths.
-usagi.IS_DEV = false
+neko.IS_DEV = false
 
-function usagi.quit()
+function neko.quit()
   love.event.quit()
 end
 
-function usagi.toggle_fullscreen()
+function neko.toggle_fullscreen()
   local fs = not love.window.getFullscreen()
   love.window.setFullscreen(fs)
   return fs
 end
 
-function usagi.is_fullscreen()
+function neko.is_fullscreen()
   return love.window.getFullscreen()
 end
 
 -- Pause menu is dropped in the shim (engine-managed feature). These
--- two stubs are no-ops so a Usagi project that registers menu items
+-- two stubs are no-ops so a Nekomata project that registers menu items
 -- doesn't fail to load; the registered items simply never render.
-function usagi.menu_item(_label, _callback)
+function neko.menu_item(_label, _callback)
 end
 
-function usagi.clear_menu_items()
+function neko.clear_menu_items()
 end
 
 -- Returns (width, height) of the rendered string. Uses the custom
 -- font's per-glyph advances + line_height when font.png is loaded,
 -- otherwise falls back to Love's active font metrics.
-function usagi.measure_text(text)
+function neko.measure_text(text)
   if custom_font_meta then
     local s = tostring(text)
     local w = 0
@@ -841,7 +841,7 @@ function usagi.measure_text(text)
 end
 
 -- JSON encoder + decoder ---------------------------------------------------
--- Encoder matches Usagi's strict shape rules so round-trips via save /
+-- Encoder matches Nekomata's strict shape rules so round-trips via save /
 -- load behave identically: tables are either dense 1..n int arrays or
 -- string-keyed maps, never mixed. Numbers must be finite. Other Lua
 -- types (function, userdata, thread) error rather than silently
@@ -1076,15 +1076,15 @@ local function json_decode(s)
 end
 
 -- Custom font loader + renderer --------------------------------------------
--- Reads Usagi's baked `font.png` (PNG atlas + zTXt JSON metadata) and
--- routes gfx.text / gfx.text_ex / usagi.measure_text through a manual
+-- Reads Nekomata's baked `font.png` (PNG atlas + zTXt JSON metadata) and
+-- routes gfx.text / gfx.text_ex / neko.measure_text through a manual
 -- per-glyph blit so pixel-art fonts stay crisp. When no `font.png` is
 -- present, the shim falls back to Love's default Vera Sans.
 
 -- Iterate UTF-8 codepoints in a Lua string. Returns (codepoint,
 -- next_index) or (nil) at the end. Invalid bytes yield U+FFFD and
 -- advance one byte. Handles 1–4 byte sequences. Forward-declared at
--- the top of the file because usagi.measure_text uses it.
+-- the top of the file because neko.measure_text uses it.
 utf8_iter = function(s, i)
   if i > #s then return nil end
   local b1 = s:byte(i)
@@ -1153,7 +1153,7 @@ local function load_custom_font()
   if not love.filesystem.getInfo("font.png") then return end
   local bytes = love.filesystem.read("font.png")
   if not bytes then return end
-  local json_str = extract_ztxt(bytes, "usagi-font")
+  local json_str = extract_ztxt(bytes, "nekomata-font")
   if not json_str then return end
   local ok, meta = pcall(json_decode, json_str)
   if not ok or type(meta) ~= "table" or type(meta.glyphs) ~= "table" then
@@ -1203,7 +1203,7 @@ draw_text_custom = function(text, x, y, scale_, rotation, c, alpha)
 end
 
 -- Reject paths that would escape the data/ prefix: absolute, backslashes,
--- or `..` segments. Mirrors Usagi's vfs::safe_rel_path.
+-- or `..` segments. Mirrors Nekomata's vfs::safe_rel_path.
 local function safe_rel_path(path, fn_name)
   if path:sub(1, 1) == "/" then
     error(fn_name .. ": absolute paths not allowed", 2)
@@ -1217,26 +1217,26 @@ local function safe_rel_path(path, fn_name)
   return path
 end
 
-function usagi.to_json(t)
+function neko.to_json(t)
   return json_encode(t)
 end
 
-function usagi.read_json(path)
-  safe_rel_path(path, "usagi.read_json")
+function neko.read_json(path)
+  safe_rel_path(path, "neko.read_json")
   local full = "data/" .. path
   local data, err = love.filesystem.read(full)
   if not data then
-    error("usagi.read_json: " .. full .. " not found", 2)
+    error("neko.read_json: " .. full .. " not found", 2)
   end
   return json_decode(data)
 end
 
-function usagi.read_text(path)
-  safe_rel_path(path, "usagi.read_text")
+function neko.read_text(path)
+  safe_rel_path(path, "neko.read_text")
   local full = "data/" .. path
   local data, err = love.filesystem.read(full)
   if not data then
-    error("usagi.read_text: " .. full .. " not found", 2)
+    error("neko.read_text: " .. full .. " not found", 2)
   end
   return data
 end
@@ -1246,21 +1246,21 @@ end
 -- when _config().game_id is set) is what makes the path game-specific.
 local SAVE_FILE = "save.json"
 
-function usagi.save(t)
+function neko.save(t)
   local s = json_encode(t)
   local ok, err = love.filesystem.write(SAVE_FILE, s)
-  if not ok then error("usagi.save: " .. tostring(err), 2) end
+  if not ok then error("neko.save: " .. tostring(err), 2) end
 end
 
-function usagi.load()
+function neko.load()
   if not love.filesystem.getInfo(SAVE_FILE) then return nil end
   local data = love.filesystem.read(SAVE_FILE)
   if not data then return nil end
   return json_decode(data)
 end
 
--- usagi.dump — pretty-print any Lua value to a string. Ported from
--- runtime/usagi.lua; pure Lua, identical output to Usagi.
+-- neko.dump — pretty-print any Lua value to a string. Ported from
+-- runtime/nekomata.lua; pure Lua, identical output to Nekomata.
 local function format_key(k)
   if type(k) == "string" and k:match("^[%a_][%w_]*$") then
     return k
@@ -1313,7 +1313,7 @@ local function dump_value(v, indent, seen)
   return "<" .. t .. ">"
 end
 
-function usagi.dump(v)
+function neko.dump(v)
   return dump_value(v, "", {})
 end
 
@@ -1452,7 +1452,7 @@ end
 -- Loads sfx/<name>.wav lazily on first play. Each effect gets a pool of
 -- 8 sources cloned from one decoded buffer; the pool advances
 -- round-robin so a rapidly retriggered sfx overlaps (the 9th play in a
--- row steals the oldest voice). Matches Usagi's overlap semantics.
+-- row steals the oldest voice). Matches Nekomata's overlap semantics.
 
 local sfx = {}
 
@@ -1472,7 +1472,7 @@ local function load_sfx(name)
 end
 
 -- Pick a source for the next play. Prefer any idle voice (matches
--- Usagi's "overlap, don't cut" semantic); only when all 8 are busy do
+-- Nekomata's "overlap, don't cut" semantic); only when all 8 are busy do
 -- we steal via round-robin (the "9th play steals oldest" rule).
 -- Stopping a still-playing source mid-sample causes an audible click,
 -- so finding an idle voice first avoids the crunchiness rapid plays
@@ -1579,7 +1579,7 @@ function music.mutate(volume, pitch, _pan)
 end
 
 -- synth module --------------------------------------------------------------
--- Usagi synthesizes tones on its audio thread (oscillators, envelopes, a pitch
+-- Nekomata synthesizes tones on its audio thread (oscillators, envelopes, a pitch
 -- slide, live retune, and two volume buses). Reproducing that faithfully under
 -- Love would mean a real-time procedural mixer (Love can do it via SoundData +
 -- love.audio.newQueueableSource fed from a thread), which is a sizable
@@ -1695,7 +1695,7 @@ end
 -- Install globals -----------------------------------------------------------
 
 _G.gfx = gfx
-_G.usagi = usagi
+_G.nekomata = nekomata
 _G.util = util
 _G.input = input
 _G.sfx = sfx
@@ -1707,14 +1707,14 @@ _G.effect = effect
 
 local function recompute_scale()
   local ww, wh = love.graphics.getDimensions()
-  local sx = ww / usagi.GAME_W
-  local sy = wh / usagi.GAME_H
+  local sx = ww / neko.GAME_W
+  local sy = wh / neko.GAME_H
   scale = math.min(sx, sy)
   if pixel_perfect then
     scale = math.max(1, math.floor(scale))
   end
-  letterbox_x = math.floor((ww - usagi.GAME_W * scale) / 2)
-  letterbox_y = math.floor((wh - usagi.GAME_H * scale) / 2)
+  letterbox_x = math.floor((ww - neko.GAME_W * scale) / 2)
+  letterbox_y = math.floor((wh - neko.GAME_H * scale) / 2)
 end
 
 function love.load()
@@ -1723,13 +1723,13 @@ function love.load()
     cfg = _G._config() or {}
   end
 
-  usagi.GAME_W = cfg.game_width or usagi.GAME_W
-  usagi.GAME_H = cfg.game_height or usagi.GAME_H
-  usagi.SPRITE_SIZE = cfg.sprite_size or usagi.SPRITE_SIZE
+  neko.GAME_W = cfg.game_width or neko.GAME_W
+  neko.GAME_H = cfg.game_height or neko.GAME_H
+  neko.SPRITE_SIZE = cfg.sprite_size or neko.SPRITE_SIZE
   pixel_perfect = cfg.pixel_perfect == true
 
   -- game_id namespaces the save dir under Love's identity system.
-  -- Called early so any usagi.save / load in _init resolves correctly.
+  -- Called early so any neko.save / load in _init resolves correctly.
   if cfg.game_id then
     love.filesystem.setIdentity(cfg.game_id)
   end
@@ -1743,11 +1743,11 @@ function love.load()
   local target_scale = math.max(
     1,
     math.min(
-      math.floor(dw * 0.75 / usagi.GAME_W),
-      math.floor(dh * 0.75 / usagi.GAME_H)
+      math.floor(dw * 0.75 / neko.GAME_W),
+      math.floor(dh * 0.75 / neko.GAME_H)
     )
   )
-  love.window.setMode(usagi.GAME_W * target_scale, usagi.GAME_H * target_scale, {
+  love.window.setMode(neko.GAME_W * target_scale, neko.GAME_H * target_scale, {
     resizable = true,
     vsync = true,
   })
@@ -1758,7 +1758,7 @@ function love.load()
   love.graphics.setLineStyle("rough")
   -- msaa=0 keeps the canvas from getting multi-sampled, which would soften
   -- pixel-perfect content during the upscale blit.
-  canvas = love.graphics.newCanvas(usagi.GAME_W, usagi.GAME_H, { msaa = 0 })
+  canvas = love.graphics.newCanvas(neko.GAME_W, neko.GAME_H, { msaa = 0 })
   canvas:setFilter("nearest", "nearest")
   -- Love's default font was created before this love.load ran, so it still
   -- has the default linear filter; force nearest so the cached glyph atlas
@@ -1770,12 +1770,12 @@ function love.load()
   load_palette()
   load_custom_font()
 
-  -- Window icon from a sprites.png tile, mirroring Usagi's _config().icon.
+  -- Window icon from a sprites.png tile, mirroring Nekomata's _config().icon.
   -- Loads sprites.png if not yet cached, slices out the requested cell,
   -- and hands it to Love. No-op on web (love.window.setIcon is desktop).
   if cfg.icon and love.filesystem.getInfo("sprites.png") then
     local sheet = love.image.newImageData("sprites.png")
-    local sz = usagi.SPRITE_SIZE
+    local sz = neko.SPRITE_SIZE
     local cols = math.floor(sheet:getWidth() / sz)
     local col = (cfg.icon - 1) % cols
     local row = math.floor((cfg.icon - 1) / cols)
@@ -1794,7 +1794,7 @@ function love.resize(_w, _h)
 end
 
 function love.update(dt)
-  usagi.elapsed = usagi.elapsed + dt
+  neko.elapsed = neko.elapsed + dt
   effect_tick(dt)
   update_current_source()
   -- Hitstop freezes _update entirely; slow_mo scales dt. Both decay
@@ -1831,7 +1831,7 @@ function love.draw()
   if efx.flash_left > 0 and efx.flash_total > 0 then
     local alpha = efx.flash_left / efx.flash_total
     set_color(efx.flash_color, alpha)
-    love.graphics.rectangle("fill", 0, 0, usagi.GAME_W, usagi.GAME_H)
+    love.graphics.rectangle("fill", 0, 0, neko.GAME_W, neko.GAME_H)
   end
   -- Snapshot the just-rendered frame for next frame's gfx.get_px. Only
   -- pay the GPU->CPU download cost if the game has actually called
@@ -1844,7 +1844,7 @@ function love.draw()
   -- a 4-pixel intensity reads as 4 game pixels regardless of window
   -- size.
   local shx, shy = effect_shake_offset()
-  -- Mirrors Usagi: letterbox bars stay black (the window's default
+  -- Mirrors Nekomata: letterbox bars stay black (the window's default
   -- backbuffer color), but when shake is active we fill the unshaken
   -- game viewport with the last gfx.clear color first. The shifted
   -- canvas blit covers most of that fill, so the only visible part is
@@ -1856,7 +1856,7 @@ function love.draw()
       last_clear_color[1], last_clear_color[2], last_clear_color[3], 1.0)
     love.graphics.rectangle("fill",
       letterbox_x, letterbox_y,
-      usagi.GAME_W * scale, usagi.GAME_H * scale)
+      neko.GAME_W * scale, neko.GAME_H * scale)
   end
   love.graphics.setColor(1, 1, 1, 1)
   love.graphics.draw(canvas,

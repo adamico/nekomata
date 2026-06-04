@@ -31,7 +31,7 @@ pub fn load_script(lua: &Lua, vfs: &dyn VirtualFs) -> LuaResult<()> {
 /// preload searcher lets users inject test doubles via `package.preload`,
 /// which is a Lua idiom worth preserving for free. Dropping the path-
 /// based searchers means a running game can't read arbitrary `.lua` files
-/// off cwd, which would silently work in `usagi dev` but fail in a fused
+/// off cwd, which would silently work in `nekomata dev` but fail in a fused
 /// exe — better to fail the same way in both modes.
 ///
 /// Called once at session init. Survives across live reloads (the Lua VM
@@ -79,7 +79,7 @@ pub fn install_require(lua: &Lua, vfs: Rc<dyn VirtualFs>) -> LuaResult<()> {
                             let msg = format!("error loading module '{name}':\n  {e}");
                             let msg_str = lua.create_string(&msg)?;
                             lua.load("local msg = ...; return function() error(msg, 0) end")
-                                .set_name("=usagi require error thunk")
+                                .set_name("=nekomata require error thunk")
                                 .call::<LuaFunction>(msg_str)?
                         }
                     };
@@ -89,7 +89,7 @@ pub fn install_require(lua: &Lua, vfs: Rc<dyn VirtualFs>) -> LuaResult<()> {
                     ]))
                 }
                 None => {
-                    let msg = format!("\n\tno module '{name}' in usagi vfs");
+                    let msg = format!("\n\tno module '{name}' in nekomata vfs");
                     Ok(LuaMultiValue::from_vec(vec![LuaValue::String(
                         lua.create_string(&msg)?,
                     )]))
@@ -483,7 +483,7 @@ impl<'a> MusicLibrary<'a> {
 
     /// Plays `name` with explicit volume / pitch / pan / loop settings.
     /// volume is `0..1` multiplier on the library (user) volume; pitch
-    /// is a raw multiplier (`1.0` = identity); pan is usagi-space
+    /// is a raw multiplier (`1.0` = identity); pan is nekomata-space
     /// `-1..1`. These become the game-side modulators applied to the
     /// track and any subsequent `mutate` calls until the next play /
     /// loop / play_with.

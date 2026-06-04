@@ -1,9 +1,9 @@
 //! Embedded window icon. Applied to the game window and the
-//! `usagi tools` window so the OS task switcher / dock / taskbar
-//! shows Usagi's logo by default. Games can override at runtime via
+//! `nekomata tools` window so the OS task switcher / dock / taskbar
+//! shows Nekomata's logo by default. Games can override at runtime via
 //! `_config().icon = N` (1-based tile index into `sprites.png`,
 //! same convention as `gfx.spr`); the same value is consumed at
-//! `usagi export --target macos` time to generate the `.app`'s
+//! `nekomata export --target macos` time to generate the `.app`'s
 //! `AppIcon.icns`.
 
 use sola_raylib::prelude::*;
@@ -68,7 +68,7 @@ const ICON_RES_PX: &[u32] = &[16, 32, 48, 64, 128, 256];
 /// and calling `SetWindowIcons` there only produces a noisy GLFW
 /// warning ("Cocoa: Regular windows do not have icons on macOS"). The
 /// `.app` bundle's `Resources/AppIcon.icns` (generated at
-/// `usagi export --target macos` time via `resolve_icns_for_export`)
+/// `nekomata export --target macos` time via `resolve_icns_for_export`)
 /// is the supported path on macOS.
 #[cfg(not(target_os = "emscripten"))]
 fn apply_multires(rl: &mut RaylibHandle, src: &Image) {
@@ -133,7 +133,7 @@ fn slice_sprite_tile(sprites_bytes: &[u8], index: u32, sprite_size: i32) -> Opti
     }))
 }
 
-/// Resolves the icon source for `usagi export --target macos` and
+/// Resolves the icon source for `nekomata export --target macos` and
 /// packs it into an ICNS byte buffer. Uses the configured tile
 /// from the project's `sprites.png` when `config.icon` is set and
 /// the tile resolves cleanly; otherwise falls back to the embedded

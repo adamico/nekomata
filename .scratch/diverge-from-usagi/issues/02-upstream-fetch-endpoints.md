@@ -11,17 +11,22 @@ Blocked-by: none (but coordinate with 01 rename)
 
 Sever the live runtime dependency on upstream's GitHub releases. `src/update.rs`
 and `src/templates.rs` fetch versioned, SHA-256-verified per-platform runtime
-templates (and self-update) from `github.com/brettchalupa/usagi` releases. With
-upstream gone, these endpoints break export and `usagi update`.
+templates (and self-update) from GitHub releases. The rename (issue 01) repointed
+the release owner to `adamico/nekomata`, but no such release artifacts exist yet,
+so export and `nekomata update` will fail until this is resolved.
 
 Decide and implement the new source:
 
-- Point at `adamico/ex-usagi` (or the final repo) releases, **or**
+- Publish release artifacts under `adamico/nekomata`, **or**
 - Vendor the runtime templates and drop the network fetch, **or**
 - Disable `update` / self-host the template archive.
 
-Also revisit `Formula/usagi.rb`, `scripts/push_itch.rb`,
-`scripts/update_homebrew.rb` — all carry upstream URLs/branding.
+Also still carrying upstream URLs/community/branding (left out of the rename on
+purpose — no domain yet): `Formula/nekomata.rb` (`usagiengine.com` homepage),
+`website/install.sh`, `website/layout.html` (`usagiengine.com` URLs), the
+`r/UsagiEngine` + `usagiengine.com` links in `README_DEV.md`/`DEVELOPING.md`,
+and `scripts/push_itch.rb` / `scripts/update_homebrew.rb` / `examples/notetris/push.rb`.
+Pick a domain/community home, then sweep these.
 
 ## Acceptance criteria
 

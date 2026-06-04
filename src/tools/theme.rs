@@ -1,4 +1,4 @@
-//! Dark theme for the `usagi tools` window. Single source of truth so
+//! Dark theme for the `nekomata tools` window. Single source of truth so
 //! the four tool panes (tilepicker, jukebox, save inspector, color
 //! palette) read consistently, and so swapping the overall feel later
 //! is one file. The `mod.rs::apply_theme` function pumps these colors

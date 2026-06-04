@@ -109,11 +109,11 @@ local function clamp_to_play_area(b)
   if b.y < 0 then
     b.y = 0
   end
-  if b.x + b.w > usagi.GAME_W then
-    b.x = usagi.GAME_W - b.w
+  if b.x + b.w > neko.GAME_W then
+    b.x = neko.GAME_W - b.w
   end
-  if b.y + b.h > usagi.GAME_H then
-    b.y = usagi.GAME_H - b.h
+  if b.y + b.h > neko.GAME_H then
+    b.y = neko.GAME_H - b.h
   end
 end
 
@@ -121,7 +121,7 @@ local MAX_PASSES = 8
 
 function _update(_dt)
   local mx, my = input.mouse()
-  local in_bounds = mx >= 0 and mx < usagi.GAME_W and my >= 0 and my < usagi.GAME_H
+  local in_bounds = mx >= 0 and mx < neko.GAME_W and my >= 0 and my < neko.GAME_H
 
   -- Pick a box to drag on the press edge. Iterate in reverse so the
   -- visually-on-top box (drawn last) gets the click when boxes stack.

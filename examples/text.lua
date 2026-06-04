@@ -11,13 +11,13 @@ function _draw(_dt)
   gfx.clear(gfx.COLOR_DARK_BLUE)
 
   -- Big title at scale 4 (integer scale = crisp pixel art).
-  gfx.text_ex("USAGI", 80, 8, 4, 0, gfx.COLOR_YELLOW, 1.0)
+  gfx.text_ex("NEKOMATA", 80, 8, 4, 0, gfx.COLOR_YELLOW, 1.0)
 
   -- Wiggling subtitle: small sinusoidal rotation around the text's
   -- center, with a sin-based alpha pulse so it fades in and out.
   -- Radians here; ~0.1 rad ≈ 6 degrees of sway.
-  local wiggle = math.sin(usagi.elapsed * 4) * 0.1
-  local pulse = 0.5 + math.sin(usagi.elapsed * 3) * 0.5
+  local wiggle = math.sin(neko.elapsed * 4) * 0.1
+  local pulse = 0.5 + math.sin(neko.elapsed * 3) * 0.5
   gfx.text_ex("press z to start", 96, 60, 2, wiggle, gfx.COLOR_WHITE, pulse)
 
   -- Static tilted label. math.rad turns literal degrees into radians.

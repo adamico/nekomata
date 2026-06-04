@@ -1,7 +1,7 @@
 //! Per-game settings persisted to JSON. Storage matches `save.rs`:
 //! native writes `settings.json` next to `save.json` in the per-game
 //! OS data dir; web routes through `localStorage` under
-//! `usagi.settings.<game_id>`. Load is best-effort (missing or
+//! `neko.settings.<game_id>`. Load is best-effort (missing or
 //! malformed blob falls back to defaults).
 
 use crate::game_id::GameId;
@@ -71,7 +71,7 @@ pub fn load(game_id: &GameId) -> Settings {
     parse(&value)
 }
 
-// `volume` is the legacy single-channel key written by Usagi <= v0.4.0.
+// `volume` is the legacy single-channel key written by Nekomata <= v0.4.0.
 // On load, missing `music_volume` / `sfx_volume` fields fall back to
 // this so users don't lose their preferences when they update.
 fn parse(value: &serde_json::Value) -> Settings {
@@ -97,7 +97,7 @@ fn parse(value: &serde_json::Value) -> Settings {
 
 /// Persists settings. Native writes are atomic (tempfile + rename);
 /// web routes through the shared localStorage shim under
-/// `usagi.settings.<game_id>`.
+/// `neko.settings.<game_id>`.
 pub fn write(game_id: &GameId, settings: &Settings) -> std::io::Result<()> {
     let json = serde_json::json!({
         "music_volume": settings.music_volume,
@@ -133,12 +133,12 @@ fn write_blob(game_id: &GameId, body: &str) -> std::io::Result<()> {
 
 #[cfg(target_os = "emscripten")]
 fn read_blob(game_id: &GameId) -> std::io::Result<Option<String>> {
-    crate::save::kv_read(&format!("usagi.settings.{}", game_id.as_str()))
+    crate::save::kv_read(&format!("neko.settings.{}", game_id.as_str()))
 }
 
 #[cfg(target_os = "emscripten")]
 fn write_blob(game_id: &GameId, body: &str) -> std::io::Result<()> {
-    crate::save::kv_write(&format!("usagi.settings.{}", game_id.as_str()), body)
+    crate::save::kv_write(&format!("neko.settings.{}", game_id.as_str()), body)
 }
 
 #[cfg(test)]
@@ -154,7 +154,7 @@ mod tests {
 
     #[test]
     fn load_returns_default_for_missing_game_id() {
-        let gid = GameId::resolve(Some("com.usagiengine.test-missing-settings"), None, None);
+        let gid = GameId::resolve(Some("com.nekomata.test-missing-settings"), None, None);
         let s = load(&gid);
         assert_eq!(s.music_volume, DEFAULT_MUSIC_VOLUME);
         assert_eq!(s.sfx_volume, DEFAULT_SFX_VOLUME);
@@ -180,7 +180,7 @@ mod tests {
 
     #[test]
     fn legacy_volume_key_populates_both_channels() {
-        // Settings written by Usagi <= v0.4.0 only had a single `volume`
+        // Settings written by Nekomata <= v0.4.0 only had a single `volume`
         // key. On load, both channels should pick that up so users
         // don't get reset to defaults on upgrade.
         let body = r#"{ "volume": 0.3, "fullscreen": true }"#;

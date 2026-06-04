@@ -1,6 +1,6 @@
 // Emscripten library: toggles browser fullscreen for the canvas.
 //
-// Linked at build time via `--js-library web/usagi_fullscreen.js` (set
+// Linked at build time via `--js-library web/neko_fullscreen.js` (set
 // in `.cargo/config.toml`). The C-side declaration lives in
 // `src/session.rs`'s emscripten cfg block.
 //
@@ -16,7 +16,7 @@
 // the browser's Esc.
 
 mergeInto(LibraryManager.library, {
-  usagi_fullscreen_toggle: function () {
+  neko_fullscreen_toggle: function () {
     try {
       if (document.fullscreenElement) {
         document.exitFullscreen();
@@ -27,7 +27,7 @@ mergeInto(LibraryManager.library, {
         }
       }
     } catch (e) {
-      console.error("[usagi] fullscreen toggle failed:", e);
+      console.error("[nekomata] fullscreen toggle failed:", e);
     }
   },
 });

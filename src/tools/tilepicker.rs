@@ -378,7 +378,7 @@ pub(super) fn draw(
     } else {
         let msg = match sprites_path {
             Some(p) => format!("no sprites.png at {}", p.display()),
-            None => "no project loaded (pass a path: `usagi tools path/to/project`)".to_string(),
+            None => "no project loaded (pass a path: `nekomata tools path/to/project`)".to_string(),
         };
         d.draw_text_ex(
             font,

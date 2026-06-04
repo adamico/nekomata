@@ -1,6 +1,6 @@
 ---@diagnostic disable: undefined-global, lowercase-global
--- Companion to usagi-shim.lua. Drop this in next to main.lua and
--- usagi-shim.lua.
+-- Companion to nekomata-shim.lua. Drop this in next to main.lua and
+-- nekomata-shim.lua.
 --
 -- Love2D opens a default 800x600 window automatically unless this file
 -- says otherwise. Setting `t.window = false` defers window creation to

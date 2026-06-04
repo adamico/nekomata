@@ -10,8 +10,8 @@ function _init()
   State = {
     waypoints = {},
     unit = {
-      x = usagi.GAME_W / 2,
-      y = usagi.GAME_H / 2,
+      x = neko.GAME_W / 2,
+      y = neko.GAME_H / 2,
       spd = 60,
     },
   }
@@ -23,7 +23,7 @@ local ARRIVE_DISTANCE = WAYPOINT_RADIUS + UNIT_RADIUS
 
 function _update(dt)
   local mx, my = input.mouse()
-  local in_bounds = mx >= 0 and mx < usagi.GAME_W and my >= 0 and my < usagi.GAME_H
+  local in_bounds = mx >= 0 and mx < neko.GAME_W and my >= 0 and my < neko.GAME_H
 
   if in_bounds and input.mouse_pressed(input.MOUSE_LEFT) then
     State.waypoints[#State.waypoints + 1] = { x = mx, y = my }
@@ -80,7 +80,7 @@ function _draw(_dt)
     end
     local r = WAYPOINT_RADIUS
     if i == 1 then
-      r = WAYPOINT_RADIUS + math.sin(usagi.elapsed * 6) * 1.5
+      r = WAYPOINT_RADIUS + math.sin(neko.elapsed * 6) * 1.5
     end
     gfx.circ_fill(w.x, w.y, r, color)
   end

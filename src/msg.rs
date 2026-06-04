@@ -1,6 +1,6 @@
-//! User-facing CLI logging with the `[usagi]` prefix. Three levels:
+//! User-facing CLI logging with the `[nekomata]` prefix. Three levels:
 //! `msg::info!` (green, stdout), `msg::warn!` (yellow, stderr), and
-//! `msg::err!` (red, stderr). The `[usagi]` prefix is dimmed so the
+//! `msg::err!` (red, stderr). The `[nekomata]` prefix is dimmed so the
 //! message itself reads as the foreground content.
 //!
 //! Color is auto-disabled when stdout/stderr aren't terminals (so
@@ -22,12 +22,12 @@
 //! crate the first time `color_stdout` / `color_stderr` is consulted
 //! and remember the result in a `OnceLock`. If the enable fails
 //! (truly pre-Win10), color output is suppressed and we fall back to
-//! the plain `[usagi]` prefix path.
+//! the plain `[nekomata]` prefix path.
 
 use std::io::IsTerminal;
 use std::sync::OnceLock;
 
-const PREFIX: &str = "[usagi]";
+const PREFIX: &str = "[nekomata]";
 
 const RESET: &str = "\x1b[0m";
 const DIM: &str = "\x1b[2m";
@@ -36,11 +36,11 @@ const YELLOW: &str = "\x1b[33m";
 const RED: &str = "\x1b[31m";
 const CYAN: &str = "\x1b[36m";
 
-/// True when `USAGI_VERBOSE` is set in the environment. Gates `msg::dbg!`
+/// True when `NEKOMATA_VERBOSE` is set in the environment. Gates `msg::dbg!`
 /// output so verbose-only diagnostics (per-second frame budget, Lua
 /// heap size, startup snapshot) cost nothing when not requested.
 pub fn dbg_enabled() -> bool {
-    std::env::var_os("USAGI_VERBOSE").is_some()
+    std::env::var_os("NEKOMATA_VERBOSE").is_some()
 }
 
 fn no_color_env() -> bool {
@@ -141,7 +141,7 @@ macro_rules! __msg_err {
 pub use __msg_err as err;
 
 /// `msg::dbg!("lua heap {kb} KB")` — stdout, cyan message, only emitted
-/// when `USAGI_VERBOSE=1`. The gate short-circuits before `format_args!`
+/// when `NEKOMATA_VERBOSE=1`. The gate short-circuits before `format_args!`
 /// runs, so the macro is free at non-verbose call sites.
 #[macro_export]
 macro_rules! __msg_dbg {

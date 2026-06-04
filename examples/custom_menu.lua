@@ -2,9 +2,9 @@
 -- `_config().pause_menu = false`, then rebuilds an equivalent (smaller)
 -- menu in pure Lua using the standalone APIs:
 --
---   * `usagi.toggle_fullscreen` / `usagi.is_fullscreen`
---   * `usagi.quit`               (hidden on web, where it freezes the canvas)
---   * `usagi.PLATFORM`           (used to gate the Quit row)
+--   * `neko.toggle_fullscreen` / `neko.is_fullscreen`
+--   * `neko.quit`               (hidden on web, where it freezes the canvas)
+--   * `neko.PLATFORM`           (used to gate the Quit row)
 --   * `input.key_pressed`        (raw keyboard, for menu open/nav)
 --
 -- Player drives a square around with arrows; press Esc, P, or Enter to
@@ -27,14 +27,14 @@ local function build_items()
       menu_open = false
     end },
     { label = "Toggle Fullscreen", action = function()
-      usagi.toggle_fullscreen()
+      neko.toggle_fullscreen()
     end },
   }
-  -- usagi.quit on web only freezes the canvas; hide the row there so a
+  -- neko.quit on web only freezes the canvas; hide the row there so a
   -- player can't accidentally brick the page.
-  if usagi.PLATFORM ~= "web" then
+  if neko.PLATFORM ~= "web" then
     table.insert(items, { label = "Quit Game", action = function()
-      usagi.quit()
+      neko.quit()
     end })
   end
   return items
@@ -96,7 +96,7 @@ local function draw_menu()
     local row_y = y + 24 + (i - 1) * 12
     local label = item.label
     if item.label == "Toggle Fullscreen" then
-      label = "Fullscreen: " .. (usagi.is_fullscreen() and "On" or "Off")
+      label = "Fullscreen: " .. (neko.is_fullscreen() and "On" or "Off")
     end
     local color = (i == cursor) and gfx.COLOR_YELLOW or gfx.COLOR_WHITE
     gfx.text((i == cursor and "> " or "  ") .. label, x + 8, row_y, color)

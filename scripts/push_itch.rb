@@ -1,8 +1,8 @@
 #!/usr/bin/env ruby
-# Push usagi release archives to itch.io via butler.
+# Push nekomata release archives to itch.io via butler.
 #
 # Downloads the linux/macos/windows archives from a GitHub release and uploads
-# each to the matching itch.io channel under brettchalupa/usagi, tagged with
+# each to the matching itch.io channel under adamico/nekomata, tagged with
 # the release version.
 #
 # Note on archive handling: butler auto-extracts zip archives and treats
@@ -22,10 +22,10 @@
 require "fileutils"
 require "shellwords"
 
-TARGET = "brettchalupa/usagi"
+TARGET = "adamico/nekomata"
 
 # Archive filename suffix -> itch.io channel.
-# Suffixes match `usagi-<version>-<suffix>` produced by .github/workflows/release.yml.
+# Suffixes match `nekomata-<version>-<suffix>` produced by .github/workflows/release.yml.
 CHANNELS = {
   "linux-x86_64.tar.gz"  => "linux",
   "macos-aarch64.tar.gz" => "macos",
@@ -71,9 +71,9 @@ CHANNELS.each do |suffix, channel|
   abort("[push_itch] missing archive matching *-#{suffix} in #{work}") unless archive
 
   # Strip the version from the filename so the itch download is just
-  # `usagi-<platform>-<arch>.<ext>`. butler uses the file's basename as the
+  # `nekomata-<platform>-<arch>.<ext>`. butler uses the file's basename as the
   # upload's display name; --userversion still tracks the version separately.
-  renamed = File.join(work, "usagi-#{suffix}")
+  renamed = File.join(work, "nekomata-#{suffix}")
   FileUtils.mv(archive, renamed, force: true) unless archive == renamed
 
   cmd = "butler push #{Shellwords.escape(renamed)} #{TARGET}:#{channel} --userversion #{Shellwords.escape(version)}"

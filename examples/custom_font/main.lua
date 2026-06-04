@@ -1,5 +1,5 @@
 -- Custom font demo. Drops `font.png` (baked from Silver.ttf via
--- `usagi font bake`) next to main.lua; the engine loads it
+-- `nekomata font bake`) next to main.lua; the engine loads it
 -- automatically and uses it for gfx.text / gfx.text_ex. The pause
 -- menu, FPS overlay, and error text keep the bundled monogram so
 -- engine UI doesn't depend on the user font.
@@ -9,9 +9,9 @@
 -- https://poppyworks.itch.io/silver
 --
 -- To bake a font:
---   usagi font bake Silver.ttf 18
+--   nekomata font bake Silver.ttf 18
 --
--- The `usagi export` bundler skips .ttf files, so shipping the source TTF here
+-- The `nekomata export` bundler skips .ttf files, so shipping the source TTF here
 -- doesn't bloat exported games.
 
 function _config()

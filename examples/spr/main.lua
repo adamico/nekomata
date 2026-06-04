@@ -76,8 +76,8 @@ function _update(dt)
   end
   State.hit_flash = math.max(0, State.hit_flash - dt)
 
-  State.p.x = clamp(State.p.x, 0, usagi.GAME_W)
-  State.p.y = clamp(State.p.y, 0, usagi.GAME_H)
+  State.p.x = clamp(State.p.x, 0, neko.GAME_W)
+  State.p.y = clamp(State.p.y, 0, neko.GAME_H)
 
   -- Two sparks per frame, then update positions and drop dead ones.
   emit_spark()
@@ -106,12 +106,12 @@ function _draw(_dt)
   -- white and will shift colors slightly), alpha (0..1; 1 = opaque).
   --
   -- Spinning bunny: rotation is the elapsed time scaled to ~1 turn/sec.
-  gfx.spr_ex(SPR.BUNNY, 20, 20, false, false, usagi.elapsed * 2, gfx.COLOR_TRUE_WHITE, 1.0)
+  gfx.spr_ex(SPR.BUNNY, 20, 20, false, false, neko.elapsed * 2, gfx.COLOR_TRUE_WHITE, 1.0)
   -- Ship tints red briefly after a BTN1 press to show the tint param.
   local ship_tint = State.hit_flash > 0 and gfx.COLOR_RED or gfx.COLOR_TRUE_WHITE
   gfx.spr_ex(SPR.SHIP, State.p.x, State.p.y, State.p.face_left, false, 0, ship_tint, 1.0)
   -- Pulsing alpha on the big bullet: sin wave between 0.2 and 1.0.
-  local pulse = 0.6 + 0.4 * math.sin(usagi.elapsed * 4)
+  local pulse = 0.6 + 0.4 * math.sin(neko.elapsed * 4)
   gfx.spr_ex(SPR.BULLET_LG, 50, 40, false, false, 0, gfx.COLOR_TRUE_WHITE, pulse)
 
   -- gfx.sspr_ex: extended source-rect draw with flipping + rotation +
@@ -123,7 +123,7 @@ function _draw(_dt)
   gfx.sspr_ex(0, 32, 32, 32, 240, 62, 32, 32, true, true, 0, gfx.COLOR_TRUE_WHITE, 1.0)
   -- A rotating + tinted variant to show both at once.
   gfx.sspr_ex(0, 32, 32, 32, 240, 20, 32, 32, false, false,
-              usagi.elapsed, gfx.COLOR_PINK, 1.0)
+              neko.elapsed, gfx.COLOR_PINK, 1.0)
 
   -- gfx.sspr is the simple 1:1 form for repeated tile draws.
   gfx.sspr(0, 32, 32, 32, 200, 100)
@@ -135,5 +135,5 @@ function _draw(_dt)
     gfx.px(s.x, s.y, s.color)
   end
 
-  gfx.text("LEFT/RIGHT to flip ship   BTN1 to flash tint", 4, usagi.GAME_H - 10, gfx.COLOR_WHITE)
+  gfx.text("LEFT/RIGHT to flip ship   BTN1 to flash tint", 4, neko.GAME_H - 10, gfx.COLOR_WHITE)
 end

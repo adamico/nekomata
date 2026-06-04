@@ -9,12 +9,12 @@
 //!   doesn't depend on what the user dropped in their project.
 //!
 //! - The **user** font (`font.png` at project root, baked via
-//!   `usagi font bake` so glyph metadata lives in a zTXt chunk) is
+//!   `nekomata font bake` so glyph metadata lives in a zTXt chunk) is
 //!   loaded when present, and is used only for the Lua-facing API
-//!   (`gfx.text`, `gfx.text_ex`, `usagi.measure_text`). If absent,
+//!   (`gfx.text`, `gfx.text_ex`, `neko.measure_text`). If absent,
 //!   those APIs fall back to the bundled font.
 //!
-//! Atlas + per-codepoint metadata are baked offline by `usagi font
+//! Atlas + per-codepoint metadata are baked offline by `nekomata font
 //! bake`, which rasterizes TTF/OTF outlines via FreeType in mono mode
 //! and emits a single PNG with the metadata in a zTXt chunk.
 
@@ -33,7 +33,7 @@ const BUNDLED_PNG: &[u8] = include_bytes!("../assets/monogram.png");
 const USER_FONT_PNG: &str = "font.png";
 /// Keyword for the zTXt chunk inside a baked font PNG. Must match
 /// `font_bake::METADATA_KEYWORD`.
-const FONT_METADATA_KEYWORD: &str = "usagi-font";
+const FONT_METADATA_KEYWORD: &str = "nekomata-font";
 
 /// Bundled monogram font's line height. Used by engine code paths that
 /// always render with the bundled font (tools, error overlay) and need
@@ -58,7 +58,7 @@ pub fn load_user(
         Ok(s) => s,
         Err(e) => {
             eprintln!(
-                "font: {} missing the zTXt metadata chunk ({}), falling back to bundled. Re-bake with `usagi font bake`.",
+                "font: {} missing the zTXt metadata chunk ({}), falling back to bundled. Re-bake with `nekomata font bake`.",
                 USER_FONT_PNG, e
             );
             return None;

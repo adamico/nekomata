@@ -1,10 +1,10 @@
--- Pico-8-flavored helpers for usagi. Calling `require "pico8"` installs
+-- Pico-8-flavored helpers for neko. Calling `require "pico8"` installs
 -- bare globals (`spr`, `cls`, `rectfill`, `btn`, `flr`, ...) that wrap
--- usagi's `gfx` / `input` / `math` APIs, so muscle memory from Pico-8
+-- nekomata's `gfx` / `input` / `math` APIs, so muscle memory from Pico-8
 -- carries over.
 --
 -- This is NOT a Pico-8 compatibility layer. It covers the subset that
--- maps cleanly onto usagi's current API:
+-- maps cleanly onto nekomata's current API:
 --
 --   covered: cls, rect, rectfill, circ, circfill, line, print, pset,
 --            spr (with flip args), sspr (with stretch + flip args), btn,
@@ -13,19 +13,19 @@
 --            sub, chr, ord, tostr, tonum
 --
 --   missing: music, palette swap (pal/palt), camera, clip, fillp,
---            peek/poke, map, mget/mset, sfx (index-keyed; usagi sfx are
+--            peek/poke, map, mget/mset, sfx (index-keyed; nekomata sfx are
 --            name-keyed).
 --
 -- Notable behaviors preserved from Pico-8:
---   * `spr(0)` draws the first sprite (Pico-8 is 0-based; usagi is
+--   * `spr(0)` draws the first sprite (Pico-8 is 0-based; nekomata is
 --     1-based — the wrapper adds 1).
 --   * Colors are 0-based in Pico-8 (`rectfill(..., 8)` is red) but
---     1-based in usagi (`gfx.rect_fill(..., 9)` is red). The wrappers
+--     1-based in nekomata (`gfx.rect_fill(..., 9)` is red). The wrappers
 --     bump each color arg by 1 on the way through.
 --   * `cos`/`sin` take turns, not radians, and `sin` is negated to
 --     match Pico-8's screen-Y-down convention.
 --   * `rect`/`rectfill` use inclusive corner coordinates (x0,y0,x1,y1)
---     while usagi uses (x,y,w,h).
+--     while nekomata uses (x,y,w,h).
 --   * `print` shadows Lua's stdout `print`. If you need stdout from a
 --     pico8 example, use `io.write`.
 
@@ -33,8 +33,8 @@ local function rect_args(x0, y0, x1, y1)
   return x0, y0, x1 - x0 + 1, y1 - y0 + 1
 end
 
--- Pico-8 color index (0-15) → usagi slot (1-16). Pico-8 carts pass
--- raw integers everywhere; usagi's named constants would deviate from
+-- Pico-8 color index (0-15) → nekomata slot (1-16). Pico-8 carts pass
+-- raw integers everywhere; nekomata's named constants would deviate from
 -- the source. The +1 keeps the cart's literals working unchanged.
 local function pc(c)
   return c + 1
@@ -78,14 +78,14 @@ print = function(s, x, y, c)
   gfx.text(tostring(s), x or 0, y or 0, c and pc(c) or gfx.COLOR_WHITE)
 end
 
--- Pico-8 `spr(n, x, y, [w, h, [flip_x, [flip_y]]])`. Usagi's spr is a
+-- Pico-8 `spr(n, x, y, [w, h, [flip_x, [flip_y]]])`. Nekomata's spr is a
 -- fixed (idx, x, y); the extended `spr_ex` adds required flip args. We
 -- forward to whichever fits the call. The Pico-8 `w, h` (multi-tile)
--- args are ignored — usagi doesn't have multi-tile sprite draws yet;
+-- args are ignored — nekomata doesn't have multi-tile sprite draws yet;
 -- pass single-tile indices.
 spr = function(n, x, y, _w, _h, flip_x, flip_y)
   if flip_x or flip_y then
-    -- usagi's spr_ex has more knobs than Pico-8 ever exposed; pass the
+    -- nekomata's spr_ex has more knobs than Pico-8 ever exposed; pass the
     -- identity values for rotation / tint / alpha so this wrapper
     -- behaves like Pico-8.
     gfx.spr_ex(n + 1, x, y, flip_x or false, flip_y or false, 0, gfx.COLOR_TRUE_WHITE, 1.0)
@@ -147,7 +147,7 @@ min = math.min
 max = math.max
 sqrt = math.sqrt
 
--- Pico-8 `sgn(0)` returns 1 (zero is considered positive); usagi's
+-- Pico-8 `sgn(0)` returns 1 (zero is considered positive); nekomata's
 -- `util.sign(0)` returns 0. Keep Pico-8 semantics so cart code that
 -- multiplies by `sgn(vx)` for facing direction never collapses to 0.
 sgn = function(x)
@@ -202,9 +202,9 @@ srand = function(s)
 end
 
 -- Pico-8 exposes both `time()` and the shorthand `t()`; both return
--- seconds since the cart started running. Maps to `usagi.elapsed`.
+-- seconds since the cart started running. Maps to `neko.elapsed`.
 time = function()
-  return usagi.elapsed
+  return neko.elapsed
 end
 t = time
 

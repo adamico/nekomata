@@ -1,4 +1,4 @@
-//! `usagi font bake` implementation. Rasterizes a TTF/OTF into a single
+//! `nekomata font bake` implementation. Rasterizes a TTF/OTF into a single
 //! PNG that `src/font.rs` can load as a custom font (the atlas image
 //! plus glyph metadata embedded as a compressed `zTXt` chunk).
 
@@ -384,7 +384,7 @@ fn iter_codepoints(scripts: &[&'static Script]) -> impl Iterator<Item = u32> {
 
 /// Keyword for the zTXt chunk that holds the glyph metadata JSON.
 /// `src/font.rs::FONT_METADATA_KEYWORD` must match.
-pub const METADATA_KEYWORD: &str = "usagi-font";
+pub const METADATA_KEYWORD: &str = "nekomata-font";
 
 fn write_png(
     path: &Path,

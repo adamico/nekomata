@@ -36,7 +36,7 @@ function _update(dt)
   end
 
   State.bunny_x = State.bunny_x + State.bunny_dir * 40 * dt
-  if State.bunny_x > usagi.GAME_W - 30 then
+  if State.bunny_x > neko.GAME_W - 30 then
     State.bunny_dir = -1
   elseif State.bunny_x < 10 then
     State.bunny_dir = 1
@@ -51,13 +51,13 @@ function _draw(_dt)
   -- active shader doesn't declare is a silent no-op.
   gfx.shader_uniform("u_time", State.t)
   gfx.shader_uniform("u_scanline", SCANLINE_LEVELS[State.scan_idx])
-  gfx.shader_uniform("u_resolution", { usagi.GAME_W, usagi.GAME_H })
+  gfx.shader_uniform("u_resolution", { neko.GAME_W, neko.GAME_H })
 
-  for y = 0, usagi.GAME_H, 20 do
-    gfx.line(0, y, usagi.GAME_W, y, gfx.COLOR_DARK_PURPLE)
+  for y = 0, neko.GAME_H, 20 do
+    gfx.line(0, y, neko.GAME_W, y, gfx.COLOR_DARK_PURPLE)
   end
-  for x = 0, usagi.GAME_W, 20 do
-    gfx.line(x, 0, x, usagi.GAME_H, gfx.COLOR_DARK_PURPLE)
+  for x = 0, neko.GAME_W, 20 do
+    gfx.line(x, 0, x, neko.GAME_H, gfx.COLOR_DARK_PURPLE)
   end
 
   -- Color swatches so palette-style shaders have something to chew on.
@@ -80,6 +80,6 @@ function _draw(_dt)
   local b1 = input.mapping_for(input.BTN1) or "BTN1"
   local b2 = input.mapping_for(input.BTN2) or "BTN2"
   gfx.text(b1 .. ": cycle  " .. b2 .. ": scanline", 4, 14, gfx.COLOR_LIGHT_GRAY)
-  gfx.text("shader: " .. LABELS[State.shader_idx], 4, usagi.GAME_H - 20, gfx.COLOR_GREEN)
-  gfx.text("scanline: " .. SCANLINE_LEVELS[State.scan_idx], 4, usagi.GAME_H - 10, gfx.COLOR_GREEN)
+  gfx.text("shader: " .. LABELS[State.shader_idx], 4, neko.GAME_H - 20, gfx.COLOR_GREEN)
+  gfx.text("scanline: " .. SCANLINE_LEVELS[State.scan_idx], 4, neko.GAME_H - 10, gfx.COLOR_GREEN)
 end

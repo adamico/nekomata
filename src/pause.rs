@@ -68,7 +68,7 @@ pub enum PauseAction {
     ClearSave,
     SetKeymap(Keymap),
     SetGamepadMap(PadMap),
-    /// Player selected a Lua-registered `usagi.menu_item` row. The
+    /// Player selected a Lua-registered `neko.menu_item` row. The
     /// index points into the snapshot of menu_item labels that was
     /// passed into `update` for the frame, which mirrors the
     /// session-side menu_items store.

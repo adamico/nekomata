@@ -1,5 +1,5 @@
 //! Custom pause-menu items registered from Lua. Games can call
-//! `usagi.menu_item("Title Screen", function() ... end)` to add up
+//! `neko.menu_item("Title Screen", function() ... end)` to add up
 //! to `MENU_ITEM_LIMIT` rows between Continue and Settings on the
 //! pause menu's Top view.
 //!
@@ -54,19 +54,19 @@ pub fn drain_into_lua(store: &MenuItemStore, lua: &Lua) {
     }
 }
 
-/// Installs `usagi.menu_item` and `usagi.clear_menu_items` against the
-/// shared store. Both attach to the existing `usagi` Lua table set up
+/// Installs `neko.menu_item` and `neko.clear_menu_items` against the
+/// shared store. Both attach to the existing `nekomata` Lua table set up
 /// by `api::setup_api`.
 pub fn register_api(lua: &Lua, store: &MenuItemStore) -> LuaResult<()> {
-    let usagi: LuaTable = lua.globals().get("usagi")?;
+    let neko: LuaTable = lua.globals().get("neko")?;
 
     let s = Rc::clone(store);
     let menu_item = lua.create_function(move |lua, (label, cb): (LuaString, LuaFunction)| {
         let mut items = s.borrow_mut();
         if items.len() >= MENU_ITEM_LIMIT {
             return Err(LuaError::RuntimeError(format!(
-                "usagi.menu_item: cap of {MENU_ITEM_LIMIT} items reached; \
-                 call usagi.clear_menu_items() to reset"
+                "neko.menu_item: cap of {MENU_ITEM_LIMIT} items reached; \
+                 call neko.clear_menu_items() to reset"
             )));
         }
         let label = label.to_string_lossy();
@@ -74,9 +74,9 @@ pub fn register_api(lua: &Lua, store: &MenuItemStore) -> LuaResult<()> {
         items.push(MenuItem { label, callback });
         Ok(())
     })?;
-    usagi.set(
+    neko.set(
         "menu_item",
-        crate::api::wrap(lua, menu_item, "usagi.menu_item", &["string", "function"])?,
+        crate::api::wrap(lua, menu_item, "neko.menu_item", &["string", "function"])?,
     )?;
 
     let s = Rc::clone(store);
@@ -84,9 +84,9 @@ pub fn register_api(lua: &Lua, store: &MenuItemStore) -> LuaResult<()> {
         drain_into_lua(&s, lua);
         Ok(())
     })?;
-    usagi.set(
+    neko.set(
         "clear_menu_items",
-        crate::api::wrap(lua, clear, "usagi.clear_menu_items", &[])?,
+        crate::api::wrap(lua, clear, "neko.clear_menu_items", &[])?,
     )?;
 
     Ok(())

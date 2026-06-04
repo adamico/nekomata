@@ -1,4 +1,4 @@
-//! `usagi export`: package a game for distribution. Resolves a runtime
+//! `nekomata export`: package a game for distribution. Resolves a runtime
 //! template (cache, `--template-path`, `--template-url`, or the host
 //! binary), fuses the bundle, zips the result.
 
@@ -13,9 +13,9 @@ use std::path::{Path, PathBuf};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
 pub enum ExportTarget {
-    /// All platform zips plus the portable `.usagi` bundle.
+    /// All platform zips plus the portable `.nekomata` bundle.
     All,
-    /// Portable `.usagi` bundle file (run with `usagi run`).
+    /// Portable `.nekomata` bundle file (run with `nekomata run`).
     Bundle,
     /// Linux x86_64 fused exe, packaged as `<name>-linux.zip`.
     Linux,
@@ -27,7 +27,7 @@ pub enum ExportTarget {
     Macos,
     /// Windows x86_64 fused exe, packaged as `<name>-windows.zip`.
     Windows,
-    /// Web export packaged as `<name>-web.zip` (index.html + usagi.{js,wasm} + game.usagi).
+    /// Web export packaged as `<name>-web.zip` (index.html + neko.{js,wasm} + game.nekomata).
     Web,
     /// Fuse against the running binary regardless of host platform.
     /// Lets devs on platforms outside the published-template set
@@ -49,7 +49,7 @@ pub fn run(
     web_shell: Option<&str>,
 ) -> Result<()> {
     let script_path = PathBuf::from(cli::resolve_script_path(path_arg)?);
-    // Canonicalize so `usagi export .` from inside the project dir gives
+    // Canonicalize so `nekomata export .` from inside the project dir gives
     // the dir's name, not "main" (project_name keys off the script's
     // parent, and "." has no file_name).
     let script_path = script_path.canonicalize().unwrap_or(script_path);
@@ -156,14 +156,14 @@ struct Opts<'a> {
     resolution: crate::config::Resolution,
 }
 
-/// Builds every cross-platform zip plus the portable `.usagi` bundle.
+/// Builds every cross-platform zip plus the portable `.nekomata` bundle.
 /// The host target fuses against the running binary (offline); the
 /// others come from the cache, downloading on first use.
 ///
 /// Per-target failures are logged and the loop keeps going. The common
 /// case for this is a dev checkout exporting at a version that hasn't
 /// been published yet (`0.x-dev`): the network template fetch 404s,
-/// but the host-fuse zip plus the portable `.usagi` bundle should
+/// but the host-fuse zip plus the portable `.nekomata` bundle should
 /// still land. The whole call only fails if every target failed.
 fn export_all(
     bundle: &Bundle,
@@ -213,7 +213,7 @@ fn export_all(
     }
     // The portable bundle never depends on a runtime template, so it stands
     // on its own as a successful artifact.
-    write_bundle(bundle, &out_dir.join(format!("{slug}.usagi")))?;
+    write_bundle(bundle, &out_dir.join(format!("{slug}.nekomata")))?;
     if succeeded == 0
         && let Some(e) = last_err
     {
@@ -350,11 +350,11 @@ fn export_from_runtime_dir(
         templates::Runtime::Web { js, wasm, html } => {
             let html_src = opts.web_shell_override.unwrap_or(&html);
             stage_web_shell(html_src, &stage.path().join("index.html"), opts.resolution)?;
-            stage_file(&js, &stage.path().join("usagi.js"))?;
-            stage_file(&wasm, &stage.path().join("usagi.wasm"))?;
+            stage_file(&js, &stage.path().join("nekomata.js"))?;
+            stage_file(&wasm, &stage.path().join("nekomata.wasm"))?;
             bundle
-                .write_to_path(&stage.path().join("game.usagi"))
-                .map_err(|e| Error::Cli(format!("staging game.usagi: {e}")))?;
+                .write_to_path(&stage.path().join("game.nekomata"))
+                .map_err(|e| Error::Cli(format!("staging game.nekomata: {e}")))?;
         }
     }
     ensure_parent(out_path)?;
@@ -378,8 +378,8 @@ fn fuse_exe(
         .fuse(base_exe, out_path)
         .map_err(|e| Error::Cli(format!("fusing bundle onto {}: {e}", base_exe.display())))?;
     if target == templates::Target::Windows {
-        // The shipped CLI runtime is console-subsystem so `usagi run`
-        // / `usagi dev` and friends print to the terminal. Exported
+        // The shipped CLI runtime is console-subsystem so `nekomata run`
+        // / `nekomata dev` and friends print to the terminal. Exported
         // games shouldn't pop up a black console window, so flip the
         // PE subsystem byte from CONSOLE (3) to WINDOWS_GUI (2)
         // here, after the bundle has been fused.
@@ -399,7 +399,7 @@ fn fuse_exe(
 /// `IMAGE_SUBSYSTEM_WINDOWS_GUI` (2, windowed). Used during the
 /// Windows export fuse step so end users running an exported game
 /// don't get a console pop-up, while the engine's CLI binary stays
-/// console-subsystem at the source level (so `usagi run` etc. print
+/// console-subsystem at the source level (so `nekomata run` etc. print
 /// to the terminal on Windows).
 ///
 /// PE layout cribbed from the Microsoft "PE Format" spec:
@@ -578,7 +578,7 @@ fn default_output_path(
     match target {
         // Project-agnostic so one gitignore entry covers any game.
         ExportTarget::All => PathBuf::from("export"),
-        ExportTarget::Bundle => PathBuf::from(format!("{slug}.usagi")),
+        ExportTarget::Bundle => PathBuf::from(format!("{slug}.nekomata")),
         ExportTarget::Linux => PathBuf::from(format!("{slug}-linux.zip")),
         ExportTarget::LinuxAarch64 => PathBuf::from(format!("{slug}-linux-aarch64.zip")),
         ExportTarget::Macos => PathBuf::from(format!("{slug}-macos.zip")),
@@ -918,12 +918,12 @@ mod tests {
     #[test]
     fn archive_name_from_url_preserves_known_extensions() {
         assert_eq!(
-            archive_name_from_url("https://x.test/v1/usagi-1.0-linux-x86_64.tar.gz"),
-            "usagi-1.0-linux-x86_64.tar.gz"
+            archive_name_from_url("https://x.test/v1/nekomata-1.0-linux-x86_64.tar.gz"),
+            "nekomata-1.0-linux-x86_64.tar.gz"
         );
         assert_eq!(
-            archive_name_from_url("https://x.test/v1/usagi-1.0-windows-x86_64.zip"),
-            "usagi-1.0-windows-x86_64.zip"
+            archive_name_from_url("https://x.test/v1/nekomata-1.0-windows-x86_64.zip"),
+            "nekomata-1.0-windows-x86_64.zip"
         );
     }
 

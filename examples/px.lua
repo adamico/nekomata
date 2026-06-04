@@ -71,7 +71,7 @@ end
 -- sheet with `gfx.get_spr_px`. Should be visually identical to the
 -- plain `gfx.spr(1, ...)` next to it.
 local function draw_spr_px_scan(dx, dy)
-  local size = usagi.SPRITE_SIZE
+  local size = neko.SPRITE_SIZE
   for y = 0, size - 1 do
     for x = 0, size - 1 do
       local _, _, _, slot = gfx.get_spr_px(1, x, y)

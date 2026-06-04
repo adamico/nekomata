@@ -100,7 +100,7 @@ local function draw_key(k)
     gfx.rect(k.x, k.y, k.w, k.h, gfx.COLOR_LIGHT_GRAY)
     label_color = gfx.COLOR_WHITE
   end
-  local mw, mh = usagi.measure_text(k.label)
+  local mw, mh = neko.measure_text(k.label)
   gfx.text(k.label, k.x + (k.w - mw) // 2, k.y + (k.h - mh) // 2, label_color)
 end
 

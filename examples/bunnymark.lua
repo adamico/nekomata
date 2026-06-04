@@ -46,7 +46,7 @@ end
 function _config()
   return {
     name = "bunnymark",
-    game_id = "com.usagi.bunnymark",
+    game_id = "com.neko.bunnymark",
   }
 end
 
@@ -54,10 +54,10 @@ function _init()
   State = {
     bunnies = {},
     count = 0,
-    spawner_x = usagi.GAME_W / 2,
+    spawner_x = neko.GAME_W / 2,
     cooldown = 0,
-    bound_r = usagi.GAME_W - usagi.SPRITE_SIZE,
-    bound_b = usagi.GAME_H - usagi.SPRITE_SIZE,
+    bound_r = neko.GAME_W - neko.SPRITE_SIZE,
+    bound_b = neko.GAME_H - neko.SPRITE_SIZE,
   }
   spawn_batch()
 end
@@ -68,7 +68,7 @@ function _update(dt)
   if input.held(input.LEFT) then dx = dx - SPAWNER_SPEED * dt end
   if input.held(input.RIGHT) then dx = dx + SPAWNER_SPEED * dt end
   if dx ~= 0 then
-    State.spawner_x = util.clamp(State.spawner_x + dx, 0, usagi.GAME_W)
+    State.spawner_x = util.clamp(State.spawner_x + dx, 0, neko.GAME_W)
   end
 
   -- Spawn / despawn while held, throttled by cooldown.
@@ -144,6 +144,6 @@ function _draw(_)
 
 
   gfx.rect_fill(0, 0, 40, 12, gfx.COLOR_WHITE);
-  gfx.rect_fill(0, usagi.GAME_H - 14, 100, 14, gfx.COLOR_WHITE)
-  gfx.text("Bunnies: " .. State.count, 4, usagi.GAME_H - 12, gfx.COLOR_BLACK)
+  gfx.rect_fill(0, neko.GAME_H - 14, 100, 14, gfx.COLOR_WHITE)
+  gfx.text("Bunnies: " .. State.count, 4, neko.GAME_H - 12, gfx.COLOR_BLACK)
 end

@@ -1,5 +1,5 @@
 #!/usr/bin/env ruby
-# Update Formula/usagi.rb with the URLs and sha256s from a GitHub release.
+# Update Formula/nekomata.rb with the URLs and sha256s from a GitHub release.
 #
 # Downloads the .sha256 sidecar files published alongside each release archive
 # (no need to fetch the archives themselves) and rewrites the version, download
@@ -22,11 +22,11 @@
 require "fileutils"
 require "shellwords"
 
-REPO = "brettchalupa/usagi"
-FORMULA = File.expand_path("../Formula/usagi.rb", __dir__)
+REPO = "adamico/nekomata"
+FORMULA = File.expand_path("../Formula/nekomata.rb", __dir__)
 
 # Archive filename suffixes the formula installs from, matching
-# `usagi-<version>-<suffix>` produced by .github/workflows/release.yml.
+# `nekomata-<version>-<suffix>` produced by .github/workflows/release.yml.
 SUFFIXES = %w[
   macos-aarch64.tar.gz
   linux-x86_64.tar.gz
@@ -78,7 +78,7 @@ SUFFIXES.each do |suffix|
     next
   end
   sha = File.read(sidecar).split.first
-  url = "https://github.com/#{REPO}/releases/download/#{tag}/usagi-#{version}-#{suffix}"
+  url = "https://github.com/#{REPO}/releases/download/#{tag}/nekomata-#{version}-#{suffix}"
 
   # Match this platform's `url` line and the `sha256` line that follows it,
   # preserving indentation. Allows an empty placeholder sha to be filled in.

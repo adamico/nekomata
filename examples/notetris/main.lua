@@ -30,7 +30,7 @@ local function spawn(key)
     State.alive = false
     sfx.play("gameover")
     effect.screen_shake(0.25, 1)
-    usagi.save({ high_score = State.high_score })
+    neko.save({ high_score = State.high_score })
   end
 end
 
@@ -70,7 +70,7 @@ local function commit_piece()
       for _, r in ipairs(rows) do
         sum_y = sum_y + (cfg.BOARD_Y + (r - 1) * cfg.CELL + cfg.CELL / 2)
       end
-      effects.trigger_pulse(State.fx, (sum_y / n) / usagi.GAME_H, 0.5, 1.0)
+      effects.trigger_pulse(State.fx, (sum_y / n) / neko.GAME_H, 0.5, 1.0)
     end
   else
     sfx.play("lock")
@@ -82,7 +82,7 @@ function _init()
   music.loop("korobeiniki")
   gfx.shader_set("notetris")
 
-  local saved = usagi.load()
+  local saved = neko.load()
   local prev_high = (saved and saved.high_score) or 0
   State = {
     board = board.new(),
@@ -321,8 +321,8 @@ function _draw(_dt)
 
   effects.draw_popups(State.fx)
 
-  local title_w = usagi.measure_text("notetris")
-  local title_x = usagi.GAME_W - title_w - 10
+  local title_w = neko.measure_text("notetris")
+  local title_x = neko.GAME_W - title_w - 10
   gfx.spr(1, title_x - 20, 8)
   gfx.text("notetris", title_x, 10, gfx.COLOR_WHITE)
 
@@ -353,13 +353,13 @@ function _draw(_dt)
 
   if not State.alive then
     local msg = "game over"
-    local w = usagi.measure_text(msg)
+    local w = neko.measure_text(msg)
     local box_y = by + cfg.BOARD_H / 2 - 22
     gfx.rect_fill(bx, box_y, cfg.BOARD_W, 44, gfx.COLOR_BLACK)
     gfx.rect(bx, box_y, cfg.BOARD_W, 44, gfx.COLOR_RED)
     gfx.text(msg, bx + (cfg.BOARD_W - w) / 2, box_y + 6, gfx.COLOR_RED)
     local hint = (input.mapping_for(input.BTN1) or "BTN1") .. ": retry"
-    local w2 = usagi.measure_text(hint)
+    local w2 = neko.measure_text(hint)
     gfx.text(hint, bx + (cfg.BOARD_W - w2) / 2, box_y + 24, gfx.COLOR_WHITE)
   end
 end

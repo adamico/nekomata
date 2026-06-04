@@ -151,12 +151,12 @@ fn write_blob(game_id: &GameId, body: &str) -> std::io::Result<()> {
 
 #[cfg(target_os = "emscripten")]
 fn read_blob(game_id: &GameId) -> std::io::Result<Option<String>> {
-    crate::save::kv_read(&format!("usagi.pad_map.{}", game_id.as_str()))
+    crate::save::kv_read(&format!("neko.pad_map.{}", game_id.as_str()))
 }
 
 #[cfg(target_os = "emscripten")]
 fn write_blob(game_id: &GameId, body: &str) -> std::io::Result<()> {
-    crate::save::kv_write(&format!("usagi.pad_map.{}", game_id.as_str()), body)
+    crate::save::kv_write(&format!("neko.pad_map.{}", game_id.as_str()), body)
 }
 
 /// Buttons the pad config flow accepts as overrides: the 4 right-side
@@ -310,7 +310,7 @@ mod tests {
 
     #[test]
     fn load_returns_default_for_missing_game_id() {
-        let gid = GameId::resolve(Some("com.usagiengine.test-missing-pad-map"), None, None);
+        let gid = GameId::resolve(Some("com.nekomata.test-missing-pad-map"), None, None);
         let m = load(&gid);
         assert_eq!(m, PadMap::default());
     }

@@ -23,7 +23,7 @@ local LANGS = { "en", "es" }
 -- re-load on switch. Two-language demo, so eager is fine.
 local STRINGS = {}
 for _, code in ipairs(LANGS) do
-  STRINGS[code] = usagi.read_json("strings/" .. code .. ".json")
+  STRINGS[code] = neko.read_json("strings/" .. code .. ".json")
 end
 
 function _init()
@@ -52,7 +52,7 @@ function _draw(_dt)
     gfx.text("- " .. fruit, 140, 38 + (i - 1) * 12, gfx.COLOR_WHITE)
   end
 
-  gfx.text(t.footer, 4, usagi.GAME_H - 34, gfx.COLOR_LIGHT_GRAY)
-  gfx.text(t.instructions, 4, usagi.GAME_H - 22, gfx.COLOR_LIGHT_GRAY)
-  gfx.text(t.lang_name .. " (" .. code .. ")", 4, usagi.GAME_H - 12, gfx.COLOR_GREEN)
+  gfx.text(t.footer, 4, neko.GAME_H - 34, gfx.COLOR_LIGHT_GRAY)
+  gfx.text(t.instructions, 4, neko.GAME_H - 22, gfx.COLOR_LIGHT_GRAY)
+  gfx.text(t.lang_name .. " (" .. code .. ")", 4, neko.GAME_H - 12, gfx.COLOR_GREEN)
 end

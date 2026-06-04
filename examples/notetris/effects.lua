@@ -28,7 +28,7 @@ function M.pulse_value(fx)
 end
 
 function M.add_popup(fx, text, cx, cy, color)
-  local w = usagi.measure_text(text)
+  local w = neko.measure_text(text)
   table.insert(fx.popups, {
     text = text,
     x = cx - w / 2,

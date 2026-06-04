@@ -1,6 +1,6 @@
 function _config()
-  ---@type Usagi.Config
-  return { name = "Game", game_id = "com.usagiengine.YOURGAMENAME" }
+  ---@type Nekomata.Config
+  return { name = "Game", game_id = "com.nekomata.YOURGAMENAME" }
 end
 
 function _init()
@@ -15,5 +15,5 @@ end
 
 function _draw(dt)
   gfx.clear(gfx.COLOR_BLACK)
-  gfx.text("Hello, Usagi!", 10, 10, gfx.COLOR_WHITE)
+  gfx.text("Hello, Nekomata!", 10, 10, gfx.COLOR_WHITE)
 end

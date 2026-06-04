@@ -40,7 +40,7 @@ prototypes (`proto-audio-latency/`):
 
 ## Decision
 
-**Build usagi's synthesized-sound engine as an audio-thread callback
+**Build nekomata's synthesized-sound engine as an audio-thread callback
 mixer.** A single `'static` processor attached via
 `AttachAudioMixedProcessor` synthesizes and mixes all synth voices into
 the master output. The game loop only **posts events** (note-on with

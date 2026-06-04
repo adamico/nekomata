@@ -3,7 +3,7 @@
 local CPS = 40        -- typewriter speed in chars/sec
 local CLICK_EVERY = 3 -- play sfx once per N revealed chars
 local PAD = 6         -- inner padding for the frames
-local LINE_H = 12     -- monogram line height; see usagi.measure_text
+local LINE_H = 12     -- monogram line height; see neko.measure_text
 local SPEAKER_H = 18
 local MSG_H = 56
 local MSG_MARGIN = 6
@@ -107,7 +107,7 @@ function _update(dt)
 end
 
 -- Two-color frame: filled black plus a 1-pixel inset outline. Mirrors
--- 1_bit_fantasy's DrawFrame, scaled for the smaller usagi canvas.
+-- 1_bit_fantasy's DrawFrame, scaled for the smaller nekomata canvas.
 local function draw_frame(x, y, w, h)
   gfx.rect_fill(x, y, w, h, gfx.COLOR_BLACK)
   gfx.rect(x + 1, y + 1, w - 2, h - 2, gfx.COLOR_WHITE)
@@ -129,8 +129,8 @@ end
 
 local function draw_message_frame()
   local box_x = MSG_MARGIN
-  local box_y = usagi.GAME_H - MSG_H - MSG_MARGIN
-  local box_w = usagi.GAME_W - 2 * MSG_MARGIN
+  local box_y = neko.GAME_H - MSG_H - MSG_MARGIN
+  local box_w = neko.GAME_W - 2 * MSG_MARGIN
   draw_frame(box_x, box_y, box_w, MSG_H)
   draw_lines(
     visible_text(),
@@ -156,10 +156,10 @@ local function draw_speaker_frame()
   local sp = entry[1]
   local label = sp.name
   -- Size the speaker box to the label width plus a comfortable margin.
-  local label_w = usagi.measure_text(label)
+  local label_w = neko.measure_text(label)
   local box_w = label_w + PAD * 2
   local box_x = MSG_MARGIN + PAD
-  local box_y = usagi.GAME_H - MSG_H - MSG_MARGIN - SPEAKER_H + 2
+  local box_y = neko.GAME_H - MSG_H - MSG_MARGIN - SPEAKER_H + 2
   draw_frame(box_x, box_y, box_w, SPEAKER_H)
   gfx.text(label, box_x + PAD, box_y + 4, sp.color)
 end
@@ -169,8 +169,8 @@ function _draw(_dt)
 
   -- Stage background
   for i = 1, 30 do
-    local x = (i * 23) % usagi.GAME_W
-    local y = (i * 17) % (usagi.GAME_H - MSG_H - 24)
+    local x = (i * 23) % neko.GAME_W
+    local y = (i * 17) % (neko.GAME_H - MSG_H - 24)
     gfx.px(x, y, gfx.COLOR_DARK_GRAY)
   end
 
@@ -179,7 +179,7 @@ function _draw(_dt)
   gfx.text(
     b1 .. ": skip / advance",
     200,
-    usagi.GAME_H - MSG_H - SPEAKER_H,
+    neko.GAME_H - MSG_H - SPEAKER_H,
     gfx.COLOR_LIGHT_GRAY
   )
 

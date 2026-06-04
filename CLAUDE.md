@@ -4,12 +4,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Usagi is a 2D game engine for making pixel-art games in **Lua 5.5**. The engine
+Nekomata is a 2D game engine for making pixel-art games in **Lua 5.5**. The engine
 itself is written in **Rust** (edition 2024) and renders via `sola-raylib`. Lua
 runs through `mlua` (vendored lua55). It features live reload, single-command
 cross-platform export, and a built-in pause menu with input remapping.
 
-The binary is `usagi`. A shipped game is the engine binary with a `.usagi`
+The binary is `nekomata`. A shipped game is the engine binary with a `.neko`
 bundle appended ("fused mode") — at startup the binary detects an appended
 bundle and runs the embedded game directly, skipping the CLI.
 
@@ -20,12 +20,12 @@ Tasks run through `just` (see `justfile`):
 - `just ok` — the full gate: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. The pre-push git hook runs this; run it before pushing. (`just setup` once per clone installs the hook via `core.hooksPath`.)
 - `just test` / `cargo test` — run tests. Single test: `cargo test <name>` or `cargo test --test <file>`.
 - `just fmt` — `cargo fmt` plus `deno fmt` on markdown/html.
-- `just example <name>` — run an example in dev mode (live-reload). Flat file (`hello_usagi`) or directory with `main.lua` (`spr`). `just examples` runs them all.
-- `just run` — runs `examples/hello_usagi.lua` in dev mode.
+- `just example <name>` — run an example in dev mode (live-reload). Flat file (`hello_nekomata`) or directory with `main.lua` (`spr`). `just examples` runs them all.
+- `just run` — runs `examples/hello_nekomata.lua` in dev mode.
 - `just tools [path]` — open the in-engine tools window (tilepicker, jukebox, save inspector, palette, etc.).
 - `just loveify` — regenerate `examples/loveify/notetris/` after editing notetris or the Love shim.
 - `just licenses` — regenerate `THIRD_PARTY_LICENSES.md` (needs `cargo-about`); CI fails if it drifts.
-- `just install` — release build copied to `~/.local/bin/usagi`.
+- `just install` — release build copied to `~/.local/bin/nekomata`.
 
 Web (wasm) build, `target_os = "emscripten"`, needs `emcc` on PATH:
 - `just setup-web` then `just build-web` — builds the game-agnostic wasm runtime into `target/web/`.
@@ -39,18 +39,18 @@ CLI subcommands (`src/main.rs` `Command` enum): `run`, `dev`, `init`, `tools`,
 
 The Rust source is flat under `src/` with a few subdirs. Key modules:
 
-- `main.rs` — entry. Two paths: normal CLI dispatch, or fused-mode (appended bundle → run embedded game). On web there is no CLI; the JS shell writes `/game.usagi` into the wasm VFS before `main()`.
+- `main.rs` — entry. Two paths: normal CLI dispatch, or fused-mode (appended bundle → run embedded game). On web there is no CLI; the JS shell writes `/game.neko` into the wasm VFS before `main()`.
 - `session.rs` (the largest module) — the run loop: load script, drive `_config`/`_init`/`_update`/`_draw`, live-reload on file save (F5 resets state).
-- `api.rs` — Lua bindings. Exposes the engine API tables to Lua (`gfx`, `input`, `sfx`, `music`, `usagi`, etc.). `meta/usagi.lua` is the LSP-facing type/annotation mirror of this surface (so user code doesn't trip `lowercase-global`).
-- `assets.rs` / `vfs.rs` — asset loading and the virtual filesystem abstraction (same code path for on-disk dev assets and bundled `.usagi` archives).
-- `export.rs` / `bundle.rs` / `templates.rs` — cross-platform export. Per-platform runtime templates auto-fetch by version (SHA-256 verified), then a `.usagi` bundle is appended.
+- `api.rs` — Lua bindings. Exposes the engine API tables to Lua (`gfx`, `input`, `sfx`, `music`, `nekomata`, etc.). `meta/nekomata.lua` is the LSP-facing type/annotation mirror of this surface (so user code doesn't trip `lowercase-global`).
+- `assets.rs` / `vfs.rs` — asset loading and the virtual filesystem abstraction (same code path for on-disk dev assets and bundled `.neko` archives).
+- `export.rs` / `bundle.rs` / `templates.rs` — cross-platform export. Per-platform runtime templates auto-fetch by version (SHA-256 verified), then a `.neko` bundle is appended.
 - `input.rs` / `keymap.rs` / `pad_map.rs` — input, plus Pico-8-style per-game key/gamepad remapping (override replaces defaults).
-- `pause/` + `menu_items.rs` — built-in pause menu (settings, input config) and Lua-registered custom menu items (`usagi.menu_item`).
+- `pause/` + `menu_items.rs` — built-in pause menu (settings, input config) and Lua-registered custom menu items (`neko.menu_item`).
 - `save.rs` / `settings.rs` / `game_id.rs` — per-game persistence. `game_id` namespaces save data across every target (native data dir, web localStorage, macOS CFBundleIdentifier).
 - `tools/` — in-engine dev tools (tilepicker, jukebox, save_inspector, color_palette). Native-only (`not(target_os = "emscripten")`).
 - `capture.rs`, `loveify.rs`, `font_bake.rs`, `macos_app.rs`, `icon.rs` — native-only utilities (gated off web).
 
-`runtime/usagi.lua` + `runtime/util.lua` are Lua shipped into every game.
+`runtime/nekomata.lua` + `runtime/util.lua` are Lua shipped into every game.
 
 ### Platform gating
 
@@ -65,10 +65,10 @@ modules, consider whether they compile on wasm.
 
 - 2-space indent. `snake_case` locals/functions/fields.
 - `SCREAMING_SNAKE_CASE` for file-scope constants and the engine's `gfx.COLOR_*` table.
-- Engine API tables are lowercase (`gfx`, `input`, `sfx`, `music`, `usagi`) — declared in `meta/usagi.lua` so the LSP treats them as predefined.
+- Engine API tables are lowercase (`gfx`, `input`, `sfx`, `music`, `nekomata`) — declared in `meta/nekomata.lua` so the LSP treats them as predefined.
 - **Cross-frame globals are `Capitalized`.** The canonical game-state container is `State = { ... }` set **only inside `_init`** — because live reload re-execs the chunk every save, a `local State` at module scope would be obliterated on each edit. Module imports kept across reloads (`Player = require("player")`) are likewise capitalized.
 
-These rules live in `.luarc.json` and the `usagi init` template; every example
+These rules live in `.luarc.json` and the `nekomata init` template; every example
 under `examples/` follows them. Full rationale in `DEVELOPING.md`.
 
 ## Conventions

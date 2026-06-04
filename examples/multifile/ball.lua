@@ -16,15 +16,15 @@ function M.update(b, dt)
   if b.x < RADIUS then
     b.x = RADIUS
     b.vx = -b.vx
-  elseif b.x > usagi.GAME_W - RADIUS then
-    b.x = usagi.GAME_W - RADIUS
+  elseif b.x > neko.GAME_W - RADIUS then
+    b.x = neko.GAME_W - RADIUS
     b.vx = -b.vx
   end
   if b.y < RADIUS then
     b.y = RADIUS
     b.vy = -b.vy
-  elseif b.y > usagi.GAME_H - RADIUS then
-    b.y = usagi.GAME_H - RADIUS
+  elseif b.y > neko.GAME_H - RADIUS then
+    b.y = neko.GAME_H - RADIUS
     b.vy = -b.vy
   end
 end

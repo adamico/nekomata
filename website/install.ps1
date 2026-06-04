@@ -1,4 +1,4 @@
-# Usagi Engine installer (Windows)
+# Nekomata Engine installer (Windows)
 #
 # Usage:
 #   irm https://usagiengine.com/install.ps1 | iex
@@ -6,9 +6,9 @@
 # To pin a version or change the install dir, set environment variables
 # before piping into iex:
 #   $env:UsagiVersion = 'v0.7.0'; irm https://usagiengine.com/install.ps1 | iex
-#   $env:UsagiInstall = 'C:\tools\usagi'; irm https://usagiengine.com/install.ps1 | iex
+#   $env:UsagiInstall = 'C:\tools\nekomata'; irm https://usagiengine.com/install.ps1 | iex
 #
-# Source: https://github.com/brettchalupa/usagi/blob/main/website/install.ps1
+# Source: https://github.com/brettchalupa/nekomata/blob/main/website/install.ps1
 
 #Requires -Version 5
 
@@ -19,11 +19,11 @@ $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol =
     [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-$GithubRepo = 'brettchalupa/usagi'
-$UserAgent = 'usagi-installer'
+$GithubRepo = 'brettchalupa/nekomata'
+$UserAgent = 'nekomata-installer'
 
 if (-not [Environment]::Is64BitOperatingSystem) {
-    throw 'Usagi only publishes 64-bit Windows builds.'
+    throw 'Nekomata only publishes 64-bit Windows builds.'
 }
 
 # Version: env var > GitHub "latest" redirect
@@ -40,13 +40,13 @@ if ($Version -notmatch '^v[0-9]') {
 }
 
 $VerNoV = $Version.TrimStart('v')
-$Archive = "usagi-$VerNoV-windows-x86_64.zip"
+$Archive = "nekomata-$VerNoV-windows-x86_64.zip"
 $Checksum = "$Archive.sha256"
 $BaseUrl = "https://github.com/$GithubRepo/releases/download/$Version"
 
-$InstallDir = if ($env:UsagiInstall) { $env:UsagiInstall } else { Join-Path $env:USERPROFILE '.usagi' }
+$InstallDir = if ($env:UsagiInstall) { $env:UsagiInstall } else { Join-Path $env:USERPROFILE '.neko' }
 $BinDir = Join-Path $InstallDir 'bin'
-$Exe = Join-Path $BinDir 'usagi.exe'
+$Exe = Join-Path $BinDir 'neko.exe'
 
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 
@@ -54,7 +54,7 @@ $Tmp = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
 New-Item -ItemType Directory -Force -Path $Tmp | Out-Null
 
 try {
-    Write-Host "Installing Usagi $Version (windows-x86_64) to $Exe"
+    Write-Host "Installing Nekomata $Version (windows-x86_64) to $Exe"
 
     $ArchivePath = Join-Path $Tmp $Archive
     $ChecksumPath = Join-Path $Tmp $Checksum
@@ -82,10 +82,10 @@ try {
     $ExtractDir = Join-Path $Tmp 'extract'
     Expand-Archive -Path $ArchivePath -DestinationPath $ExtractDir -Force
 
-    $Src = Get-ChildItem -Path $ExtractDir -Recurse -Filter 'usagi.exe' -File |
+    $Src = Get-ChildItem -Path $ExtractDir -Recurse -Filter 'neko.exe' -File |
         Select-Object -First 1
     if (-not $Src) {
-        throw 'Could not find usagi.exe inside archive'
+        throw 'Could not find neko.exe inside archive'
     }
 
     if (Test-Path $Exe) { Remove-Item -Path $Exe -Force }
@@ -106,7 +106,7 @@ try {
     Write-Host ''
     Write-Host "Installed: $Exe"
     Write-Host ''
-    Write-Host 'Get started: usagi help'
+    Write-Host 'Get started: nekomata help'
 }
 finally {
     Remove-Item -Recurse -Force -Path $Tmp -ErrorAction SilentlyContinue

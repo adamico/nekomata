@@ -5,7 +5,7 @@
 //! binary. Source of truth is `_config().name`, with the project
 //! directory name (passed by the caller) as fallback.
 
-const FALLBACK_DISPLAY: &str = "Usagi";
+const FALLBACK_DISPLAY: &str = "Nekomata";
 const FALLBACK_SLUG: &str = "game";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,7 +100,7 @@ mod tests {
         // can't be slugged at all, e.g. all non-ASCII.)
         let p = ProjectName::resolve(None, None);
         assert_eq!(p.display(), FALLBACK_DISPLAY);
-        assert_eq!(p.slug(), "usagi");
+        assert_eq!(p.slug(), "nekomata");
     }
 
     #[test]

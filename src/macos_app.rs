@@ -1,4 +1,4 @@
-//! macOS .app bundle staging for `usagi export --target macos`.
+//! macOS .app bundle staging for `nekomata export --target macos`.
 //!
 //! Produces the standard layout Finder and Launch Services expect:
 //!
@@ -151,7 +151,7 @@ mod tests {
     fn stage_app_layout_creates_expected_tree_and_returns_binary_path() {
         let dir = tempdir().unwrap();
         let exe_path =
-            stage_app_layout(dir.path(), "snake", "snake", "com.usagiengine.snake", None).unwrap();
+            stage_app_layout(dir.path(), "snake", "snake", "com.nekomata.snake", None).unwrap();
         let app = dir.path().join("snake.app");
         assert!(app.is_dir(), "snake.app/ should exist");
         assert!(app.join("Contents").is_dir());
@@ -172,7 +172,7 @@ mod tests {
             dir.path(),
             "Sprite Example",
             "sprite-example",
-            "com.usagiengine.sprite-example",
+            "com.nekomata.sprite-example",
             None,
         )
         .unwrap();
@@ -212,7 +212,7 @@ mod tests {
     #[test]
     fn pkginfo_has_appl_type_and_no_creator_code() {
         let dir = tempdir().unwrap();
-        stage_app_layout(dir.path(), "x", "x", "com.usagiengine.x", None).unwrap();
+        stage_app_layout(dir.path(), "x", "x", "com.nekomata.x", None).unwrap();
         let pkg = std::fs::read(dir.path().join("x.app/Contents/PkgInfo")).unwrap();
         assert_eq!(pkg, b"APPL????");
     }
@@ -243,13 +243,13 @@ mod tests {
 
     #[test]
     fn info_plist_omits_icon_key_when_no_icns_supplied() {
-        let xml = info_plist_xml("snake", "snake", "com.usagiengine.snake", false);
+        let xml = info_plist_xml("snake", "snake", "com.nekomata.snake", false);
         assert!(!xml.contains("CFBundleIconFile"), "got: {xml}");
     }
 
     #[test]
     fn info_plist_includes_required_keys_and_substituted_values() {
-        let xml = info_plist_xml("snake", "snake", "com.usagiengine.snake", false);
+        let xml = info_plist_xml("snake", "snake", "com.nekomata.snake", false);
         for key in [
             "CFBundleExecutable",
             "CFBundleIdentifier",
@@ -263,12 +263,12 @@ mod tests {
             assert!(xml.contains(key), "missing key {key} in plist");
         }
         assert!(xml.contains("<string>snake</string>"));
-        assert!(xml.contains("<string>com.usagiengine.snake</string>"));
+        assert!(xml.contains("<string>com.nekomata.snake</string>"));
     }
 
     #[test]
     fn info_plist_escapes_xml_special_chars_in_name() {
-        let xml = info_plist_xml("R&D <demo>", "rd-demo", "com.usagiengine.rd-demo", false);
+        let xml = info_plist_xml("R&D <demo>", "rd-demo", "com.nekomata.rd-demo", false);
         assert!(xml.contains("R&amp;D &lt;demo&gt;"), "got: {xml}");
         assert!(!xml.contains("R&D"), "raw ampersand should be escaped");
     }

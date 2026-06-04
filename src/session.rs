@@ -94,13 +94,13 @@ pub(crate) fn load_palette_from_vfs(vfs: &dyn VirtualFs) {
     }
 }
 
-/// Installs `usagi.measure_text(text)` once at session creation. The
+/// Installs `neko.measure_text(text)` once at session creation. The
 /// closure captures a `&'static Font` so it's not tied to a per-frame
 /// `lua.scope`; user Lua can call it from `_init` for layout-time
 /// pre-measurement, or from `_update` / `_draw` for dynamic strings.
 /// Returns two values: width and height in pixels.
-fn register_usagi_measure_text(lua: &Lua, font: &'static Font) -> LuaResult<()> {
-    let usagi: LuaTable = lua.globals().get("usagi")?;
+fn register_nekomata_measure_text(lua: &Lua, font: &'static Font) -> LuaResult<()> {
+    let neko: LuaTable = lua.globals().get("neko")?;
     let measure = lua.create_function(move |_, s: LuaString| {
         // `LuaString` + `to_string_lossy` instead of `s: String`: a
         // Lua string containing non-UTF-8 bytes (e.g. `string.char(200)`)
@@ -113,9 +113,9 @@ fn register_usagi_measure_text(lua: &Lua, font: &'static Font) -> LuaResult<()> 
         let m = font.measure_text(&s, font.base_size() as f32, 0.0);
         Ok((m.x as i32, m.y as i32))
     })?;
-    usagi.set(
+    neko.set(
         "measure_text",
-        wrap(lua, measure, "usagi.measure_text", &["string"])?,
+        wrap(lua, measure, "neko.measure_text", &["string"])?,
     )?;
     Ok(())
 }
@@ -268,7 +268,7 @@ fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
     Ok(())
 }
 
-/// Installs `usagi.toggle_fullscreen` and `usagi.is_fullscreen`. The
+/// Installs `neko.toggle_fullscreen` and `neko.is_fullscreen`. The
 /// shared `Rc<Cell<bool>>` mirrors `settings.fullscreen` so Lua reads
 /// stay cheap and so a Lua-triggered toggle can defer the real flip
 /// until the next frame start (the Lua closure has no `&mut`
@@ -276,7 +276,7 @@ fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
 /// `settings.fullscreen` once per frame and calls
 /// `toggle_fullscreen()` on divergence.
 fn register_fullscreen_api(lua: &Lua, state: &Rc<std::cell::Cell<bool>>) -> LuaResult<()> {
-    let usagi: LuaTable = lua.globals().get("usagi")?;
+    let neko: LuaTable = lua.globals().get("neko")?;
 
     let s = Rc::clone(state);
     let toggle = lua.create_function(move |_, ()| {
@@ -284,36 +284,36 @@ fn register_fullscreen_api(lua: &Lua, state: &Rc<std::cell::Cell<bool>>) -> LuaR
         s.set(next);
         Ok(next)
     })?;
-    usagi.set(
+    neko.set(
         "toggle_fullscreen",
-        wrap(lua, toggle, "usagi.toggle_fullscreen", &[])?,
+        wrap(lua, toggle, "neko.toggle_fullscreen", &[])?,
     )?;
 
     let s = Rc::clone(state);
     let is_fullscreen = lua.create_function(move |_, ()| Ok(s.get()))?;
-    usagi.set(
+    neko.set(
         "is_fullscreen",
-        wrap(lua, is_fullscreen, "usagi.is_fullscreen", &[])?,
+        wrap(lua, is_fullscreen, "neko.is_fullscreen", &[])?,
     )?;
 
     Ok(())
 }
 
-/// Installs `usagi.quit`. The Lua closure flips a shared
+/// Installs `neko.quit`. The Lua closure flips a shared
 /// `Rc<Cell<bool>>` that the frame guard ORs with `should_quit` on the
 /// next iteration, breaking out of the main loop the same way the
 /// pause-menu Quit row and Shift+Esc do. On web the flag still flips
 /// but the emscripten main loop owns lifetime, so the canvas freezes
 /// on the last frame rather than tearing down the page; games that
-/// need different behavior on web should gate with `usagi.PLATFORM`.
+/// need different behavior on web should gate with `neko.PLATFORM`.
 fn register_quit_api(lua: &Lua, flag: &Rc<std::cell::Cell<bool>>) -> LuaResult<()> {
-    let usagi: LuaTable = lua.globals().get("usagi")?;
+    let neko: LuaTable = lua.globals().get("neko")?;
     let f = Rc::clone(flag);
     let quit = lua.create_function(move |_, ()| {
         f.set(true);
         Ok(())
     })?;
-    usagi.set("quit", wrap(lua, quit, "usagi.quit", &[])?)?;
+    neko.set("quit", wrap(lua, quit, "neko.quit", &[])?)?;
     Ok(())
 }
 
@@ -791,7 +791,7 @@ fn register_pattern_api(lua: &Lua) -> LuaResult<()> {
     Ok(())
 }
 
-/// Installs `usagi.save(t)` and `usagi.load()` against the resolved
+/// Installs `neko.save(t)` and `neko.load()` against the resolved
 /// `game_id`. Resolution happens once at session creation via
 /// `GameId::resolve` (preferring `_config().game_id`, falling back to
 /// the project name, then a bundle-hash sentinel), so games that don't
@@ -799,24 +799,24 @@ fn register_pattern_api(lua: &Lua) -> LuaResult<()> {
 /// error. The closures each take their own `GameId` clone because
 /// mlua requires `'static` captures.
 fn register_save_api(lua: &Lua, game_id: crate::game_id::GameId) -> LuaResult<()> {
-    let usagi: LuaTable = lua.globals().get("usagi")?;
+    let neko: LuaTable = lua.globals().get("neko")?;
 
     let id_for_save = game_id.clone();
     let save = lua.create_function(move |lua, value: mlua::Value| {
         let json = crate::save::lua_to_json(lua, value)?;
         crate::save::write_save(&id_for_save, &json)
-            .map_err(|e| mlua::Error::external(format!("usagi.save: write: {e}")))?;
+            .map_err(|e| mlua::Error::external(format!("neko.save: write: {e}")))?;
         Ok(())
     })?;
-    usagi.set("save", wrap(lua, save, "usagi.save", &["table"])?)?;
+    neko.set("save", wrap(lua, save, "neko.save", &["table"])?)?;
 
     let id_for_load = game_id;
     let load = lua.create_function(move |lua, ()| match crate::save::read_save(&id_for_load) {
         Ok(None) => Ok(mlua::Value::Nil),
         Ok(Some(s)) => crate::save::json_to_lua(lua, &s),
-        Err(e) => Err(mlua::Error::external(format!("usagi.load: read: {e}"))),
+        Err(e) => Err(mlua::Error::external(format!("neko.load: read: {e}"))),
     })?;
-    usagi.set("load", wrap(lua, load, "usagi.load", &[])?)?;
+    neko.set("load", wrap(lua, load, "neko.load", &[])?)?;
 
     Ok(())
 }
@@ -854,7 +854,7 @@ struct Session {
     /// process exit.
     font: &'static Font,
     /// Font used by the Lua-facing text APIs (`gfx.text`,
-    /// `gfx.text_ex`, `usagi.measure_text`). Points at the user's
+    /// `gfx.text_ex`, `neko.measure_text`). Points at the user's
     /// `font.png` if present at project root; otherwise aliases
     /// `font` so Lua code still renders.
     user_font: &'static Font,
@@ -886,7 +886,7 @@ struct Session {
     last_modified: Option<SystemTime>,
     /// Newest mtime across `data/` at the last reload check. A change
     /// pokes the same script-reload path as a `.lua` save, so top-level
-    /// `usagi.read_json` / `usagi.read_text` calls re-execute with
+    /// `neko.read_json` / `neko.read_text` calls re-execute with
     /// fresh bytes. None on bundle-backed vfs or when the project has
     /// no `data/` dir.
     last_data_mtime: Option<SystemTime>,
@@ -898,7 +898,7 @@ struct Session {
     config: Config,
 
     /// Wall-clock seconds since the session started. Mirrored into the
-    /// `usagi.elapsed` Lua field at the start of each frame, before
+    /// `neko.elapsed` Lua field at the start of each frame, before
     /// `_update`. f64 to avoid f32 precision drift over hour-long runs.
     elapsed: f64,
 
@@ -971,17 +971,17 @@ struct Session {
     /// through here.
     pad_map: crate::pad_map::PadMap,
     /// Custom pause-menu items registered from Lua via
-    /// `usagi.menu_item`. Cleared automatically before each `_init`
+    /// `neko.menu_item`. Cleared automatically before each `_init`
     /// re-run so the script's registrations always land on a fresh
     /// slate. Shared with the Lua side via Rc<RefCell>.
     menu_items: crate::menu_items::MenuItemStore,
     /// Mirror of `settings.fullscreen` that Lua reads / flips via
-    /// `usagi.is_fullscreen` / `usagi.toggle_fullscreen`. The actual
+    /// `neko.is_fullscreen` / `neko.toggle_fullscreen`. The actual
     /// raylib toggle and settings.json write happen at the next frame
     /// start (see `apply_lua_fullscreen_request`), since the Lua
     /// closures don't carry a `&mut RaylibHandle`.
     fullscreen_state: Rc<std::cell::Cell<bool>>,
-    /// Set to true by `usagi.quit()`. ORed with `should_quit` at the
+    /// Set to true by `neko.quit()`. ORed with `should_quit` at the
     /// top of each `frame()` so the loop terminates on the next
     /// iteration, matching the existing pause-menu Quit and Shift+Esc
     /// paths.
@@ -1004,7 +1004,7 @@ struct Session {
 
     /// Verbose-mode per-frame sampler. Pushes one entry per `frame()`
     /// call and flushes a summary line once a second when
-    /// `USAGI_VERBOSE=1`. Inert otherwise.
+    /// `NEKOMATA_VERBOSE=1`. Inert otherwise.
     diag: crate::diag::Sampler,
 
     // Raylib handle last: drops after every GPU resource above, so
@@ -1017,9 +1017,9 @@ impl Session {
     fn new(vfs: Rc<dyn VirtualFs>, dev: bool) -> crate::Result<Self> {
         // Log the engine version once at boot so user-submitted bug
         // reports (console / terminal) carry the version stamp without
-        // the user having to remember `usagi --version`. Same string
+        // the user having to remember `nekomata --version`. Same string
         // shows on web (browser console) and native (terminal).
-        crate::msg::info!("usagi v{}", env!("CARGO_PKG_VERSION"));
+        crate::msg::info!("nekomata v{}", env!("CARGO_PKG_VERSION"));
 
         let reload = dev && vfs.supports_reload();
 
@@ -1027,7 +1027,7 @@ impl Session {
         // User scripts (logging, traceback rendering, third-party debuggers
         // like debugger.lua) rely on it. mlua's safe mode refuses to load
         // `debug` because its setupvalue/setlocal/sethook surface lets Lua
-        // corrupt host state; Usagi treats game scripts as trusted, so the
+        // corrupt host state; Nekomata treats game scripts as trusted, so the
         // tradeoff lands on the dev-ergonomics side.
         let lua = unsafe { Lua::unsafe_new() };
         // Use incremental garbage collection. Generational let the heap grow
@@ -1046,15 +1046,13 @@ impl Session {
         install_require(&lua, vfs.clone())
             .map_err(|e| crate::Error::Cli(format!("installing require: {e}")))?;
         // Register data readers before `load_script` so the chunk's
-        // top-level code can call `usagi.read_json` / `usagi.read_text`
+        // top-level code can call `neko.read_json` / `neko.read_text`
         // (the recommended pattern, since top-level reads re-execute
         // on hot reload). `register_save_api` registers later because
         // it needs the game_id resolved out of `_config()`, which
         // requires the script to already be loaded.
         register_data_api(&lua, vfs.clone()).map_err(|e| {
-            crate::Error::Cli(format!(
-                "registering usagi.read_json / usagi.read_text: {e}"
-            ))
+            crate::Error::Cli(format!("registering neko.read_json / neko.read_text: {e}"))
         })?;
 
         let mut last_error: Option<String> = None;
@@ -1141,11 +1139,11 @@ impl Session {
         // every frame from the per-frame RT pixel read. Drop to
         // LOG_WARNING so real signal (asset load failures, gamepad
         // anomalies, GL fallbacks) still surfaces but the routine
-        // chatter doesn't. `USAGI_RAYLIB_VERBOSE=1` brings the full
-        // raylib log back. Kept separate from `USAGI_VERBOSE` (which
+        // chatter doesn't. `NEKOMATA_RAYLIB_VERBOSE=1` brings the full
+        // raylib log back. Kept separate from `NEKOMATA_VERBOSE` (which
         // controls our diagnostics) so users who want frame-budget /
         // heap output don't get drowned in raylib's per-frame log.
-        let log_level = if std::env::var_os("USAGI_RAYLIB_VERBOSE").is_some() {
+        let log_level = if std::env::var_os("NEKOMATA_RAYLIB_VERBOSE").is_some() {
             TraceLogLevel::LOG_INFO
         } else {
             TraceLogLevel::LOG_WARNING
@@ -1159,9 +1157,9 @@ impl Session {
         let (mut rl, thread) = builder.build();
 
         // Apply window icon: configured tile from sprites.png if set,
-        // otherwise the embedded usagi default. macOS title bars
+        // otherwise the embedded nekomata default. macOS title bars
         // ignore this (Cocoa limitation); the bundle path in
-        // `usagi export` is what makes the Dock icon stick there.
+        // `nekomata export` is what makes the Dock icon stick there.
         match (config.icon, vfs.read_sprites()) {
             (Some(n), Some(bytes)) => {
                 crate::icon::apply_from_sprites(&mut rl, &bytes, n, config.sprite_size)
@@ -1195,16 +1193,16 @@ impl Session {
             .unwrap();
 
         // Mirror the resolved dims into the Lua side immediately so
-        // `_init` reads the correct `usagi.GAME_W` / `GAME_H`. The api
+        // `_init` reads the correct `neko.GAME_W` / `GAME_H`. The api
         // setup seeded defaults; this writes the active values.
-        if let Ok(usagi_tbl) = lua.globals().get::<LuaTable>("usagi") {
-            let _ = usagi_tbl.set("GAME_W", res.w);
-            let _ = usagi_tbl.set("GAME_H", res.h);
-            let _ = usagi_tbl.set("SPRITE_SIZE", config.sprite_size);
+        if let Ok(nekomata_tbl) = lua.globals().get::<LuaTable>("nekomata") {
+            let _ = nekomata_tbl.set("GAME_W", res.w);
+            let _ = nekomata_tbl.set("GAME_H", res.h);
+            let _ = nekomata_tbl.set("SPRITE_SIZE", config.sprite_size);
         }
 
         // Load the font before `_init` runs so we can register
-        // `usagi.measure_text` against a leaked `&'static Font`. That
+        // `neko.measure_text` against a leaked `&'static Font`. That
         // makes the function callable from any callback (including
         // `_init`), not just from inside per-frame scopes.
         let sprites = SpriteSheet::load(&mut rl, &thread, vfs.as_ref());
@@ -1222,8 +1220,8 @@ impl Session {
             None => font,
         };
 
-        register_usagi_measure_text(&lua, user_font)
-            .map_err(|e| crate::Error::Cli(format!("registering usagi.measure_text: {e}")))?;
+        register_nekomata_measure_text(&lua, user_font)
+            .map_err(|e| crate::Error::Cli(format!("registering neko.measure_text: {e}")))?;
 
         let input_bridge = InputBridge::new();
         let mut axis_edges = input::AxisEdgeTracker::new();
@@ -1258,7 +1256,7 @@ impl Session {
         // name (e.g. `snake-...gif`).
         let game_id = resolved_game_id.clone();
         register_save_api(&lua, resolved_game_id)
-            .map_err(|e| crate::Error::Cli(format!("registering usagi.save / usagi.load: {e}")))?;
+            .map_err(|e| crate::Error::Cli(format!("registering neko.save / neko.load: {e}")))?;
 
         // Audio and the music library load before `_init` so games can
         // call `music.play` / `music.loop` from `_init` (e.g. start a
@@ -1311,15 +1309,15 @@ impl Session {
 
         let menu_items = crate::menu_items::new_store();
         crate::menu_items::register_api(&lua, &menu_items)
-            .map_err(|e| crate::Error::Cli(format!("registering usagi.menu_item: {e}")))?;
+            .map_err(|e| crate::Error::Cli(format!("registering neko.menu_item: {e}")))?;
 
         let fullscreen_state = Rc::new(std::cell::Cell::new(settings.fullscreen));
         register_fullscreen_api(&lua, &fullscreen_state)
-            .map_err(|e| crate::Error::Cli(format!("registering usagi.toggle_fullscreen: {e}")))?;
+            .map_err(|e| crate::Error::Cli(format!("registering neko.toggle_fullscreen: {e}")))?;
 
         let lua_quit_requested = Rc::new(std::cell::Cell::new(false));
         register_quit_api(&lua, &lua_quit_requested)
-            .map_err(|e| crate::Error::Cli(format!("registering usagi.quit: {e}")))?;
+            .map_err(|e| crate::Error::Cli(format!("registering neko.quit: {e}")))?;
 
         if let Ok(init) = lua.globals().get::<LuaFunction>("_init") {
             record_err(&mut last_error, "_init", init.call::<()>(()));
@@ -1472,11 +1470,11 @@ impl Session {
         }
 
         // Bump elapsed and mirror it into Lua before _update sees the
-        // frame. Best-effort: if the Lua side has clobbered `usagi`
+        // frame. Best-effort: if the Lua side has clobbered `nekomata`
         // somehow, don't tear down the session over it.
         self.elapsed += dt as f64;
-        if let Ok(usagi_tbl) = self.lua.globals().get::<LuaTable>("usagi") {
-            let _ = usagi_tbl.set("elapsed", self.elapsed);
+        if let Ok(nekomata_tbl) = self.lua.globals().get::<LuaTable>("nekomata") {
+            let _ = nekomata_tbl.set("elapsed", self.elapsed);
         }
 
         if self.pause.just_opened() {
@@ -1524,7 +1522,7 @@ impl Session {
         self.screen_pixels = crate::pixels::Pixels::from_render_texture(&self.rt);
 
         self.blit_and_overlay(screen_w, screen_h);
-        // Cheap when USAGI_VERBOSE is off: the sampler short-circuits
+        // Cheap when NEKOMATA_VERBOSE is off: the sampler short-circuits
         // before touching mlua's allocator. Passing `&self.lua` rather
         // than a pre-fetched `used_memory()` keeps the off-path at a
         // single bool check.
@@ -1535,7 +1533,7 @@ impl Session {
     /// Emits the verbose-mode startup snapshot. One-shot, called from
     /// `run()` after `Session::new` finishes (so `_init` has executed
     /// and the Lua heap reflects steady-state). No-op when
-    /// `USAGI_VERBOSE` isn't set.
+    /// `NEKOMATA_VERBOSE` isn't set.
     fn emit_startup_snapshot(&self) {
         if !crate::msg::dbg_enabled() {
             return;
@@ -1596,7 +1594,7 @@ impl Session {
         // Script reload: re-exec on mtime change to either any `.lua`
         // file or any file under `data/`. The latter so editing a
         // level JSON re-runs the chunk and any top-level
-        // `usagi.read_json` calls pick up the new bytes. State is
+        // `neko.read_json` calls pick up the new bytes. State is
         // preserved (no _init); F5 is the explicit reset. Errors are
         // logged and the previous callbacks keep running so a half-
         // saved file can't kill the session.
@@ -1724,7 +1722,7 @@ impl Session {
                 return;
             };
             // We can't hold the items borrow across the Lua call
-            // because the callback might call `usagi.clear_menu_items`
+            // because the callback might call `neko.clear_menu_items`
             // or register a fresh item, both of which need a mutable
             // borrow. Clone the key out, drop the borrow, then call.
             match self.lua.registry_value::<LuaFunction>(&item.callback) {
@@ -1758,7 +1756,7 @@ impl Session {
     fn toggle_fullscreen(&mut self) {
         #[cfg(target_os = "emscripten")]
         unsafe {
-            usagi_fullscreen_toggle();
+            neko_fullscreen_toggle();
         }
         #[cfg(not(target_os = "emscripten"))]
         self.rl.toggle_borderless_windowed();
@@ -1772,7 +1770,7 @@ impl Session {
         }
     }
 
-    /// Reconciles a Lua-side `usagi.toggle_fullscreen` request with the
+    /// Reconciles a Lua-side `neko.toggle_fullscreen` request with the
     /// actual window state. The Lua closure can only mutate the shared
     /// mirror cell, so we apply the real flip here at frame start where
     /// `&mut self` is available. Multiple Lua toggles within one frame
@@ -2730,13 +2728,13 @@ impl Session {
     }
 }
 
-/// Runs a Usagi game session. The `vfs` supplies the script, sprites, and
+/// Runs a Nekomata game session. The `vfs` supplies the script, sprites, and
 /// sfx (either from disk or a fused bundle). When `dev` is true AND the
 /// vfs supports reload, files are re-read on mtime change. F5 always
 /// resets state via `_init()`.
 pub fn run(vfs: Rc<dyn VirtualFs>, dev: bool) -> crate::Result<()> {
     let session = Session::new(vfs, dev)?;
-    // Pinned env summary under USAGI_VERBOSE=1. After `Session::new`
+    // Pinned env summary under NEKOMATA_VERBOSE=1. After `Session::new`
     // returns so `_init` has run and the heap-after-init reading is
     // steady-state.
     session.emit_startup_snapshot();
@@ -2765,11 +2763,11 @@ unsafe extern "C" {
         fps: i32,
         simulate_infinite_loop: i32,
     );
-    /// Defined by `web/usagi_fullscreen.js` and linked via
+    /// Defined by `web/neko_fullscreen.js` and linked via
     /// `--js-library`. Routes the toggle through the browser's
     /// Fullscreen API since raylib's desktop fullscreen calls don't
     /// work on emscripten.
-    fn usagi_fullscreen_toggle();
+    fn neko_fullscreen_toggle();
 }
 
 #[cfg(target_os = "emscripten")]
@@ -2875,16 +2873,16 @@ mod tests {
     }
 
     #[test]
-    fn usagi_quit_flips_the_shared_flag() {
+    fn nekomata_quit_flips_the_shared_flag() {
         // The Lua closure must reach the same flag the frame guard
-        // reads, so a one-line `usagi.quit()` from script is enough to
+        // reads, so a one-line `neko.quit()` from script is enough to
         // terminate the loop next frame.
         let lua = Lua::new();
         setup_api(&lua, false).unwrap();
         let flag = Rc::new(std::cell::Cell::new(false));
         register_quit_api(&lua, &flag).unwrap();
         assert!(!flag.get());
-        lua.load("usagi.quit()").exec().unwrap();
+        lua.load("neko.quit()").exec().unwrap();
         assert!(flag.get());
     }
 
@@ -2895,7 +2893,7 @@ mod tests {
         lua.load(
             r#"
             function _config()
-              return { name = "Hello, Usagi!" }
+              return { name = "Hello, Nekomata!" }
             end
             "#,
         )
@@ -2903,7 +2901,7 @@ mod tests {
         .unwrap();
         let mut err = None;
         let config = read_config(&lua, &mut err);
-        assert_eq!(config.name.as_deref(), Some("Hello, Usagi!"));
+        assert_eq!(config.name.as_deref(), Some("Hello, Nekomata!"));
         assert!(err.is_none());
     }
 

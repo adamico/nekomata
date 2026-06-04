@@ -1,7 +1,7 @@
 -- Palette swap demo using Sweetie16.
 --
 -- Drop a `palette.png` (any rectangular shape, one color per pixel)
--- at the project root and Usagi swaps the engine's default Pico-8
+-- at the project root and Nekomata swaps the engine's default Pico-8
 -- palette for yours. lospec.com's "1px cells" export is the canonical
 -- format. Download a palette and rename it to `palette.png`.
 --
@@ -52,7 +52,7 @@ function _draw(_dt)
   local sw = 16
   local gap = 2
   local total_w = 16 * (sw + gap) - gap
-  local x0 = math.floor((usagi.GAME_W - total_w) / 2)
+  local x0 = math.floor((neko.GAME_W - total_w) / 2)
   local y0 = 60
   for i = 1, 16 do
     local x = x0 + (i - 1) * (sw + gap)
@@ -70,6 +70,6 @@ function _draw(_dt)
   gfx.rect_fill(8, 154, 30, 12, COLOR.BLUE)
   gfx.text("BLUE", 42, 154, COLOR.WHITE)
 
-  gfx.circ_fill(usagi.GAME_W - 40, 140, 18, COLOR.YELLOW)
-  gfx.circ_ex(usagi.GAME_W - 40, 140, 22, 2, COLOR.ORANGE)
+  gfx.circ_fill(neko.GAME_W - 40, 140, 18, COLOR.YELLOW)
+  gfx.circ_ex(neko.GAME_W - 40, 140, 22, 2, COLOR.ORANGE)
 end

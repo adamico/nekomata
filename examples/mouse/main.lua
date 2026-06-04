@@ -38,7 +38,7 @@ function _update(dt)
   -- Mouse coords can land outside the game viewport when the cursor is
   -- over a letterbox bar. Skip emitting in that case so sparks don't
   -- spawn off-screen.
-  local in_bounds = mx >= 0 and mx < usagi.GAME_W and my >= 0 and my < usagi.GAME_H
+  local in_bounds = mx >= 0 and mx < neko.GAME_W and my >= 0 and my < neko.GAME_H
 
   if in_bounds then
     -- Steady trickle while moving the cursor inside the play area.
@@ -120,7 +120,7 @@ function _draw(_dt)
   -- currently-selected one so the wheel feels connected to something.
   local sw = 8
   local gap = 2
-  local sx = usagi.GAME_W - (#SPARK_COLORS * (sw + gap)) - 4
+  local sx = neko.GAME_W - (#SPARK_COLORS * (sw + gap)) - 4
   local sy = 4
   for i, c in ipairs(SPARK_COLORS) do
     local x = sx + (i - 1) * (sw + gap)

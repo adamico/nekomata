@@ -4,8 +4,8 @@
 # browser via `emscripten_set_main_loop_arg`, so we don't need ASYNCIFY.
 #
 # The game itself is NOT baked into the wasm: the JS shell (web/shell.html)
-# fetches a `.usagi` bundle over HTTP, writes it into the virtual FS at
-# `/game.usagi`, then calls main(). That's why `--preload-file` is absent
+# fetches a `.neko` bundle over HTTP, writes it into the virtual FS at
+# `/game.neko`, then calls main(). That's why `--preload-file` is absent
 # and `FS` is exported. This way one prebuilt runtime can ship any game.
 rustflags = [
   "-C", "link-arg=-sSUPPORT_LONGJMP=wasm",
@@ -22,15 +22,15 @@ rustflags = [
   # `SUPPORT_LONGJMP=emscripten` + wasm-eh, not ASYNCIFY).
   "-C", "link-arg=-sASYNCIFY=1",
   "-C", "link-arg=-sEXPORTED_RUNTIME_METHODS=['ccall','callMain','wasmMemory','HEAPU8','HEAP32','HEAPF32','FS']",
-  # `usagi.save` / `usagi.load` route through `localStorage` on web via
-  # this library file. emcc inlines its contents into `usagi.js` at link
+  # `neko.save` / `neko.load` route through `localStorage` on web via
+  # this library file. emcc inlines its contents into `nekomata.js` at link
   # time; the source file is no longer needed at runtime. Path is
   # relative to the project root, where cargo is invoked.
-  "-C", "link-arg=--js-library=web/usagi_save.js",
+  "-C", "link-arg=--js-library=web/neko_save.js",
   # Fullscreen toggle on web routes through the browser's Fullscreen
   # API; raylib's desktop-only `ToggleBorderlessWindowed` is a no-op
   # on emscripten.
-  "-C", "link-arg=--js-library=web/usagi_fullscreen.js",
+  "-C", "link-arg=--js-library=web/neko_fullscreen.js",
 ]
 
 # C/C++ deps must use the same exception ABI rustc uses at link time. See

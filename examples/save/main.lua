@@ -1,22 +1,22 @@
 -- Save/load demo: data that persists across runs.
 --
---   usagi.save(t)  -- writes a Lua table as JSON to a per-game file
---   usagi.load()   -- returns the table, or nil if there's no save yet
+--   neko.save(t)  -- writes a Lua table as JSON to a per-game file
+--   neko.load()   -- returns the table, or nil if there's no save yet
 --
 -- `game_id` (reverse-DNS) namespaces the save so it doesn't clobber
--- saves from other usagi games on the same machine. Required for
+-- saves from other nekomata games on the same machine. Required for
 -- save / load. Convention matches Playdate bundle IDs and macOS /
 -- iOS app bundle identifiers, so the same string is reusable when
 -- packaging targets land in future versions.
 --
 -- Saves live at:
---   linux  : ~/.local/share/com.usagi.savedemo/save.json
---   macos  : ~/Library/Application Support/com.usagi.savedemo/save.json
---   windows: %APPDATA%\com.usagi.savedemo\save.json
---   web    : window.localStorage, key "usagi.save.com.usagi.savedemo"
+--   linux  : ~/.local/share/com.neko.savedemo/save.json
+--   macos  : ~/Library/Application Support/com.neko.savedemo/save.json
+--   windows: %APPDATA%\com.neko.savedemo\save.json
+--   web    : window.localStorage, key "neko.save.com.neko.savedemo"
 
 function _config()
-  return { name = "Save Demo", game_id = "com.usagi.savedemo" }
+  return { name = "Save Demo", game_id = "com.neko.savedemo" }
 end
 
 local function fresh_state()
@@ -24,7 +24,7 @@ local function fresh_state()
 end
 
 function _init()
-  State = usagi.load() or fresh_state()
+  State = neko.load() or fresh_state()
 end
 
 function _update(dt)
@@ -32,18 +32,18 @@ function _update(dt)
 
   if input.pressed(input.BTN1) then
     State.last_saved_at = tonumber(os.time())
-    usagi.save(State)
+    neko.save(State)
     print("Saved!")
   end
 
   if input.pressed(input.BTN2) then
     State = fresh_state()
-    usagi.save(State)
+    neko.save(State)
     print("Reset save!")
   end
 
   if input.pressed(input.BTN3) then
-    State = usagi.load() or fresh_state()
+    State = neko.load() or fresh_state()
     print("Loaded!")
   end
 end
@@ -59,5 +59,5 @@ function _draw(_dt)
   local b1 = input.mapping_for(input.BTN1) or "BTN1"
   local b2 = input.mapping_for(input.BTN2) or "BTN2"
   local b3 = input.mapping_for(input.BTN3) or "BTN3"
-  gfx.text(b1 .. " save; " .. b2 .. " reset; " .. b3 .. " load", 10, usagi.GAME_H - 18, gfx.COLOR_LIGHT_GRAY)
+  gfx.text(b1 .. " save; " .. b2 .. " reset; " .. b3 .. " load", 10, neko.GAME_H - 18, gfx.COLOR_LIGHT_GRAY)
 end

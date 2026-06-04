@@ -1,4 +1,4 @@
-# Developing Usagi
+# Developing Nekomata
 
 Guide to how to work on the engine.
 
@@ -16,8 +16,8 @@ Pull requests will be renamed to follow
 - `SCREAMING_SNAKE_CASE` for compile-time-ish constants (file-scope
   `local TICK = 0.12`, `local MAX_BULLETS = 12`, the engine's `gfx.COLOR_*`
   table). Distinguishes "tunable knob" from "runtime variable."
-- Engine API is lowercase (`gfx`, `input`, `sfx`, `music`, `usagi`). It's
-  declared in `meta/usagi.lua` so the LSP treats it as predefined; reads in user
+- Engine API is lowercase (`gfx`, `input`, `sfx`, `music`, `nekomata`). It's
+  declared in `meta/nekomata.lua` so the LSP treats it as predefined; reads in user
   code don't trip `lowercase-global`.
 - **Cross-frame globals are `Capitalized`.** This includes the canonical
   game-state container (`State = { ... }` set inside `_init`) and module imports
@@ -33,7 +33,7 @@ Pull requests will be renamed to follow
   are the common second case.
 
 This pattern (engine-API lowercase / game-state capitalized / locals snake_case)
-is the same one shipped in `.luarc.json` and the `usagi init` template, and is
+is the same one shipped in `.luarc.json` and the `nekomata init` template, and is
 what every example under `examples/` follows.
 
 ## Dependencies
@@ -46,7 +46,7 @@ Use the **MSVC** toolchain (`stable-x86_64-pc-windows-msvc`). The `gnu`
 toolchain is not supported: it lacks `dlltool.exe`, which other deps in our tree
 require, and switching does not fix the zlib issue below.
 
-The `usagi font bake` subcommand brings in `freetype-rs` with vendored FreeType.
+The `nekomata font bake` subcommand brings in `freetype-rs` with vendored FreeType.
 FreeType's bundled build compiles libpng, which `#include`s `zlib.h`, and
 freetype-sys 0.23.0 doesn't expose zlib's include path properly on Windows.
 
@@ -62,7 +62,7 @@ cargo build
 Linux and macOS find a usable zlib path automatically and don't need this step.
 The canonical reference for the Windows setup is the
 `Install Windows zlib for freetype-sys` step in
-[ci.yml](https://github.com/brettchalupa/usagi/blob/main/.github/workflows/ci.yml).
+[ci.yml](https://github.com/brettchalupa/nekomata/blob/main/.github/workflows/ci.yml).
 
 ### Third-party licenses
 
@@ -90,7 +90,7 @@ not a huge deal if there's drift there, so CI doesn't enforce this.
 
 Changes to the README should be made in `README_DEV.md`, which is used to stage
 docs for the next release. The `README.md` is for the most recently released
-version of Usagi, so that when people come to GitHub they don't see
+version of Nekomata, so that when people come to GitHub they don't see
 documentation for features that aren't in a shipped version yet.
 
 Only update `README.md` too when fixing a typo or adding something that's not
@@ -109,8 +109,8 @@ pinch).
 
 `just example <name>` boots an example in dev mode with live reload.
 
-While developing Usagi itself, replace `usagi` with `cargo run --` (for example
-`cargo run -- dev examples/hello_usagi.lua`).
+While developing Nekomata itself, replace `nekomata` with `cargo run --` (for example
+`cargo run -- dev examples/hello_nekomata.lua`).
 
 `just build-web` then `just serve-web` builds the wasm runtime and serves it
 locally on port 3535. Needs emscripten on PATH; run
@@ -121,7 +121,7 @@ See `justfile` for the full list of recipes.
 
 ## Developing
 
-- `just run` - run hello_usagi example
+- `just run` - run hello_nekomata example
 - `just ok` - run all checks
 - `just fmt` - format Rust code
 - `just serve-web` - build and serve the web build at <http://localhost:3535>
@@ -129,7 +129,7 @@ See `justfile` for the full list of recipes.
 
 ### Testing the loveify commandRegenerating the loveify reference port
 
-Generate the gitignored notetris to test out that `usagi loveify` is working as
+Generate the gitignored notetris to test out that `nekomata loveify` is working as
 expected:
 
 ```sh
@@ -140,7 +140,7 @@ just loveify
 
 Every Rust callback exposed to user Lua (anything registered with
 `lua.create_function` or `scope.create_function` and assigned onto `gfx`,
-`input`, `sfx`, `music`, `usagi`, `effect`, etc.) MUST go through the `wrap`
+`input`, `sfx`, `music`, `nekomata`, `effect`, etc.) MUST go through the `wrap`
 helper in `src/api.rs` before being attached to its public table.
 
 Pattern:
@@ -161,7 +161,7 @@ callback returns `Err`, mlua re-raises via `lua_error`, and the longjmp has to
 unwind back to the nearest `lua_pcall`, crossing every Rust frame on the way. On
 Windows MSVC that trips the GS stack-cookie check and aborts the process with
 `STATUS_STACK_BUFFER_OVERRUN`. See
-[#103](https://github.com/brettchalupa/usagi/issues/103).
+[#103](https://github.com/brettchalupa/nekomata/issues/103).
 
 The wrapper sidesteps this by validating in Lua-land first. When a user calls
 `gfx.clear(nil)`, the validator's `error(...)` originates from Lua's `error`
@@ -181,7 +181,7 @@ the contract in place.
 
 ## Testing the Web Build Locally
 
-`usagi export --target web` normally fetches a runtime template from the
+`nekomata export --target web` normally fetches a runtime template from the
 matching release tag. On a `-dev` build there's no published release, so point
 the CLI at the locally-built runtime instead. `--template-path` accepts an
 extracted directory in addition to an archive:
@@ -219,8 +219,8 @@ Runs on every push to `main` and every pull request. Three jobs:
 - `check`: matrix of Linux (`ubuntu-22.04`), macOS (`macos-latest`, Apple
   Silicon), and Windows (`windows-latest`). Runs fmt, clippy, tests, and a
   release build. Uploads the binary as an artifact.
-- `web`: builds the emscripten wasm runtime. Uploads `usagi.js` and
-  `usagi.wasm`.
+- `web`: builds the emscripten wasm runtime. Uploads `nekomata.js` and
+  `nekomata.wasm`.
 
 CI artifacts expire after 90 days and require a GitHub login to download. Use
 them for spot-checking a PR. For distribution, cut a release.
@@ -232,11 +232,11 @@ them for spot-checking a PR. For distribution, cut a release.
 1. Run `just ok` to ensure all checks pass
 2. Run `just examples` to verify everything is working as expected
 3. Test syntax error recovery in a `require` to ensure it works
-4. Test `usagi tools`
+4. Test `nekomata tools`
 5. Verify web builds work with `just push-web-test notetris` and test at
-   [https://brettchalupa.itch.io/usagi-web-test](https://brettchalupa.itch.io/usagi-web-test)
+   [https://brettchalupa.itch.io/nekomata-web-test](https://brettchalupa.itch.io/nekomata-web-test)
 6. Verify gamepads work
-7. Bump `version` in `Cargo.toml` and run `cargo update -p usagi` to refresh
+7. Bump `version` in `Cargo.toml` and run `cargo update -p nekomata` to refresh
    `Cargo.lock` before tagging. The tag should match the manifest version
 8. Run `just licenses` to regenerate `THIRD_PARTY_LICENSES.md` from the current
    `Cargo.lock`. Review the diff and commit it. (See
@@ -269,19 +269,19 @@ prereleases following semver convention.
 
 | File                               | Target                                               |
 | ---------------------------------- | ---------------------------------------------------- |
-| `usagi-<ver>-linux-x86_64.tar.gz`  | Linux x86_64, glibc 2.35+                            |
-| `usagi-<ver>-linux-aarch64.tar.gz` | Linux aarch64 (Pi, ARM SBCs, ARM handhelds, ARM VMs) |
-| `usagi-<ver>-macos-aarch64.tar.gz` | macOS, Apple Silicon                                 |
-| `usagi-<ver>-windows-x86_64.zip`   | Windows 10+                                          |
-| `usagi-<ver>-wasm.tar.gz`          | Web runtime (`usagi.js` + `usagi.wasm` + shell.html) |
+| `nekomata-<ver>-linux-x86_64.tar.gz`  | Linux x86_64, glibc 2.35+                            |
+| `nekomata-<ver>-linux-aarch64.tar.gz` | Linux aarch64 (Pi, ARM SBCs, ARM handhelds, ARM VMs) |
+| `nekomata-<ver>-macos-aarch64.tar.gz` | macOS, Apple Silicon                                 |
+| `nekomata-<ver>-windows-x86_64.zip`   | Windows 10+                                          |
+| `nekomata-<ver>-wasm.tar.gz`          | Web runtime (`nekomata.js` + `nekomata.wasm` + shell.html) |
 
 Each artifact also publishes a `<file>.sha256` sidecar (sha256sum format).
-`usagi export` fetches the sidecar alongside the archive and verifies before
+`nekomata export` fetches the sidecar alongside the archive and verifies before
 extraction; mismatches fail loudly.
 
 Filenames carry the architecture so future arm/x86 splits drop in without
-renaming. `usagi export` resolves `--target linux` to the matching artifact via
-the URL convention `${USAGI_TEMPLATE_BASE}/v<ver>/<file>`.
+renaming. `nekomata export` resolves `--target linux` to the matching artifact via
+the URL convention `${NEKOMATA_TEMPLATE_BASE}/v<ver>/<file>`.
 
 ### Update itch.io
 
@@ -291,7 +291,7 @@ the URL convention `${USAGI_TEMPLATE_BASE}/v<ver>/<file>`.
 ### Update Homebrew
 
 Run `ruby scripts/update_homebrew.rb` (after the GitHub release is published) to
-refresh the version, download URLs, and sha256 values in `Formula/usagi.rb` from
+refresh the version, download URLs, and sha256 values in `Formula/nekomata.rb` from
 the release's `.sha256` sidecars. Pass a tag to target a specific release, or
 `--dry-run` to preview. Review the diff and commit.
 
@@ -309,7 +309,7 @@ Push a new version of notetris to itch.io: `./examples/notetris/push.rb`
 
 After the release is made, bump the version in `Cargo.toml` to the next version
 that will be worked on and add the `-dev` suffix. So if `v1.1.0` was just
-released, update it to `1.2.0-dev` and run `cargo update -p usagi`. Commit and
+released, update it to `1.2.0-dev` and run `cargo update -p nekomata`. Commit and
 push this to GitHub. This helps make it clear that what's on `main` is not the
 published version nor the upcoming version (yet).
 
@@ -323,7 +323,7 @@ published version nor the upcoming version (yet).
 
 ## Web Build (wasm32-unknown-emscripten) Notes
 
-The non-obvious bits of getting Usagi to compile and link for the web. If the
+The non-obvious bits of getting Nekomata to compile and link for the web. If the
 web build breaks, start here.
 
 ### Toolchain
@@ -388,7 +388,7 @@ Cargo automatically uses `panic = "unwind"` for the test profile, so
 
 ### Frame loop
 
-Usagi's wasm build uses `emscripten_set_main_loop_arg` (not ASYNCIFY). The
+Nekomata's wasm build uses `emscripten_set_main_loop_arg` (not ASYNCIFY). The
 browser drives the per-frame body at requestAnimationFrame rate. ASYNCIFY was
 tried earlier and rejected because it conflicts with `-fwasm-exceptions` and
 adds runtime overhead. The session struct owns all per-frame state so it can
@@ -399,25 +399,25 @@ hand a single `&mut Session` to emscripten's main loop.
 The wasm runtime is game-agnostic. It does NOT have a game baked in via
 `--preload-file`. Instead:
 
-1. The JS shell (`web/shell.html`) fetches `game.usagi` (overridable via
-   `window.USAGI_BUNDLE_URL`) over HTTP after the runtime initializes.
-2. JS writes the bytes into the wasm virtual FS at `/game.usagi` using
+1. The JS shell (`web/shell.html`) fetches `game.neko` (overridable via
+   `window.NEKOMATA_BUNDLE_URL`) over HTTP after the runtime initializes.
+2. JS writes the bytes into the wasm virtual FS at `/game.neko` using
    `Module.FS.writeFile` (which is why `FS` is in `EXPORTED_RUNTIME_METHODS`).
 3. JS calls `Module.callMain([])`. Rust's `main()` on the emscripten target
-   loads `/game.usagi`, builds a `BundleBacked` vfs, and runs.
+   loads `/game.neko`, builds a `BundleBacked` vfs, and runs.
 
-This is the same `.usagi` bundle format `usagi export --target bundle` produces
+This is the same `.neko` bundle format `nekomata export --target bundle` produces
 on native. So the build artifacts in `target/web/` are:
 
 | File         | Role                                     | Game-specific? |
 | ------------ | ---------------------------------------- | -------------- |
 | `index.html` | Shell with click-to-play overlay         | No             |
-| `usagi.js`   | Emscripten loader / glue                 | No             |
-| `usagi.wasm` | Usagi runtime                            | No             |
-| `game.usagi` | Bundled `main.lua` + `sprites.png` + sfx | **Yes**        |
+| `nekomata.js`   | Emscripten loader / glue                 | No             |
+| `nekomata.wasm` | Nekomata runtime                            | No             |
+| `game.neko` | Bundled `main.lua` + `sprites.png` + sfx | **Yes**        |
 
-To swap games you only need to replace `game.usagi`; the other three files are
-reusable across games. That's also what makes `usagi export --target web` viable
+To swap games you only need to replace `game.neko`; the other three files are
+reusable across games. That's also what makes `nekomata export --target web` viable
 without an emcc rebuild on the user's machine.
 
 ### Developing and testing examples in the browser
@@ -448,11 +448,11 @@ The runtime in `target/web/` is game-agnostic. To swap the game without
 rebuilding the runtime:
 
 ```sh
-just example-web spr           # rebundles examples/spr -> target/web/game.usagi
+just example-web spr           # rebundles examples/spr -> target/web/game.neko
 # refresh the browser tab
 ```
 
-This works for any path that `usagi export --target bundle` accepts: a directory
+This works for any path that `nekomata export --target bundle` accepts: a directory
 with a `main.lua`, a single `.lua` file, etc. If you change something in the
 bundled game's source, rerun `just example-web <name>` and refresh.
 
@@ -463,12 +463,12 @@ Skip `just build-web` between examples; the runtime is identical across games.
 `web/shell.html` shows a "Click to play" overlay that holds `Module.main()`
 until the user clicks. It does three things on click:
 
-1. Fetches `game.usagi` over HTTP and writes it to the wasm virtual FS.
+1. Fetches `game.neko` over HTTP and writes it to the wasm virtual FS.
 2. Resumes any suspended AudioContext (browsers gate audio behind a user
    gesture).
 3. Calls `Module.callMain([])` to start the game.
 
 `Module.noInitialRun = true` is used so emscripten doesn't auto-run main() the
 moment the runtime initializes; the click handler drives it instead. The bundle
-URL defaults to `game.usagi` (relative to the page); set
-`window.USAGI_BUNDLE_URL` before loading `usagi.js` to override.
+URL defaults to `game.neko` (relative to the page); set
+`window.NEKOMATA_BUNDLE_URL` before loading `nekomata.js` to override.

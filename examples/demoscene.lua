@@ -1,8 +1,8 @@
--- USAGI demoscene demo: a spinning 3D wireframe cube,
+-- NEKOMATA demoscene demo: a spinning 3D wireframe cube,
 -- a 3D starfield streaming past the camera, a color-cycling
 -- sine-wave title, and a classic rasterbar at the bottom.
 
-local W, H = usagi.GAME_W, usagi.GAME_H
+local W, H = neko.GAME_W, neko.GAME_H
 local CX, CY = W / 2, H / 2
 
 local FOV = 150
@@ -44,13 +44,13 @@ local PALETTE_CYCLE = {
   gfx.COLOR_PEACH,
 }
 
-local TITLE = "USAGI"
+local TITLE = "NEKOMATA"
 local CHAR_W = 4
 
 local NUM_STARS = 90
 
 function _config()
-  return { name = "Usagi Demo" }
+  return { name = "Nekomata Demo" }
 end
 
 local function spawn_star(z)

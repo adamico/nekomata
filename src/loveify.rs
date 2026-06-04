@@ -1,4 +1,4 @@
-//! `usagi loveify` implementation. Ports an Usagi project to a
+//! `nekomata loveify` implementation. Ports an Nekomata project to a
 //! Love2D 11.5 project by copying the source tree to a new
 //! destination, applying Lua source transforms (compound assignment
 //! expansion via [`crate::preprocess`]) for LuaJIT compat, dropping in
@@ -15,10 +15,10 @@ use std::path::Path;
 
 /// Canonical Love shim source. Single source of truth — edits in the
 /// example dir get baked in on the next `cargo build`.
-const SHIM_LUA: &str = include_str!("../examples/loveify/usagi_shim.lua");
+const SHIM_LUA: &str = include_str!("../examples/loveify/nekomata_shim.lua");
 const CONF_LUA: &str = include_str!("../examples/loveify/conf.lua");
 
-/// Bundled default font, in Usagi's baked PNG-with-zTXt-metadata
+/// Bundled default font, in Nekomata's baked PNG-with-zTXt-metadata
 /// format. The shim's font loader expects exactly this layout.
 const DEFAULT_FONT_PNG: &[u8] = include_bytes!("../assets/monogram.png");
 
@@ -36,7 +36,7 @@ pub fn run(src: &str, dst: &str) -> Result<(), String> {
     if !main_lua.exists() {
         return Err(format!(
             "source '{src}' has no main.lua at its root. \
-             loveify expects an Usagi project directory."
+             loveify expects an Nekomata project directory."
         ));
     }
     if dst_path.exists() {
@@ -52,8 +52,8 @@ pub fn run(src: &str, dst: &str) -> Result<(), String> {
     walk_and_port(src_path, src_path, dst_path, &mut stats)?;
 
     // Embedded runtime files.
-    write_file(&dst_path.join("usagi_shim.lua"), SHIM_LUA.as_bytes())
-        .map_err(|e| format!("writing usagi_shim.lua: {e}"))?;
+    write_file(&dst_path.join("nekomata_shim.lua"), SHIM_LUA.as_bytes())
+        .map_err(|e| format!("writing nekomata_shim.lua: {e}"))?;
     write_file(&dst_path.join("conf.lua"), CONF_LUA.as_bytes())
         .map_err(|e| format!("writing conf.lua: {e}"))?;
 
@@ -70,8 +70,8 @@ pub fn run(src: &str, dst: &str) -> Result<(), String> {
         "  {} file(s) copied, {} .lua file(s) transformed",
         stats.files_copied, stats.lua_transformed
     );
-    println!("  + usagi_shim.lua and conf.lua dropped at the destination root");
-    println!("  + 'require \"usagi_shim\"' prepended to main.lua");
+    println!("  + nekomata_shim.lua and conf.lua dropped at the destination root");
+    println!("  + 'require \"nekomata_shim\"' prepended to main.lua");
     if dropped_default_font {
         println!("  + font.png (bundled monogram) dropped at the destination root");
     } else {
@@ -108,12 +108,12 @@ struct Warning {
 }
 
 /// Directories at the project root that we skip entirely. These are
-/// Usagi-specific or VCS / OS junk that would just bloat the Love
+/// Nekomata-specific or VCS / OS junk that would just bloat the Love
 /// port. Top-level only — a `meta/` subdir inside `data/` would still
 /// be copied.
 const SKIP_TOP_LEVEL_DIRS: &[&str] = &[
-    "export", // `usagi export` artifacts (.zip, .usagi)
-    "meta",   // LSP stubs (Usagi-specific)
+    "export", // `nekomata export` artifacts (.zip, .nekomata)
+    "meta",   // LSP stubs (Nekomata-specific)
     ".git",   // VCS
 ];
 
@@ -135,7 +135,7 @@ fn walk_and_port(
         let dst_path = dst_root.join(rel);
         let ft = entry.file_type().map_err(|e| format!("file_type: {e}"))?;
         if ft.is_dir() {
-            // Skip Usagi-specific dirs at the project root.
+            // Skip Nekomata-specific dirs at the project root.
             if path.parent() == Some(root)
                 && let Some(name) = path.file_name().and_then(|n| n.to_str())
                 && SKIP_TOP_LEVEL_DIRS.contains(&name)
@@ -148,7 +148,7 @@ fn walk_and_port(
         } else if ft.is_file() {
             port_file(&path, &dst_path, rel, stats)?;
         }
-        // Symlinks: skip; Usagi projects don't use them and following
+        // Symlinks: skip; Nekomata projects don't use them and following
         // would complicate the loop with little upside.
     }
     Ok(())
@@ -171,10 +171,10 @@ fn port_file(src: &Path, dst: &Path, rel: &Path, stats: &mut Stats) -> Result<()
         }
         scan_for_warnings(&transformed, &rel_str, &mut stats.warnings);
         if is_main {
-            // Prepend `require "usagi_shim"` so the shim takes over
+            // Prepend `require "nekomata_shim"` so the shim takes over
             // Love's callbacks.
             let mut out = Vec::with_capacity(transformed.len() + 32);
-            out.extend_from_slice(b"require \"usagi_shim\"\n\n");
+            out.extend_from_slice(b"require \"nekomata_shim\"\n\n");
             out.extend_from_slice(&transformed);
             out
         } else {
@@ -332,14 +332,14 @@ mod tests {
         run(src.to_str().unwrap(), dst.to_str().unwrap()).unwrap();
 
         assert!(dst.join("main.lua").exists());
-        assert!(dst.join("usagi_shim.lua").exists());
+        assert!(dst.join("nekomata_shim.lua").exists());
         assert!(dst.join("conf.lua").exists());
         // No source font.png → default monogram should land.
         assert!(dst.join("font.png").exists());
 
         let main = fs::read_to_string(dst.join("main.lua")).unwrap();
         assert!(
-            main.starts_with("require \"usagi_shim\""),
+            main.starts_with("require \"nekomata_shim\""),
             "main.lua should start with require; got:\n{main}"
         );
     }
@@ -382,7 +382,7 @@ mod tests {
     }
 
     #[test]
-    fn skips_top_level_usagi_dirs() {
+    fn skips_top_level_nekomata_dirs() {
         let tmp = tempdir().unwrap();
         let src = tmp.path().join("src");
         fs::create_dir_all(src.join("export")).unwrap();
@@ -390,7 +390,7 @@ mod tests {
         fs::create_dir_all(src.join(".git")).unwrap();
         fs::write(src.join("main.lua"), b"function _draw() end\n").unwrap();
         fs::write(src.join("export/build.zip"), b"ZIP").unwrap();
-        fs::write(src.join("meta/usagi.lua"), b"-- stubs").unwrap();
+        fs::write(src.join("meta/nekomata.lua"), b"-- stubs").unwrap();
         fs::write(src.join(".git/HEAD"), b"ref").unwrap();
 
         let dst = tmp.path().join("dst");

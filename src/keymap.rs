@@ -89,7 +89,7 @@ fn parse(value: &serde_json::Value) -> Keymap {
 
 /// Persists the keymap. Native writes are atomic (tempfile + rename);
 /// web routes through the shared localStorage shim under
-/// `usagi.keymap.<game_id>`.
+/// `neko.keymap.<game_id>`.
 pub fn write(game_id: &GameId, keymap: &Keymap) -> std::io::Result<()> {
     let mut overrides = serde_json::Map::new();
     for (i, slot) in keymap.overrides.iter().enumerate() {
@@ -137,12 +137,12 @@ fn write_blob(game_id: &GameId, body: &str) -> std::io::Result<()> {
 
 #[cfg(target_os = "emscripten")]
 fn read_blob(game_id: &GameId) -> std::io::Result<Option<String>> {
-    crate::save::kv_read(&format!("usagi.keymap.{}", game_id.as_str()))
+    crate::save::kv_read(&format!("neko.keymap.{}", game_id.as_str()))
 }
 
 #[cfg(target_os = "emscripten")]
 fn write_blob(game_id: &GameId, body: &str) -> std::io::Result<()> {
-    crate::save::kv_write(&format!("usagi.keymap.{}", game_id.as_str()), body)
+    crate::save::kv_write(&format!("neko.keymap.{}", game_id.as_str()), body)
 }
 
 /// Stable canonical label for a key, layout-independent. Returns `None`
@@ -392,7 +392,7 @@ mod tests {
 
     #[test]
     fn load_returns_default_for_missing_game_id() {
-        let gid = GameId::resolve(Some("com.usagiengine.test-missing-keymap"), None, None);
+        let gid = GameId::resolve(Some("com.nekomata.test-missing-keymap"), None, None);
         let k = load(&gid);
         assert_eq!(k, Keymap::default());
     }

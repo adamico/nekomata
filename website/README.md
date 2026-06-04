@@ -13,7 +13,7 @@ Boot up the dev server at http://localhost:8008: `deno task dev`
 
 `install.sh` and `install.ps1` are served as `text/plain` from `/install.sh` and
 `/install.ps1`. Both resolve the latest GitHub release, verify its SHA-256, and
-install to `~/.usagi/bin/usagi` (or `%USERPROFILE%\.usagi\bin\usagi.exe` on
+install to `~/.neko/bin/nekomata` (or `%USERPROFILE%\.neko\bin\neko.exe` on
 Windows).
 
 ```

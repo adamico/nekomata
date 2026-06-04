@@ -1,16 +1,16 @@
-<img alt="Usagi Logo: pixel art bunny, Usagi Engine - Rapid 2D Prototyping" src="/website/card-logo.png" />
+<img alt="Nekomata Logo: pixel art bunny, Nekomata Engine - Rapid 2D Prototyping" src="/website/card-logo.png" />
 
-# Usagi - Simple 2D Game Engine for Rapid Prototyping
+# Nekomata - Simple 2D Game Engine for Rapid Prototyping
 
-Usagi is a 2D game engine for making pixel art games in **Lua** 5.5. It features
+Nekomata is a 2D game engine for making pixel art games in **Lua** 5.5. It features
 live reload, single-command cross-platform export, and a pause menu with input
 remapping built in.
 
-Usagi is free software made by [Brett Chalupa](https://brettmakesgames.com) and
+Nekomata is free software made by [Brett Chalupa](https://brettmakesgames.com) and
 dedicated to the public domain.
 [Support development of the engine by buying me a coffee.](https://www.buymeacoffee.com/brettchalupa)
 
-<video controls crossorigin="anonymous" type="video/mp4" src="https://assets.brettchalupa.com/usagi.mp4"></video>
+<video controls crossorigin="anonymous" type="video/mp4" src="https://assets.brettchalupa.com/neko.mp4"></video>
 
 **Links:** [usagiengine.com](https://usagiengine.com),
 [Discord](https://usagiengine.com/discord),
@@ -33,19 +33,19 @@ irm https://usagiengine.com/install.ps1 | iex
 ```
 
 The installer fetches the latest release from GitHub, verifies its SHA-256
-checksum, installs `usagi` to `~/.usagi/bin/` (or `%USERPROFILE%\.usagi\bin\` on
+checksum, installs `nekomata` to `~/.neko/bin/` (or `%USERPROFILE%\.neko\bin\` on
 Windows), and adds it to `PATH`.
 
 **Homebrew (package manager):**
 
 ```
-brew tap brettchalupa/usagi https://github.com/brettchalupa/usagi
-brew install usagi
+brew tap brettchalupa/nekomata https://github.com/brettchalupa/nekomata
+brew install nekomata
 ```
 
 Manual download:
-[GitHub Releases](https://github.com/brettchalupa/usagi/releases/latest) or
-[itch.io](https://brettchalupa.itch.io/usagi)
+[GitHub Releases](https://github.com/brettchalupa/nekomata/releases/latest) or
+[itch.io](https://brettchalupa.itch.io/nekomata)
 
 Latest release: **v1.0.0**.
 
@@ -55,9 +55,9 @@ Latest release: **v1.0.0**.
 
 ## Features
 
-- **Live reload.** `usagi dev` watches your code and assets; saves apply without
+- **Live reload.** `nekomata dev` watches your code and assets; saves apply without
   losing game state. Tweak a sprite in your editor and see it update instantly.
-- **One-command export.** `usagi export` packages your game for Linux, macOS,
+- **One-command export.** `nekomata export` packages your game for Linux, macOS,
   Windows, and the web.
 - **Pause menu, free.** Built-in pause menu with sfx and music volume,
   fullscreen toggle, and per-game keyboard + gamepad remapping.
@@ -72,45 +72,45 @@ Bring your own sound effects, sprite editor, and music tools.
 
 ![Menu preview showing Continue, Settings, Clear Save Data, Reset Game, and Quit options](/website/menu.png)
 
-## Hello, Usagi
+## Hello, Nekomata
 
 Bootstrap a project and start it in dev mode:
 
 ```sh
-usagi init my_game
+nekomata init my_game
 cd my_game
-usagi dev
+nekomata dev
 ```
 
 `init` writes `main.lua` (with `_init` / `_update` / `_draw` stubs),
-`.luarc.json` for Lua LSP support, `.gitignore`, `meta/usagi.lua` (API type
-stubs), and `USAGI.md` (a copy of these docs).
+`.luarc.json` for Lua LSP support, `.gitignore`, `meta/nekomata.lua` (API type
+stubs), and `NEKOMATA.md` (a copy of these docs).
 
 Edit `main.lua`, save, and the running game picks up the change without
-restarting or losing state. Drawing "Hello, Usagi!" looks like:
+restarting or losing state. Drawing "Hello, Nekomata!" looks like:
 
 ```lua
 function _draw(_dt)
   gfx.clear(gfx.COLOR_BLACK)
-  gfx.text("Hello, Usagi!", 10, 10, gfx.COLOR_WHITE)
+  gfx.text("Hello, Nekomata!", 10, 10, gfx.COLOR_WHITE)
 end
 ```
 
-## Updating Usagi
+## Updating Nekomata
 
-Replace the `usagi` binary with a newer release, or run `usagi update` to fetch
-the latest. Then run `usagi refresh` inside a project to refresh the LSP type
-stubs and embedded docs (`meta/usagi.lua`, `.luarc.json`, `USAGI.md`). It won't
+Replace the `nekomata` binary with a newer release, or run `nekomata update` to fetch
+the latest. Then run `nekomata refresh` inside a project to refresh the LSP type
+stubs and embedded docs (`meta/nekomata.lua`, `.luarc.json`, `NEKOMATA.md`). It won't
 touch `main.lua`.
 
 ## Feedback and Issues
 
-Open a [GitHub issue](https://github.com/brettchalupa/usagi/issues/new/choose)
+Open a [GitHub issue](https://github.com/brettchalupa/nekomata/issues/new/choose)
 for feedback, requests, and bugs. Search first to avoid duplicates.
 
 ## Goals and non-goals
 
-Usagi is for rapid 2D pixel-art prototyping in Lua. It's a great fit if you want
+Nekomata is for rapid 2D pixel-art prototyping in Lua. It's a great fit if you want
 to quickly try out an idea, if you're new to game programming, if you've hit
 Pico-8's token limit, or if you want something simpler than Love2D.
 
@@ -122,7 +122,7 @@ of your way.
 
 ## Project Layout
 
-An Usagi game is either a single `.lua` file or a directory with a `main.lua` in
+An Nekomata game is either a single `.lua` file or a directory with a `main.lua` in
 it. Additional `.lua` files anywhere under the project root can be loaded with
 stock Lua's `require`. Optional assets live alongside the source code. Here's
 what a folder structure could look like for a multi-file project:
@@ -132,11 +132,11 @@ my_game/
   main.lua           -- required: your game's entry point
   sprites.png        -- optional: 16×16 sprite sheet (PNG with alpha)
   palette.png        -- optional: custom palette (1px tall, one color per pixel)
-  font.png           -- optional: custom font (bake with `usagi font bake`)
+  font.png           -- optional: custom font (bake with `nekomata font bake`)
   enemies.lua        -- optional: require "enemies"
   data/
-    level.json       -- optional: JSON data, loadable with `usagi.read_json("level.json")
-    dialog.txt       -- optional: text data, loadable with `usagi.read_text("dialog.txt")
+    level.json       -- optional: JSON data, loadable with `neko.read_json("level.json")
+    dialog.txt       -- optional: text data, loadable with `neko.read_text("dialog.txt")
   scenes/
     main_menu.lua    -- optional: require "scenes.main_menu" - source code can be in folders
   sfx/               -- optional: .wav files, file stems become sfx names
@@ -153,23 +153,23 @@ my_game/
 `require "name"` resolves to `name.lua` in the project root, falling back to
 `name/init.lua` if that misses. Dotted names (`require "world.tiles"`) become
 slash-separated paths. The same lookup works inside a fused / exported build, so
-multi-file projects ship as a single binary or `.usagi` with no extra config.
+multi-file projects ship as a single binary or `.neko` with no extra config.
 
 Run with:
 
-- `usagi init path/to/new_game` bootstraps a project (main.lua stub,
-  `.luarc.json`, `.gitignore`, LSP stubs, `USAGI.md` docs).
-- `usagi dev path/to/my_game` for live-reload development (script, sprites, and
+- `nekomata init path/to/new_game` bootstraps a project (main.lua stub,
+  `.luarc.json`, `.gitignore`, LSP stubs, `NEKOMATA.md` docs).
+- `nekomata dev path/to/my_game` for live-reload development (script, sprites, and
   sfx reload on save; [Reset](#reset) re-runs `_init`).
-- `usagi run path/to/my_game` to run without live-reload.
-- `usagi tools [path]` opens the Usagi tools window (jukebox, tile picker). See
+- `nekomata run path/to/my_game` to run without live-reload.
+- `nekomata tools [path]` opens the Nekomata tools window (jukebox, tile picker). See
   the **Tools** section below.
-- `usagi export path/to/my_game` packages a game for distribution: zips for
-  Linux, macOS, Windows, and the web, plus a portable `.usagi` bundle. See the
+- `nekomata export path/to/my_game` packages a game for distribution: zips for
+  Linux, macOS, Windows, and the web, plus a portable `.neko` bundle. See the
   **Export** section below.
 
-You can also run Usagi commands without a path to have them run in the current
-directory, like `usagi dev` or `usagi export`.
+You can also run Nekomata commands without a path to have them run in the current
+directory, like `nekomata dev` or `nekomata export`.
 
 ## Lua API
 
@@ -183,8 +183,8 @@ The canonical game-state container is `State`, set inside `_init`. Module
 imports kept as globals are `Player = require("player")`. The shipped
 `.luarc.json` enables `lowercase-global`, so any unguarded lowercase assignment
 at file scope is flagged as an accidental missing `local`. Engine API (`gfx`,
-`input`, `sfx`, `music`, `usagi`) stays lowercase and is exempt from the lint
-via `meta/usagi.lua`.
+`input`, `sfx`, `music`, `nekomata`) stays lowercase and is exempt from the lint
+via `meta/nekomata.lua`.
 
 [View the Lua 5.5 docs for full language reference.](https://www.lua.org/manual/5.5/)
 
@@ -193,23 +193,23 @@ via `meta/usagi.lua`.
 ```lua
 -- Engine info / config
 
-usagi.GAME_W
-usagi.GAME_H
-usagi.SPRITE_SIZE
-usagi.PLATFORM -- "web" | "macos" | "linux" | "windows" | "unknown"
-usagi.IS_DEV
-usagi.elapsed
-usagi.measure_text(text)
-usagi.save(t)
-usagi.load()
-usagi.read_json(path) -- read data/<path> as a Lua table
-usagi.read_text(path) -- read data/<path> as a string
-usagi.to_json(t) -- serialize a Lua table to a JSON string (same shape rules as usagi.save)
-usagi.menu_item(label, callback) -- up to 3; callback `return true` keeps menu open
-usagi.clear_menu_items()
-usagi.toggle_fullscreen() -- flips fullscreen, returns the new state as bool
-usagi.is_fullscreen()
-usagi.quit() -- terminate the main loop (no-op visually on web)
+neko.GAME_W
+neko.GAME_H
+neko.SPRITE_SIZE
+neko.PLATFORM -- "web" | "macos" | "linux" | "windows" | "unknown"
+neko.IS_DEV
+neko.elapsed
+neko.measure_text(text)
+neko.save(t)
+neko.load()
+neko.read_json(path) -- read data/<path> as a Lua table
+neko.read_text(path) -- read data/<path> as a string
+neko.to_json(t) -- serialize a Lua table to a JSON string (same shape rules as neko.save)
+neko.menu_item(label, callback) -- up to 3; callback `return true` keeps menu open
+neko.clear_menu_items()
+neko.toggle_fullscreen() -- flips fullscreen, returns the new state as bool
+neko.is_fullscreen()
+neko.quit() -- terminate the main loop (no-op visually on web)
 
 -- Lifecycle callbacks
 
@@ -354,7 +354,7 @@ util.circ_rect_overlap(c, r)
 
 ### Compound assignment operators
 
-Usagi runs each `.lua` source through a tiny preprocessor before handing it to
+Nekomata runs each `.lua` source through a tiny preprocessor before handing it to
 the Lua VM, adding compound assignment sugar:
 
 | operator | rewrite     |
@@ -374,12 +374,12 @@ Limitations: the rewrite is line-anchored, so `if cond then x += 1 end` is left
 as-is (use longhand). The LHS is duplicated verbatim, so `t[f()] += 1` calls
 `f()` twice.
 
-The included `.luarc.json` from `usagi init` declares these as nonstandard
+The included `.luarc.json` from `nekomata init` declares these as nonstandard
 symbols so the lua-language-server does not underline them as syntax errors.
 
 ### Callbacks
 
-Define any of these as globals for Usagi to call them:
+Define any of these as globals for Nekomata to call them:
 
 - `_init()` — once at start, and on [Reset](#reset). Initialize `State` (and any
   other cross-frame globals) here.
@@ -395,9 +395,9 @@ Supported fields:
 - `name`: display name. Drives the window title bar, the macOS `.app` bundle
   directory (`Sprite Example.app`), the Info.plist `CFBundleName` /
   `CFBundleDisplayName`, and (after slugging to ASCII kebab-case) the archive
-  filenames + Linux/Windows binary names produced by `usagi export`. Defaults to
+  filenames + Linux/Windows binary names produced by `nekomata export`. Defaults to
   the project directory name (`examples/spr/main.lua` → "spr"); falls back to
-  "Usagi" if no path is available.
+  "Nekomata" if no path is available.
 - `pixel_perfect` (default `false`): when `true`, the game renders at integer
   scale multiples only (1×, 2×, 3×, ...) with black letterbox bars filling any
   leftover window space. When `false`, the game scales at any factor that fits
@@ -409,20 +409,20 @@ Supported fields:
 - `game_id`: reverse-DNS string like `com.brettmakesgames.snake`, namespaces
   save data and the macOS bundle identifier. Optional.
 - `icon`: 1-based tile index into `sprites.png`, used as the window icon and (on
-  `usagi export --target macos`) the `.app` icon. Optional, defaults to Usagi
+  `nekomata export --target macos`) the `.app` icon. Optional, defaults to Nekomata
   bunny.
 - `sprite_size` (default `16`): side length, in pixels, of one cell in
   `sprites.png`. Drives `gfx.spr` indexing, the tilepicker tool's grid, and the
   window-icon slicer. Your `sprites.png` must use a multiple of this value on
   both axes; the window icon falls back to the default when the layout doesn't
-  fit. The value also flows into `usagi.SPRITE_SIZE` so Lua code can read the
+  fit. The value also flows into `neko.SPRITE_SIZE` so Lua code can read the
   active cell size. Optional.
 - `game_width` (default `320`) and `game_height` (default `180`): override the
   game's render resolution. The internal render target is sized to these
   dimensions; the window upscales to fit, preserving aspect ratio. Tested range
   is roughly 320x180 to 640x360. Outside that, the pause-menu and tools UI are
   pixel-fixed and may overflow at very small sizes or look sparse at very large
-  ones. Sprite size (`usagi.SPRITE_SIZE`, 16) and the bundled font (5x7) don't
+  ones. Sprite size (`neko.SPRITE_SIZE`, 16) and the bundled font (5x7) don't
   scale with the resolution, so a 1280x720 game has tiny sprites and tiny text
   relative to the screen. The web export templates the canvas backing-store and
   aspect ratio from the configured resolution, so non-16:9 / non-default games
@@ -431,10 +431,10 @@ Supported fields:
 - `pause_menu` (default `true`): when `true`, the engine intercepts Esc / P /
   Enter / gamepad Start to open the built-in pause overlay. Set to `false` and
   those keys flow through to user code so the game can roll its own menu with
-  `usagi.menu_item`, `usagi.toggle_fullscreen`, `usagi.quit`, and the
+  `neko.menu_item`, `neko.toggle_fullscreen`, `neko.quit`, and the
   `input.key_*` APIs. Disabling also turns off the keyboard remap UI, the Input
   Tester, and gamepad-driven menu nav (sub-views of the same overlay), and
-  `usagi.menu_item` registrations no longer render. Suitable for keyboard-driven
+  `neko.menu_item` registrations no longer render. Suitable for keyboard-driven
   prototypes. Optional.
 
 ```lua
@@ -453,8 +453,8 @@ end
 ```
 
 `icon` (optional) is a 1-based tile index into your `sprites.png`, same indexing
-as `gfx.spr`. Omitted, the embedded Usagi bunny is used. The chosen tile is
-applied to the game window on Linux/Windows. At `usagi export --target macos`
+as `gfx.spr`. Omitted, the embedded Nekomata bunny is used. The chosen tile is
+applied to the game window on Linux/Windows. At `nekomata export --target macos`
 time the same tile is scaled up and packed into `Resources/AppIcon.icns` inside
 the `.app`, which is what the macOS Dock/Finder pick up.
 
@@ -504,7 +504,7 @@ palette slot indices `1..16`; use the named constants.
   line height; see Credits below). Renders the engine's default Latin/Cyrillic/
   Greek glyph set, or your custom font if a `font.png` is present at the project
   root (see "Custom fonts" below). To measure text dimensions, use
-  `usagi.measure_text` — it lives on `usagi` rather than `gfx` because
+  `neko.measure_text` — it lives on `nekomata` rather than `gfx` because
   measurement is a pure utility (no render side-effect) and is callable from any
   callback, including `_init`.
 - `gfx.text_ex(text, x, y, scale, rotation, color, alpha)` — extended `text`:
@@ -595,7 +595,7 @@ Behavior:
   the existing "unknown color" sentinel. If your palette has 8 colors,
   `gfx.COLOR_RED` (slot 9) and higher will be magenta. Define your own constants
   in Lua for non-default palettes.
-- Bundled into `usagi export` automatically when present.
+- Bundled into `nekomata export` automatically when present.
 - Custom color palettes do not apply to the Pause menu colors.
 
 **Recommended pattern: name your own slots when using a custom color palette.**
@@ -622,13 +622,13 @@ one click ("Edit → Preferences → Palette → Load"), so the same file drives
 your engine colors and the swatches you paint with.
 
 See
-[`examples/palette_swap`](https://github.com/brettchalupa/usagi/tree/main/examples/palette_swap)
+[`examples/palette_swap`](https://github.com/brettchalupa/nekomata/tree/main/examples/palette_swap)
 for a runnable demo (ships sweetie16, uses a `COLOR` table for its named slots).
 
 #### Custom fonts (`font.png`)
 
 Put a `font.png` at your project root to override the bundled monogram font used
-by `gfx.text` / `gfx.text_ex` / `usagi.measure_text`. The PNG is a baked glyph
+by `gfx.text` / `gfx.text_ex` / `neko.measure_text`. The PNG is a baked glyph
 atlas with metadata embedded as a zTXt chunk (see "Baking" below).
 
 Scope of the override is intentionally narrow:
@@ -638,30 +638,30 @@ Scope of the override is intentionally narrow:
 - **Engine UI uses the bundled font.** Pause menu, FPS overlay, error overlay,
   tools window. So a wildly-sized custom font can't break engine layout.
 
-The font's natural line height drives `usagi.measure_text` and the per-glyph
+The font's natural line height drives `neko.measure_text` and the per-glyph
 positioning, so a smaller custom font (e.g., Misaki Gothic 8×8) renders at 8 px
 and a larger one (Silver 5×9) renders at 21 px, both crisp at integer scales.
 
 **Baking a font:**
 
 ```bash
-usagi font bake <font.ttf> <size>
+nekomata font bake <font.ttf> <size>
 ```
 
 Examples:
 
 ```bash
 # Drop into the current project (writes font.png in current working directory by default)
-usagi font bake my_font.ttf 12
+nekomata font bake my_font.ttf 12
 
 # Skip the kanji block for a font that covers it
-usagi font bake misaki_gothic.ttf 8 --scripts all,-cjk
+nekomata font bake misaki_gothic.ttf 8 --scripts all,-cjk
 
 # Korean-only atlas (smaller output for a game that doesn't need other scripts)
-usagi font bake silver.ttf 18 --scripts latin,latin-ext,punct,korean
+nekomata font bake silver.ttf 18 --scripts latin,latin-ext,punct,korean
 
 # Write to a specific path
-usagi font bake silver.ttf 18 --out my_proj/font.png
+nekomata font bake silver.ttf 18 --out my_proj/font.png
 ```
 
 Behavior:
@@ -691,7 +691,7 @@ Behavior:
 Behavior of the project drop-in:
 
 - Missing `font.png` → engine uses the bundled monogram font (current default).
-- Bundled into `usagi export` automatically when present.
+- Bundled into `nekomata export` automatically when present.
 
 **Asian-language support:** the bundled monogram font covers Latin / Cyrillic /
 partial Greek but no CJK. For Japanese, Chinese, or Korean text, grab a pixel
@@ -700,12 +700,12 @@ font that covers the scripts you need and bake it:
 ```bash
 # Silver: 5x9-ish with broad European + ~8k CJK ideographs + ~2k Hangul.
 # Download from https://poppyworks.itch.io/silver (CC-BY-4.0).
-usagi font bake Silver.ttf 18
+nekomata font bake Silver.ttf 18
 # Drop the resulting font.png next to your project's main.lua.
 ```
 
 See
-[`examples/custom_font`](https://github.com/brettchalupa/usagi/tree/main/examples/custom_font)
+[`examples/custom_font`](https://github.com/brettchalupa/nekomata/tree/main/examples/custom_font)
 for a working Silver-based demo that renders English, Cyrillic, Greek, Japanese,
 and Korean on the same screen.
 
@@ -717,7 +717,7 @@ differs from the source size:
 
 ```lua
 -- Draw sprite index 1 (16×16) at 2x scale at (x, y).
-local sz = usagi.SPRITE_SIZE
+local sz = neko.SPRITE_SIZE
 gfx.sspr_ex(0, 0, sz, sz, x, y, sz * 2, sz * 2, false, false, 0, gfx.COLOR_TRUE_WHITE, 1.0)
 ```
 
@@ -816,9 +816,9 @@ gfx.text("Press " .. btn .. " to jump", 10, 10, gfx.COLOR_WHITE)
 - `input.mouse()` — returns `x, y` for the cursor in game-space pixels (so the
   values line up with `gfx.*` coords regardless of window size or pixel-perfect
   scaling). When the cursor sits over the letterbox bars the values fall outside
-  `0..usagi.GAME_W` / `0..usagi.GAME_H`, so a bounds check is the idiomatic way
+  `0..neko.GAME_W` / `0..neko.GAME_H`, so a bounds check is the idiomatic way
   to detect "cursor is off the play area." See
-  [`examples/mouse`](https://github.com/brettchalupa/usagi/blob/main/examples/mouse/main.lua).
+  [`examples/mouse`](https://github.com/brettchalupa/nekomata/blob/main/examples/mouse/main.lua).
 - `input.mouse_held(button)` — true while `button` is held.
 - `input.mouse_pressed(button)` — true the frame `button` first went down.
 - `input.mouse_released(button)` — true the frame `button` first went up.
@@ -852,7 +852,7 @@ for keyboard-and-mouse-only games, you can read raw keyboard state by key:
 - `input.key_released(key)` — true the frame `key` first went up.
 
 ```lua
-if usagi.IS_DEV and input.key_pressed(input.KEY_F1) then
+if neko.IS_DEV and input.key_pressed(input.KEY_F1) then
   State.show_debug = not State.show_debug
 end
 ```
@@ -870,13 +870,13 @@ function keys `F1`–`F12`, `SPACE`, `ENTER`, `ESCAPE`, `TAB`, `BACKSPACE`,
 `EQUAL`, `LBRACKET`, `RBRACKET`, `BACKSLASH`, `SEMICOLON`, `APOSTROPHE`,
 `COMMA`, `PERIOD`, `SLASH`). Numpad and the navigation cluster
 (Insert/Home/End/PgUp/PgDn) aren't exposed.
-[Open an issue](https://github.com/brettchalupa/usagi/issues/new) or submit a PR
+[Open an issue](https://github.com/brettchalupa/nekomata/issues/new) or submit a PR
 if you need them.
 
 Raw gamepad reads (analog sticks, triggers, individual face buttons by index)
 are intentionally not exposed. The abstract `input.held(input.BTN1)` family
 covers gamepad input; if you need finer-grained control than that, you've likely
-outgrown Usagi. Fork the engine or use Love2D!
+outgrown Nekomata. Fork the engine or use Love2D!
 
 ### `sfx`
 
@@ -1028,44 +1028,44 @@ instead of a confusing nil-arithmetic explosion deep inside the helper.
 - `util.circ_overlap(a, b)` — circle-vs-circle. Tangent circles don't overlap.
 - `util.circ_rect_overlap(c, r)` — circle-vs-rect via closest-point method.
 
-### `usagi`
+### `nekomata`
 
 Engine-level info.
 
-- `usagi.GAME_W`, `usagi.GAME_H` — game render dimensions (320, 180).
-- `usagi.SPRITE_SIZE` — side length, in pixels, of one cell in `sprites.png`
+- `neko.GAME_W`, `neko.GAME_H` — game render dimensions (320, 180).
+- `neko.SPRITE_SIZE` — side length, in pixels, of one cell in `sprites.png`
   (default 16, set via `_config().sprite_size`). Use it for tile-grid math
   instead of hardcoding 16:
-  `gfx.spr(idx, col * usagi.SPRITE_SIZE, row * usagi.SPRITE_SIZE)`.
-- `usagi.IS_DEV` — `true` when running under `usagi dev`; `false` under
-  `usagi run` and inside exported binaries. Useful for gating debug overlays,
+  `gfx.spr(idx, col * neko.SPRITE_SIZE, row * neko.SPRITE_SIZE)`.
+- `neko.IS_DEV` — `true` when running under `nekomata dev`; `false` under
+  `nekomata run` and inside exported binaries. Useful for gating debug overlays,
   dev menus, verbose logging:
 
   ```lua
-  if usagi.IS_DEV then
+  if neko.IS_DEV then
     gfx.text("debug", 0, 0, gfx.COLOR_GREEN)
   end
   ```
 
-- `usagi.elapsed` — wall-clock seconds since the session started, updated once
+- `neko.elapsed` — wall-clock seconds since the session started, updated once
   per frame before `_update`. Frame-stable (every read in one frame returns the
   same value). Survives [Reset](#reset); track your own counter from `_init` if
   you need a per-run timer.
-- `usagi.measure_text(text)` — returns two values, `width, height` in pixels,
+- `neko.measure_text(text)` — returns two values, `width, height` in pixels,
   for `text` rendered in the bundled font. Pure utility (no rendering); call it
   from `_init` to pre-compute layouts, or from `_update` / `_draw` for dynamic
   strings.
 
   ```lua
-  local w, h = usagi.measure_text("Game Over")
-  gfx.text("Game Over", (usagi.GAME_W - w) / 2, (usagi.GAME_H - h) / 2,
+  local w, h = neko.measure_text("Game Over")
+  gfx.text("Game Over", (neko.GAME_W - w) / 2, (neko.GAME_H - h) / 2,
            gfx.COLOR_WHITE)
   ```
 
-- `usagi.save(t)` — serialize a Lua table as JSON and persist it. Saves are
-  per-game (namespaced by `game_id` in `_config()`) so games made with usagi
+- `neko.save(t)` — serialize a Lua table as JSON and persist it. Saves are
+  per-game (namespaced by `game_id` in `_config()`) so games made with nekomata
   don't clobber each other.
-- `usagi.load()` — return the previously saved table, or `nil` on first run.
+- `neko.load()` — return the previously saved table, or `nil` on first run.
 
   ```lua
   function _config()
@@ -1073,12 +1073,12 @@ Engine-level info.
   end
 
   function _init()
-    State = usagi.load() or { score = 0, best = 0 }
+    State = neko.load() or { score = 0, best = 0 }
   end
 
   function _update(dt)
     -- ... gameplay updates State.score, State.best ...
-    usagi.save(State)  -- call whenever you want to persist
+    neko.save(State)  -- call whenever you want to persist
   end
   ```
 
@@ -1089,7 +1089,7 @@ Engine-level info.
   - Linux: `~/.local/share/<game_id>/save.json`
   - macOS: `~/Library/Application Support/<game_id>/save.json`
   - Windows: `%APPDATA%\<game_id>\save.json`
-  - Web: `localStorage`, key `usagi.save.<game_id>`
+  - Web: `localStorage`, key `neko.save.<game_id>`
 
   `game_id` is a reverse-DNS string like `com.brettmakesgames.snake`. It's
   required for save / load but optional for games that never persist anything.
@@ -1109,19 +1109,19 @@ Engine-level info.
 ### Loading game data: JSON and text
 
 Drop arbitrary game data (levels, dialog, tunable configs) under a `data/`
-directory at your project root. `usagi export` bundles the whole tree, so the
+directory at your project root. `nekomata export` bundles the whole tree, so the
 same paths resolve identically in dev and in exported builds.
 
-- `usagi.read_json(path)` — reads `data/<path>` as JSON and returns a Lua table.
+- `neko.read_json(path)` — reads `data/<path>` as JSON and returns a Lua table.
   JSON arrays come back as 1-indexed Lua arrays; JSON objects come back as
   tables with string keys. Errors loudly on malformed JSON, missing file, or
   non-UTF-8 bytes.
-- `usagi.read_text(path)` — reads `data/<path>` as a UTF-8 string. Use for
+- `neko.read_text(path)` — reads `data/<path>` as a UTF-8 string. Use for
   hand-rolled formats: CSV grids, dialog scripts, anything you want to parse
   yourself in Lua.
 
 Paths are forward-slash relative to `data/`. Nested subdirs are fine
-(`data/levels/01.json` → `usagi.read_json("levels/01.json")`). Backslashes,
+(`data/levels/01.json` → `neko.read_json("levels/01.json")`). Backslashes,
 absolute paths, and `..` segments are rejected at the vfs boundary so a
 malicious or buggy path can't escape `data/`.
 
@@ -1133,8 +1133,8 @@ end
 -- Read at the top of the chunk so live reload picks up edits to the JSON
 -- without needing F5. The script re-runs whenever any data file mtime
 -- changes, the same way it does for any .lua file.
-local levels = usagi.read_json("levels.json")
-local intro  = usagi.read_text("dialog/intro.txt")
+local levels = neko.read_json("levels.json")
+local intro  = neko.read_text("dialog/intro.txt")
 
 function _draw(_dt)
   gfx.clear(gfx.COLOR_BLACK)
@@ -1154,20 +1154,20 @@ simple-grid case (see `examples/level_from_csv/`).
 
 ### Encoding a Lua table as JSON
 
-`usagi.to_json(t)` returns a pretty-printed JSON string for any Lua table. It
-shares the validator with `usagi.save`, so the same shape rules apply: keys are
+`neko.to_json(t)` returns a pretty-printed JSON string for any Lua table. It
+shares the validator with `neko.save`, so the same shape rules apply: keys are
 all strings or a dense `1..n` integer array; functions, userdata, NaN, and
 cycles raise an error with a clear message.
 
 Useful when you want JSON without going through the save file: in-game devtools
 overlays, structured stdout logs, ad-hoc state inspection, or feeding data into
-another tool. Pair with `usagi.read_json` if you ever want to round-trip; reach
-for `usagi.dump` instead when you want a Lua table you could `require` or
+another tool. Pair with `neko.read_json` if you ever want to round-trip; reach
+for `neko.dump` instead when you want a Lua table you could `require` or
 forgiving pretty-print that tolerates cycles and mixed-key tables.
 
 ```lua
 local payload = { score = 200, run = { seed = 42, deaths = 1 } }
-print(usagi.to_json(payload))
+print(neko.to_json(payload))
 -- {
 --   "score": 200,
 --   "run": { "seed": 42, "deaths": 1 }
@@ -1216,7 +1216,7 @@ shake is suppressed under the "PAUSED" view, so nothing decays or rattles while
 the game is held.
 
 See
-[`examples/effect.lua`](https://github.com/brettchalupa/usagi/blob/main/examples/effect.lua)
+[`examples/effect.lua`](https://github.com/brettchalupa/nekomata/blob/main/examples/effect.lua)
 for a runnable demo (one key per primitive plus a combo button).
 
 ### Shaders (advanced)
@@ -1240,8 +1240,8 @@ API:
 function _init() gfx.shader_set("crt") end
 
 function _draw(_dt)
-  gfx.shader_uniform("u_time", usagi.elapsed)
-  gfx.shader_uniform("u_resolution", { usagi.GAME_W, usagi.GAME_H })
+  gfx.shader_uniform("u_time", neko.elapsed)
+  gfx.shader_uniform("u_resolution", { neko.GAME_W, neko.GAME_H })
   -- ... your normal gfx.* calls ...
 end
 ```
@@ -1265,8 +1265,8 @@ both variants of each.
 in-place. Cached uniforms are replayed onto the new shader. Compile errors print
 to the terminal and keep the previous shader live.
 
-**Bundling.** `usagi export` walks `shaders/` and includes every `.fs` / `.vs`
-in the bundle, so shaders work the same in `usagi dev`, `usagi run`, `.usagi`
+**Bundling.** `nekomata export` walks `shaders/` and includes every `.fs` / `.vs`
+in the bundle, so shaders work the same in `nekomata dev`, `nekomata run`, `.neko`
 files, and fused exes on every platform.
 
 **Captures don't include the shader.** F8 / Cmd+F screenshots and F9 / Cmd+G GIF
@@ -1295,7 +1295,7 @@ active palette's length render as a magenta sentinel.
 ### Randomness
 
 Lua's `math.random` is available as-is. Lua auto-seeds its PRNG at startup, so
-each run of `usagi dev` / `usagi run` (and each launch of an exported binary)
+each run of `nekomata dev` / `nekomata run` (and each launch of an exported binary)
 produces a fresh sequence. No engine call is needed before calling
 `math.random()`.
 
@@ -1306,13 +1306,13 @@ local f = math.random()         -- float in [0, 1)
 
 If you want a deterministic sequence (replays, tests, repeatable level
 generation) call stock Lua's `math.randomseed(n)` from `_init`. See
-[`examples/rng.lua`](https://github.com/brettchalupa/usagi/blob/main/examples/rng.lua)
+[`examples/rng.lua`](https://github.com/brettchalupa/nekomata/blob/main/examples/rng.lua)
 for a small demo.
 
 ### Coming from Pico-8?
 
 Check out
-[`./examples/pico8`](https://github.com/brettchalupa/usagi/tree/main/examples/pico8)
+[`./examples/pico8`](https://github.com/brettchalupa/nekomata/tree/main/examples/pico8)
 to see how you can drop in a `pico8.lua`, `require "pico8"`, and have a lot of
 the same functions as Pico-8.
 
@@ -1356,7 +1356,7 @@ spr(0, 20, 30)
   values stored in `settings.json` (both music and sfx default to `1.0` on first
   boot, then track whatever the player set via the pause menu). Settings live in
   the same per-game OS data dir as `save.json`; on web they're routed through
-  `localStorage` under `usagi.settings.<game_id>`.
+  `localStorage` under `neko.settings.<game_id>`.
 
 ### Writing Reload-Friendly Scripts
 
@@ -1380,20 +1380,20 @@ General advice: if you want something to persist across the live reload, put it
 into `State`. If you're tuning something and want to see it change
 automatically, leave it inline.
 
-The `.luarc.json` from `usagi init` enables the `lowercase-global` diagnostic to
+The `.luarc.json` from `nekomata init` enables the `lowercase-global` diagnostic to
 catch the most common footgun: forgetting `local` and accidentally creating a
 global named `score`, `timer`, etc. Capitalize anything you actually mean to
 make global; lowercase top-level assignments will warn.
 
 See
-[`examples/hello_usagi.lua`](https://github.com/brettchalupa/usagi/blob/main/examples/hello_usagi.lua)
+[`examples/hello_nekomata.lua`](https://github.com/brettchalupa/nekomata/blob/main/examples/hello_nekomata.lua)
 and
-[`examples/input.lua`](https://github.com/brettchalupa/usagi/blob/main/examples/input.lua)
+[`examples/input.lua`](https://github.com/brettchalupa/nekomata/blob/main/examples/input.lua)
 for some examples.
 
 ### Reset
 
-Usagi watches the running script file and re-executes it when you save. The new
+Nekomata watches the running script file and re-executes it when you save. The new
 `_update` and `_draw` take effect on the next frame. Your current game state can
 be **preserved** across the reload so you can tweak logic mid-play without
 losing progress.
@@ -1410,12 +1410,12 @@ What a reset clears:
 - In-flight engine effects: `effect.flash`, `effect.screen_shake`,
   `effect.hitstop`, `effect.slow_mo`. Cleared before `_init` runs so a fresh
   game can register new ones.
-- `usagi.menu_item` registrations from Lua. Re-register them inside `_init` if
+- `neko.menu_item` registrations from Lua. Re-register them inside `_init` if
   you use them.
 
 What a reset leaves alone:
 
-- `usagi.elapsed` keeps counting from session start. Track your own counter from
+- `neko.elapsed` keeps counting from session start. Track your own counter from
   `_init` for a per-run timer.
 - Music and sfx currently playing. Stop them in `_init` if you want silence on
   reset.
@@ -1426,31 +1426,31 @@ What a reset leaves alone:
   locals and globals you assign elsewhere persist across reset unless `_init`
   overwrites them.
 
-You can also make use of `usagi.IS_DEV` to set up your `State` on a reset to
+You can also make use of `neko.IS_DEV` to set up your `State` on a reset to
 keep you within a given scene or setup you want to refine quickly.
 
 ## Examples
 
-[View the examples on GitHub.](https://github.com/brettchalupa/usagi/tree/main/examples)
+[View the examples on GitHub.](https://github.com/brettchalupa/nekomata/tree/main/examples)
 
-There are a variety of examples exercising the full Usagi API that you can
+There are a variety of examples exercising the full Nekomata API that you can
 browse and adapt. Their source is all public domain, so do with them what you
 want.
 
 [Bomberfrog: Alpha](https://github.com/brettchalupa/bomberfrog/tree/alpha.1) is
-a finished shoot-em-up made with Usagi that you can reference or use as a
+a finished shoot-em-up made with Nekomata that you can reference or use as a
 starting point for your own game. It includes scene switching, dev-only
 functionality, score tracking, and more.
 
 [SokoWorld](https://github.com/brettchalupa/sokoworld) is a Sokoban puzzle game
-made with Usagi with custom level parsing code, scene switching, and save data
+made with Nekomata with custom level parsing code, scene switching, and save data
 tracking.
 
 ## Tools
 
-![Usagi tools window showing the TilePicker selected with monster sprites by Hexany Ives](./website/tools.png)
+![Nekomata tools window showing the TilePicker selected with monster sprites by Hexany Ives](./website/tools.png)
 
-`usagi tools [path]` opens a 1280×720 window with a tab bar for the available
+`nekomata tools [path]` opens a 1280×720 window with a tab bar for the available
 tools. The path is optional; pass a project directory (or a `.lua` file) to load
 its `sprites.png` and `sfx/` assets. Without a path the tools open with empty
 state.
@@ -1501,7 +1501,7 @@ inspecting state between runs without leaving the editor.
 - Save JSON is shown raw; the engine already pretty-prints it on write.
 - **R** or the **Refresh** button rereads the file from disk; the inspector
   doesn't auto-poll, so hit refresh after the running game has saved.
-- **Clear** deletes the save file. The next `usagi.load()` returns `nil`.
+- **Clear** deletes the save file. The next `neko.load()` returns `nil`.
 - **Open in File Manager** reveals the containing directory in the OS default
   file manager (`xdg-open` on Linux, `open` on macOS, `explorer` on Windows).
 
@@ -1512,10 +1512,10 @@ with the ability to click to copy the Lua value to your clipboard.
 
 ### Bring Your Own Tools
 
-Usagi doesn't include a sprite editor, sound effect generator, or music tracker.
+Nekomata doesn't include a sprite editor, sound effect generator, or music tracker.
 You can find assets to use on [opengameart.org](https://opengameart.org/) and
 [itch.io](https://itch.io) or make your own. Here are some tools worth checking
-out that work well with Usagi:
+out that work well with Nekomata:
 
 - **Sprite Editors**:
   - [Aseprite](https://www.aseprite.org/): an excellent pixel art editor
@@ -1529,75 +1529,75 @@ out that work well with Usagi:
 
 ## Export
 
-`usagi export <path>` packages a game for distribution. Default output is every
+`nekomata export <path>` packages a game for distribution. Default output is every
 platform plus a portable bundle:
 
 ```
-$ usagi export examples/snake
+$ nekomata export examples/snake
 $ tree export
 export
 ├── snake-linux.zip          # Linux x86_64 fused exe
 ├── snake-linux-aarch64.zip  # Linux arm64 fused exe (Pi, ARM SBCs, ARM handhelds)
 ├── snake-macos.zip          # macOS arm64 fused exe
 ├── snake-windows.zip        # Windows x86_64 fused exe
-├── snake-web.zip            # web export: index.html + usagi.{js,wasm} + game.usagi
-└── snake.usagi              # portable bundle (usagi run snake.usagi)
+├── snake-web.zip            # web export: index.html + nekomata.{js,wasm} + game.neko
+└── snake.neko              # portable bundle (nekomata run snake.neko)
 ```
 
 Or pick one with `--target`:
 
 ```
-$ usagi export examples/snake --target web
-$ usagi export examples/snake --target windows
-$ usagi export examples/snake --target bundle
+$ nekomata export examples/snake --target web
+$ nekomata export examples/snake --target windows
+$ nekomata export examples/snake --target bundle
 ```
 
 ### Cross-Platform Templates
 
-Non-host platforms come from "runtime templates" published alongside each Usagi
+Non-host platforms come from "runtime templates" published alongside each Nekomata
 release. The CLI fetches them on first use, caches them per-OS, and verifies
 each archive against its `sha256` sidecar before extracting.
 
-- **Cache**: Linux `~/.cache/usagi/templates/`, macOS
-  `~/Library/Caches/com.usagiengine.usagi/templates/`, Windows
-  `%LOCALAPPDATA%\usagiengine\usagi\cache\templates\`.
-- **Inspect / wipe**: `usagi templates list`, `usagi templates clear`.
+- **Cache**: Linux `~/.cache/nekomata/templates/`, macOS
+  `~/Library/Caches/com.nekomata.neko/templates/`, Windows
+  `%LOCALAPPDATA%\nekomata\nekomata\cache\templates\`.
+- **Inspect / wipe**: `nekomata templates list`, `nekomata templates clear`.
 - **Force re-download**: `--no-cache`.
-- **Mirror or fork**: set `USAGI_TEMPLATE_BASE` to override the default GitHub
+- **Mirror or fork**: set `NEKOMATA_TEMPLATE_BASE` to override the default GitHub
   Releases base URL.
 
 The host platform always works offline. Linux x86_64 running
-`usagi export --target linux` (or the linux slice of `--target all`) fuses
+`nekomata export --target linux` (or the linux slice of `--target all`) fuses
 against the running binary directly: no cache lookup, no network. First-time
 cross-platform export needs network; subsequent runs are offline.
 
 Override the template source explicitly:
 
-- `--template-path PATH/TO/usagi-<ver>-<os>.{tar.gz|zip}` to point at a local
+- `--template-path PATH/TO/nekomata-<ver>-<os>.{tar.gz|zip}` to point at a local
   archive. Skips verification and the cache.
-- `--template-url https://example.com/usagi-...` to fetch from an arbitrary URL.
+- `--template-url https://example.com/nekomata-...` to fetch from an arbitrary URL.
   Verification still runs (the URL must have a sibling `.sha256`).
 
 ### Building for Unsupported Platforms
 
-Usagi publishes binaries for Linux x86_64, Linux aarch64, macOS aarch64, Windows
+Nekomata publishes binaries for Linux x86_64, Linux aarch64, macOS aarch64, Windows
 x86_64, and web (wasm). If you're on a platform outside that set (macOS Intel,
 FreeBSD, etc.) the official downloads won't work, but you can build the engine
 from source and export games for yourself:
 
 1. Grab the source for the release you want. Either clone the repo and
    `git checkout v<version>` or download the source archive from the
-   [release page](https://github.com/brettchalupa/usagi/releases).
+   [release page](https://github.com/brettchalupa/nekomata/releases).
 2. Build with `cargo build --release`. See
    [DEVELOPING.md](DEVELOPING.md#dependencies) for platform prerequisites
    (Windows in particular needs vcpkg + zlib).
-3. Use the resulting binary at `target/release/usagi` to develop and export:
+3. Use the resulting binary at `target/release/nekomata` to develop and export:
 
    ```sh
-   target/release/usagi export path/to/game
+   target/release/nekomata export path/to/game
    ```
 
-On a host outside the published set, `usagi export` (default `--target all`)
+On a host outside the published set, `nekomata export` (default `--target all`)
 also produces a host-fuse zip named `<slug>-<os>-<arch>.zip` alongside the four
 published-platform zips. Use `--target host` if you want only that zip without
 fetching the cross-platform templates.
@@ -1608,7 +1608,7 @@ unsupported platforms, build the engine on each one.
 ### Web Shell
 
 The web export ships a default HTML page that hosts the canvas. To use a custom
-page, drop a `shell.html` next to your `main.lua` and `usagi export` picks it up
+page, drop a `shell.html` next to your `main.lua` and `nekomata export` picks it up
 automatically. Override per-build with `--web-shell PATH`.
 
 ### Notes
@@ -1620,25 +1620,25 @@ automatically. Override per-build with `--web-shell PATH`.
 - Live-reload is disabled in exported artifacts; [Reset](#reset) still re-runs
   `_init()`.
 - The fuse format is simple and additive: a magic footer at the end of the exe
-  points back to an appended bundle. A `.usagi` file is the same bundle bytes
-  without the footer; it runs on any platform via `usagi run`.
+  points back to an appended bundle. A `.neko` file is the same bundle bytes
+  without the footer; it runs on any platform via `nekomata run`.
 
 ## Porting to Love2D
 
-When a project outgrows Usagi (you want iOS / Android, four action buttons, the
+When a project outgrows Nekomata (you want iOS / Android, four action buttons, the
 full Love2D module surface), there's a one-shot port path to
 [Love2D](https://love2d.org) 11.5.
 
 ```sh
-usagi loveify path/to/your-game path/to/your-game-love
+nekomata loveify path/to/your-game path/to/your-game-love
 cd path/to/your-game-love
 love .
 ```
 
-`usagi loveify` walks the source dir, rewrites compound-assignment operators
+`nekomata loveify` walks the source dir, rewrites compound-assignment operators
 (`x += 1` → `x = x + (1)`) for LuaJIT compat, copies all assets verbatim, and
-drops in the Love shim runtime: `usagi_shim.lua` (~1800 lines of pure Lua that
-reimplements `gfx.*`, `input.*`, `sfx.*`, `music.*`, `usagi.*`, `util.*`,
+drops in the Love shim runtime: `nekomata_shim.lua` (~1800 lines of pure Lua that
+reimplements `gfx.*`, `input.*`, `sfx.*`, `music.*`, `nekomata.*`, `util.*`,
 `effect.*`, and the custom font.png + palette.png paths against Love's APIs)
 plus a `conf.lua` (suppresses Love's default 800×600 window so your
 `_config().game_width / game_height` apply at boot). If your source has no
@@ -1646,7 +1646,7 @@ custom `font.png`, the engine's bundled monogram font drops in too so `gfx.text`
 renders crisply out of the box. Refuses to overwrite an existing destination.
 
 This is meant to be a **one-time operation**. After porting, your game has
-"graduated" from Usagi: you keep your gameplay code, but you own the shim file
+"graduated" from Nekomata: you keep your gameplay code, but you own the shim file
 and the project layout, and future changes happen in your fork, not by
 re-running `loveify`. Edit the shim, gut it, replace it with idiomatic Love
 code, take it whatever direction your game needs.
@@ -1662,24 +1662,24 @@ code, take it whatever direction your game needs.
 
 **What's intentionally not carried over.** You reimplement these in your fork:
 
-- **Pause menu** (`usagi.menu_item` / `clear_menu_items`). The Lua calls are
+- **Pause menu** (`neko.menu_item` / `clear_menu_items`). The Lua calls are
   no-op stubs in the shim so a project that registers items doesn't fail to
   load, but no overlay renders.
-- **Input remapping** (the keymap / pad-map override system from `usagi tools`).
+- **Input remapping** (the keymap / pad-map override system from `nekomata tools`).
   Roll your own remap UI on top of the shim's default bindings.
 - **Shaders** (`gfx.shader_set` / `gfx.shader_uniform`). No-op stubs. Use Love's
   native shader API directly (`love.graphics.newShader` and friends).
 - **Synthesized sound** (`synth.*`). No-op stubs: `synth.sfx` / `synth.music`
-  return a voice id and every call is safe, but nothing sounds. Usagi mixes
+  return a voice id and every call is safe, but nothing sounds. Nekomata mixes
   synth voices on its audio thread, and a faithful real-time port (oscillators,
   envelopes, pitch slide, live retune, two volume buses) is a sizable subsystem.
   Reimplement with Love's audio APIs (`SoundData` +
   `love.audio.newQueueableSource`), or bake the patches to `.wav` and use
   `sfx.play`.
-- **Hot reload (F5).** Dev-loop feature that's Usagi-specific; shipped Love
+- **Hot reload (F5).** Dev-loop feature that's Nekomata-specific; shipped Love
   games don't reload.
 - **FPS overlay.** Roll your own with `love.timer.getFPS()` and `gfx.text`.
-- **`usagi tools`, `usagi export`, `usagi font bake`.** Usagi CLI, not runtime
+- **`nekomata tools`, `nekomata export`, `nekomata font bake`.** Nekomata CLI, not runtime
   APIs. Use Love's own packaging (`love --fused`,
   [love-release](https://github.com/MisterDA/love-release),
   [makelove](https://github.com/pfirsich/makelove)).
@@ -1689,15 +1689,15 @@ target. You'd run the port through
 [love.js](https://github.com/Davidobot/love.js) or whatever the current best
 fork is. The shim has no web-specific code (it doesn't use threading or other
 modules that break under emscripten), so in theory it should work, but it hasn't
-been tested. Use `usagi export --target web` if web is the primary need.
+been tested. Use `nekomata export --target web` if web is the primary need.
 
-The shim source is well-commented pure Lua at `<your-project>/usagi_shim.lua`.
-When you `usagi loveify`, it's now your code! Open it, read it, edit it. The
+The shim source is well-commented pure Lua at `<your-project>/nekomata_shim.lua`.
+When you `nekomata loveify`, it's now your code! Open it, read it, edit it. The
 original canonical copy lives in
-[`examples/loveify/`](https://github.com/brettchalupa/usagi/tree/main/examples/loveify)
-in the Usagi repo. Updates to the shim ship with new Usagi releases; once you've
+[`examples/loveify/`](https://github.com/brettchalupa/nekomata/tree/main/examples/loveify)
+in the Nekomata repo. Updates to the shim ship with new Nekomata releases; once you've
 ported, you're on your own copy and that's the intended outcome. You can keep
-using the Usagi API if you want, extend it, or move away from it. It's totally
+using the Nekomata API if you want, extend it, or move away from it. It's totally
 up to you.
 
 ## Debugging
@@ -1707,10 +1707,10 @@ into `_update` or `_draw` with the value you care about, save, and watch it tick
 in the terminal while the game keeps running.
 
 For tables, stock `print(my_table)` shows something like `table: 0x55a...` which
-isn't useful. Use `usagi.dump(t)` to get a recursive pretty-print of any value:
+isn't useful. Use `neko.dump(t)` to get a recursive pretty-print of any value:
 
 ```lua
-print(usagi.dump(state))
+print(neko.dump(state))
 ```
 
 Tables are recursed with sorted keys; arrays render in order; cycles show as
@@ -1723,7 +1723,7 @@ Other Lua tools worth knowing:
   "how did we get here?" questions.
 - `assert(cond, msg)` raises an error when `cond` is falsy. A cheap way to guard
   invariants: `assert(player, "player is nil in _update")`.
-- `error(msg)` raises an error directly. In `usagi dev` it propagates to the
+- `error(msg)` raises an error directly. In `nekomata dev` it propagates to the
   in-game error overlay (the red screen with the traceback), so you can stop the
   world when state is clearly wrong rather than chase a quiet corruption several
   frames later.
@@ -1759,26 +1759,26 @@ distinct so the diagnostics stream doesn't get buried under raylib's per-frame
 output. Set both when you need everything:
 
 ```
-USAGI_VERBOSE=1 USAGI_RAYLIB_VERBOSE=1 usagi dev path/to/game
+USAGI_VERBOSE=1 USAGI_RAYLIB_VERBOSE=1 nekomata dev path/to/game
 ```
 
 Example output for a healthy 60 FPS game:
 
 ```
-[usagi] -- startup snapshot --
-[usagi] build release on linux
-[usagi] gc inc pause=250 stepmul=200 stepsize=11200
-[usagi] resolution 320x180 pixel-perfect=off sprite-size=16
-[usagi] pause-menu=on palette=pico-8 font=bundled
-[usagi] script=examples/hello_usagi.lua lua-heap-after-init=80 KB
-[usagi] -- end startup snapshot --
-[usagi] frame avg 16.67ms (p50 16.67 / p99 16.67 / max 16.67); over-budget 0/61; lua heap 164 KB
+[nekomata] -- startup snapshot --
+[nekomata] build release on linux
+[nekomata] gc inc pause=250 stepmul=200 stepsize=11200
+[nekomata] resolution 320x180 pixel-perfect=off sprite-size=16
+[nekomata] pause-menu=on palette=pico-8 font=bundled
+[nekomata] script=examples/hello_nekomata.lua lua-heap-after-init=80 KB
+[nekomata] -- end startup snapshot --
+[nekomata] frame avg 16.67ms (p50 16.67 / p99 16.67 / max 16.67); over-budget 0/61; lua heap 164 KB
 ```
 
 A regression of the "still runs but slower" shape would show:
 
 ```
-[usagi] frame avg 43.21ms (p50 43.00 / p99 48.10 / max 51.20); over-budget 61/61; lua heap 12 KB
+[nekomata] frame avg 43.21ms (p50 43.00 / p99 48.10 / max 51.20); over-budget 61/61; lua heap 12 KB
 ```
 
 `avg` jumped 2-3×, `over-budget` is at the cap, and `lua heap` is pinned near
@@ -1792,8 +1792,8 @@ Output is zero overhead when the env var is not set: the formatting macros
 short-circuit before touching the format args.
 
 Set `NO_COLOR=1` (any value, presence is what's checked) to suppress the ANSI
-color escapes on `usagi`'s own log lines. Useful when piping output to a file or
-a CI log viewer that doesn't render ANSI cleanly. Usagi follows the
+color escapes on `nekomata`'s own log lines. Useful when piping output to a file or
+a CI log viewer that doesn't render ANSI cleanly. Nekomata follows the
 [no-color.org](https://no-color.org) convention and also auto-disables color
 when stdout/stderr isn't a terminal, so most pipe / redirect cases are already
 covered without setting anything. PowerShell honors the same env var; set it for
@@ -1804,7 +1804,7 @@ the current session with `$env:NO_COLOR = "1"`, or persistently via
 
 ## Developing
 
-- `just run` - run hello_usagi example
+- `just run` - run hello_nekomata example
 - `just ok` - run all checks
 - `just fmt` - format Rust code
 - `just serve-web` - build and serve the web build at <http://localhost:3535>
@@ -1820,18 +1820,18 @@ the current session with `$env:NO_COLOR = "1"`, or persistently via
 
 ## Engine Assets
 
-[Download the Usagi Engine logo assets](https://chalupa.storageshare.net/s/Gp9Nzfy9dt7takH)
+[Download the Nekomata Engine logo assets](https://chalupa.storageshare.net/s/Gp9Nzfy9dt7takH)
 if you need them for any reason.
 
 ## Credits
 
-Usagi is built with [Rust](https://rust-lang.org/).
+Nekomata is built with [Rust](https://rust-lang.org/).
 
-- **Raylib and the sola-raylib Rust bindings** — Usagi is powered by
+- **Raylib and the sola-raylib Rust bindings** — Nekomata is powered by
   [Raylib](https://raylib.com), which does so much of the heavy lifting, from
   handling input to rendering to sound.
 
-- **mlua** — the Rust bindings for Lua are essential for Usagi to work.
+- **mlua** — the Rust bindings for Lua are essential for Nekomata to work.
 
 - **monogram-extended** — the bundled font (`assets/monogram.png`, a single PNG
   with glyph metadata in a zTXt chunk) used by `gfx.text` (when no custom font
@@ -1850,13 +1850,13 @@ Usagi is built with [Rust](https://rust-lang.org/).
   under
   [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-- **FreeType** — used by `usagi font bake` to rasterize TTF/OTF outlines into
+- **FreeType** — used by `nekomata font bake` to rasterize TTF/OTF outlines into
   monochrome bitmaps with TrueType bytecode hinting (so `ttfautohint`-hinted
   pixel fonts render correctly at their design size). Vendored and statically
   linked via the `freetype-rs` crate's `bundled` feature; no system install
   required at user-side. Licensed under the FreeType License (BSD-style).
 
-The full list of every transitive Rust crate Usagi depends on, with each
+The full list of every transitive Rust crate Nekomata depends on, with each
 license's text, lives at
 [usagiengine.com/third-parties](https://usagiengine.com/third-parties) (also
 bundled in every release archive as `THIRD_PARTY_LICENSES.md` next to the
@@ -1865,5 +1865,5 @@ if it drifts.
 
 ## (Un)license
 
-Usagi's source code is dedicated to the public domain. You can see the full
+Nekomata's source code is dedicated to the public domain. You can see the full
 details in [UNLICENSE](./UNLICENSE).
