@@ -2,9 +2,7 @@
 
 Issues and PRDs for this repo live as markdown files under `.scratch/`.
 
-`.scratch/` in the usagi clone is a symlink to `usagi-agent-config/.scratch/`
-(committed in the agent-config repo, git-excluded in the usagi clone so it
-never leaks into an upstream PR). Edit files through either path — same files.
+`.scratch/` is tracked directly in this repo.
 
 ## Conventions
 
@@ -20,7 +18,7 @@ never leaks into an upstream PR). Edit files through either path — same files.
 ## When a skill says "publish to the issue tracker"
 
 Create a new file under `.scratch/<feature-slug>/` (creating the directory if
-needed). Commit it in the `usagi-agent-config` repo.
+needed). Commit it in this repo.
 
 ## When a skill says "fetch the relevant ticket"
 

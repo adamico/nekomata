@@ -80,7 +80,7 @@ under `examples/` follows them. Full rationale in `DEVELOPING.md`.
 
 ### Issue tracker
 
-Local markdown under `.scratch/<feature>/` (PRDs + issues), symlinked from the `usagi-agent-config` repo. See `docs/agents/issue-tracker.md`.
+Local markdown under `.scratch/<feature>/` (PRDs + issues), tracked in this repo. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
@@ -89,8 +89,7 @@ Five canonical roles recorded as a `Status:` line in each issue file: `needs-tri
 ### Domain docs
 
 Single-context: one `CONTEXT.md` + `docs/adr/` at the repo root. `CONTEXT.md`,
-`docs/adr/`, and `.scratch/` are committed in the `usagi-agent-config` repo and
-symlinked into the usagi clone (git-excluded there, never leaked upstream). See
+`docs/adr/`, and `.scratch/` are tracked directly in this repo. See
 `docs/agents/domain.md`.
 
 <!-- rtk-instructions v2 -->
