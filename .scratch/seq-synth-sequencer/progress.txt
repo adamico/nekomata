@@ -1,0 +1,14 @@
+seq-synth-sequencer — iteration summary:
+
+✅ DONE:
+- Issue 01: Pitch core + step-string parser (9 tests)
+- Issue 02: Mono sequence playback (compile/play + frame integration + 23 total seq tests)
+- Issue 08: util.note/midi_to_freq + parity test
+- Issue 09: jumper reworked onto seq + meta annotations + glossary check (HITL confirmed by ear)
+
+Also fixed: seq first-step note was dropped (last_step seeded to 0 == initial step); now seeds usize::MAX. Regression test added.
+
+⏳ WAITING:
+- Issues 03-07: Ready, now unblocked
+
+Total: 485 tests passing, gate green.

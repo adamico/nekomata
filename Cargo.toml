@@ -2,11 +2,10 @@
 name = "usagi"
 version = "1.1.0-dev"
 edition = "2024"
-license = "Unlicense"
-authors = ["Brett Chalupa <brett@brettchalupa.com>"]
-homepage = "https://usagiengine.com"
-description = "Simple 2D game engine for rapid prototyping with Lua, featuring live reload; powered by Rust and sola-raylib"
-repository = "https://github.com/brettchalupa/usagi"
+license = "LicenseRef-Proprietary"
+publish = false
+authors = ["Andrea D'Amico <andrea.damico@gmail.com>"]
+description = "Private 2D game engine for rapid prototyping with Lua, featuring live reload; powered by Rust and sola-raylib. Forked from usagi (Unlicense)."
 keywords = ["gamedev", "lua"]
 categories = ["game-engines"]
 exclude = ["examples", ".zed", "docs", "justfile", "*.sh"]

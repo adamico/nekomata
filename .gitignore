@@ -1,5 +1,7 @@
 /target
 /tmp
+.DS_Store
+**/.DS_Store
 captures/
 **/*/captures/
 export/
@@ -12,3 +14,10 @@ export/
 
 # Don't duplicate the loveified notetris as it's basically the game
 examples/loveify/notetris
+
+# Agent runtime artifacts (regenerated each ralph run) and local tooling.
+/.ralph-logs
+/progress.txt
+/.rtk/
+.vscode/
+/proto-audio-latency/
