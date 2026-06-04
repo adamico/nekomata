@@ -1,0 +1,1025 @@
+use std::collections::BTreeMap;
+use std::fmt;
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct StepParams {
+    pub volume: Option<f32>,
+    pub slide: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Step {
+    Pitch(f32, StepParams),
+    Rest,
+    Tie,
+}
+
+#[derive(Debug, Clone)]
+pub struct Track {
+    pub name: String,
+    pub steps: Vec<Step>,
+    pub patch: crate::audio_engine::PatchOpts,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct NoteOn {
+    #[allow(dead_code)]
+    pub owner: u64,
+    pub track_name_hash: u64,
+    pub patch: crate::audio_engine::PatchOpts,
+    pub bus: crate::audio_engine::Bus,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StepType {
+    Pitch,
+    Rest,
+    Tie,
+    Silent,
+}
+
+#[derive(Debug, Clone)]
+pub struct Pattern {
+    pub tracks: Vec<Track>,
+    pub bpm: f32,
+    pub steps_per_beat: f32,
+    pub looping: bool,
+    pub bus: crate::audio_engine::Bus,
+}
+
+impl Pattern {
+    pub fn step_duration_seconds(&self) -> f32 {
+        60.0 / (self.bpm * self.steps_per_beat)
+    }
+
+    #[allow(dead_code)]
+    pub fn total_duration_seconds(&self) -> f32 {
+        self.step_duration_seconds() * self.max_track_len() as f32
+    }
+
+    pub fn max_track_len(&self) -> usize {
+        self.tracks.iter().map(|t| t.steps.len()).max().unwrap_or(0)
+    }
+
+    fn note_ons_at_step(&self, step_idx: usize, owner: u64) -> Vec<NoteOn> {
+        let mut notes = Vec::new();
+        for track in &self.tracks {
+            let Some(track_step_idx) = self.track_step_index(track, step_idx) else {
+                continue;
+            };
+
+            if let Step::Pitch(freq, params) = track.steps[track_step_idx] {
+                let mut patch = track.patch;
+                patch.freq_hz = Some(freq);
+                if let Some(vol) = params.volume {
+                    patch.volume = Some(vol);
+                }
+                let track_name_hash = {
+                    use std::collections::hash_map::DefaultHasher;
+                    use std::hash::{Hash, Hasher};
+                    let mut hasher = DefaultHasher::new();
+                    track.name.hash(&mut hasher);
+                    hasher.finish()
+                };
+                notes.push(NoteOn {
+                    owner,
+                    track_name_hash,
+                    patch,
+                    bus: self.bus,
+                });
+            }
+        }
+        notes
+    }
+
+    pub fn step_type_per_track(&self, step_idx: usize) -> Vec<(String, StepType)> {
+        let mut result = Vec::new();
+        for track in &self.tracks {
+            let step_type = match self.track_step_index(track, step_idx) {
+                Some(idx) => match track.steps[idx] {
+                    Step::Pitch(_, _) => StepType::Pitch,
+                    Step::Rest => StepType::Rest,
+                    Step::Tie => StepType::Tie,
+                },
+                None => StepType::Silent,
+            };
+            result.push((track.name.clone(), step_type));
+        }
+        result
+    }
+
+    fn track_step_index(&self, track: &Track, step_idx: usize) -> Option<usize> {
+        // Differing-length rule: one shared global step index; each track maps
+        // that index to its own timeline. In loop mode, each track wraps on its
+        // own length. In non-loop mode, a shorter track becomes silent once it
+        // reaches the end while longer tracks continue.
+        if self.looping {
+            Some(step_idx % track.steps.len())
+        } else if step_idx < track.steps.len() {
+            Some(step_idx)
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PatternHandle {
+    id: u64,
+}
+
+impl PatternHandle {
+    pub fn new(id: u64) -> Self {
+        Self { id }
+    }
+
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct PatternClock {
+    pub pattern: Pattern,
+    pub elapsed_seconds: f32,
+    pub current_step: usize,
+    pub paused: bool,
+}
+
+impl PatternClock {
+    pub fn new(pattern: Pattern) -> Self {
+        Self {
+            pattern,
+            elapsed_seconds: 0.0,
+            current_step: 0,
+            paused: false,
+        }
+    }
+
+    pub fn advance(&mut self, dt: f32) {
+        if self.paused {
+            return;
+        }
+
+        self.elapsed_seconds += dt;
+        let step_duration = self.pattern.step_duration_seconds();
+        let new_step = (self.elapsed_seconds / step_duration) as usize;
+        let max_len = self.pattern.max_track_len();
+        if max_len == 0 {
+            self.current_step = 0;
+            return;
+        }
+
+        if self.pattern.looping {
+            self.current_step = new_step % max_len;
+        } else {
+            if new_step >= max_len {
+                self.current_step = max_len;
+            } else {
+                self.current_step = new_step;
+            }
+        }
+    }
+
+    pub fn is_finished(&self) -> bool {
+        !self.pattern.looping && self.current_step >= self.pattern.max_track_len()
+    }
+
+    #[allow(dead_code)]
+    pub fn current_freq(&self) -> Option<f32> {
+        let track = self.pattern.tracks.first()?;
+        let track_step_idx = self.pattern.track_step_index(track, self.current_step)?;
+        match track.steps[track_step_idx] {
+            Step::Pitch(f, _) => Some(f),
+            Step::Rest | Step::Tie => None,
+        }
+    }
+
+    pub fn current_note_ons(&self, owner: u64) -> Vec<NoteOn> {
+        self.pattern.note_ons_at_step(self.current_step, owner)
+    }
+
+    pub fn current_step_types(&self) -> Vec<(String, StepType)> {
+        self.pattern.step_type_per_track(self.current_step)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ParseError {
+    pub message: String,
+}
+
+impl fmt::Display for ParseError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}", self.message)
+    }
+}
+
+impl std::error::Error for ParseError {}
+
+pub fn note_to_freq(letter: char, accidental: i32, octave: i32) -> f32 {
+    let midi = note_to_midi(letter, accidental, octave);
+    midi_to_freq(midi)
+}
+
+fn note_to_midi(letter: char, accidental: i32, octave: i32) -> i32 {
+    let note_offset = match letter.to_ascii_uppercase() {
+        'C' => 0,
+        'D' => 2,
+        'E' => 4,
+        'F' => 5,
+        'G' => 7,
+        'A' => 9,
+        'B' => 11,
+        _ => return 0,
+    };
+
+    let midi = 12 * (octave + 1) + note_offset + accidental;
+    midi.max(0)
+}
+
+pub fn midi_to_freq(midi: i32) -> f32 {
+    let a4_midi = 69;
+    let a4_freq = 440.0;
+    let semitone_offset = (midi - a4_midi) as f32;
+    a4_freq * 2.0_f32.powf(semitone_offset / 12.0)
+}
+
+pub fn parse_note_token(token: &str) -> Result<Step, ParseError> {
+    let token = token.trim();
+
+    if token == "-" {
+        return Ok(Step::Rest);
+    }
+
+    if token == "&" {
+        return Ok(Step::Tie);
+    }
+
+    if token.is_empty() {
+        return Err(ParseError {
+            message: "Empty note token".to_string(),
+        });
+    }
+
+    let mut chars = token.chars().peekable();
+
+    let letter = match chars.next() {
+        Some(c) if c.is_ascii_alphabetic() => {
+            let upper = c.to_ascii_uppercase();
+            if matches!(upper, 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G') {
+                upper
+            } else {
+                return Err(ParseError {
+                    message: format!("Invalid note: '{}' - must start with A-G", token),
+                });
+            }
+        }
+        _ => {
+            return Err(ParseError {
+                message: format!("Invalid note: '{}' - must start with A-G", token),
+            });
+        }
+    };
+
+    let mut accidental: i32 = 0;
+    while let Some(&next_char) = chars.peek() {
+        match next_char {
+            '#' => {
+                chars.next();
+                accidental += 1;
+            }
+            'b' => {
+                chars.next();
+                accidental -= 1;
+            }
+            _ => break,
+        }
+    }
+
+    if accidental.abs() > 1 {
+        return Err(ParseError {
+            message: format!("Invalid note: '{}' - double accidentals not allowed", token),
+        });
+    }
+
+    let octave_str: String = chars.collect();
+    if octave_str.is_empty() {
+        return Err(ParseError {
+            message: format!("Invalid note: '{}' - missing octave", token),
+        });
+    }
+
+    let octave: i32 = octave_str.parse().map_err(|_| ParseError {
+        message: format!("Invalid octave in '{}': must be a number", token),
+    })?;
+
+    let freq = note_to_freq(letter, accidental, octave);
+    Ok(Step::Pitch(freq, StepParams::default()))
+}
+
+pub fn parse_step_string(input: &str) -> Result<Vec<Step>, ParseError> {
+    let tokens: Vec<&str> = input.split(',').collect();
+    let mut steps = Vec::new();
+
+    for (idx, token) in tokens.iter().enumerate() {
+        let trimmed = token.trim();
+
+        if trimmed.is_empty() {
+            return Err(ParseError {
+                message: format!("Empty token at step index {}", idx),
+            });
+        }
+
+        let step = parse_note_token(trimmed)?;
+        steps.push(step);
+    }
+
+    Ok(steps)
+}
+
+pub fn compile_pattern(
+    step_string: &str,
+    bpm: f32,
+    steps_per_beat: f32,
+    patch: crate::audio_engine::PatchOpts,
+    looping: bool,
+    bus: crate::audio_engine::Bus,
+) -> Result<Pattern, ParseError> {
+    let mut tracks = BTreeMap::new();
+    tracks.insert("main".to_string(), step_string.to_string());
+
+    let mut patches = BTreeMap::new();
+    patches.insert("main".to_string(), patch);
+
+    compile_multi_track_pattern(&tracks, bpm, steps_per_beat, &patches, looping, bus)
+}
+
+pub fn compile_multi_track_pattern(
+    track_steps: &BTreeMap<String, String>,
+    bpm: f32,
+    steps_per_beat: f32,
+    patches: &BTreeMap<String, crate::audio_engine::PatchOpts>,
+    looping: bool,
+    bus: crate::audio_engine::Bus,
+) -> Result<Pattern, ParseError> {
+    if bpm <= 0.0 {
+        return Err(ParseError {
+            message: "bpm must be positive".to_string(),
+        });
+    }
+    if steps_per_beat <= 0.0 {
+        return Err(ParseError {
+            message: "steps_per_beat must be positive".to_string(),
+        });
+    }
+
+    if track_steps.is_empty() {
+        return Err(ParseError {
+            message: "pattern must have at least one track".to_string(),
+        });
+    }
+
+    for track_name in track_steps.keys() {
+        if !patches.contains_key(track_name) {
+            return Err(ParseError {
+                message: format!("missing patch for track '{track_name}'"),
+            });
+        }
+    }
+
+    for patch_name in patches.keys() {
+        if !track_steps.contains_key(patch_name) {
+            return Err(ParseError {
+                message: format!("patch references unknown track '{patch_name}'"),
+            });
+        }
+    }
+
+    let mut tracks = Vec::with_capacity(track_steps.len());
+    for (track_name, step_string) in track_steps {
+        let steps = parse_step_string(step_string)?;
+        if steps.is_empty() {
+            return Err(ParseError {
+                message: format!("track '{track_name}' must have at least one step"),
+            });
+        }
+
+        let patch = *patches.get(track_name).unwrap();
+
+        tracks.push(Track {
+            name: track_name.clone(),
+            steps,
+            patch,
+        });
+    }
+
+    Ok(Pattern {
+        tracks,
+        bpm,
+        steps_per_beat,
+        looping,
+        bus,
+    })
+}
+
+#[allow(dead_code)]
+pub fn compile_multi_track_pattern_with_steps(
+    track_steps: &BTreeMap<String, Vec<Step>>,
+    bpm: f32,
+    steps_per_beat: f32,
+    patches: &BTreeMap<String, crate::audio_engine::PatchOpts>,
+    looping: bool,
+    bus: crate::audio_engine::Bus,
+) -> Result<Pattern, ParseError> {
+    if bpm <= 0.0 {
+        return Err(ParseError {
+            message: "bpm must be positive".to_string(),
+        });
+    }
+    if steps_per_beat <= 0.0 {
+        return Err(ParseError {
+            message: "steps_per_beat must be positive".to_string(),
+        });
+    }
+
+    if track_steps.is_empty() {
+        return Err(ParseError {
+            message: "pattern must have at least one track".to_string(),
+        });
+    }
+
+    for track_name in track_steps.keys() {
+        if !patches.contains_key(track_name) {
+            return Err(ParseError {
+                message: format!("missing patch for track '{track_name}'"),
+            });
+        }
+    }
+
+    for patch_name in patches.keys() {
+        if !track_steps.contains_key(patch_name) {
+            return Err(ParseError {
+                message: format!("patch references unknown track '{patch_name}'"),
+            });
+        }
+    }
+
+    let mut tracks = Vec::with_capacity(track_steps.len());
+    for (track_name, steps) in track_steps {
+        if steps.is_empty() {
+            return Err(ParseError {
+                message: format!("track '{track_name}' must have at least one step"),
+            });
+        }
+
+        let patch = *patches.get(track_name).unwrap();
+
+        tracks.push(Track {
+            name: track_name.clone(),
+            steps: steps.clone(),
+            patch,
+        });
+    }
+
+    Ok(Pattern {
+        tracks,
+        bpm,
+        steps_per_beat,
+        looping,
+        bus,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audio_engine::{Bus, PatchOpts};
+    use std::collections::BTreeMap;
+
+    fn default_patch() -> PatchOpts {
+        PatchOpts {
+            wave: Some(0),
+            freq_hz: None,
+            volume: Some(0.5),
+            param: None,
+            shape: None,
+            attack_ms: Some(4.0),
+            hold_ms: Some(0.0),
+            decay_ms: Some(100.0),
+            sustain: Some(0.0),
+            release_ms: Some(10.0),
+            slide_semitones: None,
+            slide_ms: None,
+        }
+    }
+
+    #[test]
+    fn pitch_core_a4_is_440hz() {
+        let freq = note_to_freq('A', 0, 4);
+        assert!((freq - 440.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn pitch_core_octave_doubling() {
+        let a3_freq = note_to_freq('A', 0, 3);
+        let a4_freq = note_to_freq('A', 0, 4);
+        let a5_freq = note_to_freq('A', 0, 5);
+
+        assert!((a4_freq - a3_freq * 2.0).abs() < 0.01);
+        assert!((a5_freq - a4_freq * 2.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn pitch_core_sharps_flats() {
+        let c_freq = note_to_freq('C', 0, 4);
+        let c_sharp_freq = note_to_freq('C', 1, 4);
+        let d_flat_freq = note_to_freq('D', -1, 4);
+
+        assert!((c_sharp_freq - d_flat_freq).abs() < 0.01);
+        assert!(c_sharp_freq > c_freq);
+    }
+
+    #[test]
+    fn parse_note_token_valid() {
+        match (
+            parse_note_token("A4"),
+            parse_note_token("C#4"),
+            parse_note_token("Db4"),
+        ) {
+            (
+                Ok(Step::Pitch(freq_a, _)),
+                Ok(Step::Pitch(freq_cs, _)),
+                Ok(Step::Pitch(freq_db, _)),
+            ) => {
+                assert!((freq_a - 440.0).abs() < 0.01);
+                assert!((freq_cs - freq_db).abs() < 0.01);
+            }
+            _ => panic!("Expected valid note tokens"),
+        }
+        assert_eq!(parse_note_token("-"), Ok(Step::Rest));
+        assert_eq!(parse_note_token("&"), Ok(Step::Tie));
+    }
+
+    #[test]
+    fn parse_note_token_errors() {
+        assert!(parse_note_token("").is_err());
+        assert!(parse_note_token("Z4").is_err());
+        assert!(parse_note_token("C").is_err());
+        assert!(parse_note_token("C##4").is_err());
+    }
+
+    #[test]
+    fn parse_step_string_simple() {
+        let steps = parse_step_string("A4, -, C#4").unwrap();
+        assert_eq!(steps.len(), 3);
+        assert!(matches!(steps[0], Step::Pitch(..)));
+        assert_eq!(steps[1], Step::Rest);
+        assert!(matches!(steps[2], Step::Pitch(..)));
+    }
+
+    #[test]
+    fn parse_step_string_with_ties() {
+        let steps = parse_step_string("A4, &, &, -, C#4, &").unwrap();
+        assert_eq!(steps.len(), 6);
+        assert!(matches!(steps[0], Step::Pitch(..)));
+        assert_eq!(steps[1], Step::Tie);
+        assert_eq!(steps[2], Step::Tie);
+        assert_eq!(steps[3], Step::Rest);
+        assert!(matches!(steps[4], Step::Pitch(..)));
+        assert_eq!(steps[5], Step::Tie);
+    }
+
+    #[test]
+    fn parse_step_string_whitespace() {
+        let s1 = parse_step_string("A4, -, C#4").unwrap();
+        let s2 = parse_step_string("A4,  -  , C#4").unwrap();
+        assert_eq!(s1.len(), s2.len());
+    }
+
+    #[test]
+    fn parse_step_string_empty_token() {
+        let result = parse_step_string("A4,,C#4");
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        assert!(err.message.contains("Empty token"));
+        assert!(err.message.contains("step index 1"));
+    }
+
+    #[test]
+    fn parse_step_string_trailing_comma() {
+        let result = parse_step_string("A4, C4,");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn compile_pattern_valid() {
+        let patch = default_patch();
+        let pattern = compile_pattern("A4, -, C#4", 120.0, 4.0, patch, true, Bus::Music).unwrap();
+        assert_eq!(pattern.tracks.len(), 1);
+        assert_eq!(pattern.tracks[0].steps.len(), 3);
+        assert_eq!(pattern.bpm, 120.0);
+        assert_eq!(pattern.steps_per_beat, 4.0);
+        assert!(pattern.looping);
+    }
+
+    #[test]
+    fn compile_pattern_rejects_invalid_bpm() {
+        let patch = default_patch();
+        assert!(compile_pattern("A4", 0.0, 4.0, patch, false, Bus::Music).is_err());
+        let patch = default_patch();
+        assert!(compile_pattern("A4", -10.0, 4.0, patch, false, Bus::Music).is_err());
+    }
+
+    #[test]
+    fn compile_pattern_rejects_invalid_steps_per_beat() {
+        let patch = default_patch();
+        assert!(compile_pattern("A4", 120.0, 0.0, patch, false, Bus::Music).is_err());
+        let patch = default_patch();
+        assert!(compile_pattern("A4", 120.0, -2.0, patch, false, Bus::Music).is_err());
+    }
+
+    #[test]
+    fn compile_pattern_rejects_empty_pattern() {
+        let patch = default_patch();
+        assert!(compile_pattern("", 120.0, 4.0, patch, false, Bus::Music).is_err());
+    }
+
+    #[test]
+    fn pattern_step_duration() {
+        let patch = default_patch();
+        let pattern = compile_pattern("A4, -, C#4", 60.0, 1.0, patch, false, Bus::Music).unwrap();
+        assert!((pattern.step_duration_seconds() - 1.0).abs() < 0.001);
+    }
+
+    #[test]
+    fn pattern_step_duration_with_steps_per_beat() {
+        let patch = default_patch();
+        let pattern = compile_pattern("A4, -, C#4", 60.0, 4.0, patch, false, Bus::Music).unwrap();
+        assert!((pattern.step_duration_seconds() - 0.25).abs() < 0.001);
+    }
+
+    #[test]
+    fn pattern_total_duration() {
+        let patch = default_patch();
+        let pattern = compile_pattern("A4, -, C#4", 60.0, 2.0, patch, false, Bus::Music).unwrap();
+        let step_dur = 60.0 / (60.0 * 2.0);
+        let expected = step_dur * 3.0;
+        assert!((pattern.total_duration_seconds() - expected).abs() < 0.001);
+    }
+
+    #[test]
+    fn compile_multi_track_rejects_missing_patch() {
+        let mut tracks = BTreeMap::new();
+        tracks.insert("bass".to_string(), "A2, -".to_string());
+        tracks.insert("lead".to_string(), "E4, -".to_string());
+
+        let mut patches = BTreeMap::new();
+        patches.insert("bass".to_string(), default_patch());
+
+        let err = compile_multi_track_pattern(&tracks, 120.0, 4.0, &patches, true, Bus::Music)
+            .unwrap_err();
+        assert!(err.message.contains("missing patch for track 'lead'"));
+    }
+
+    #[test]
+    fn compile_multi_track_rejects_unknown_patch_track() {
+        let mut tracks = BTreeMap::new();
+        tracks.insert("bass".to_string(), "A2, -".to_string());
+
+        let mut patches = BTreeMap::new();
+        patches.insert("bass".to_string(), default_patch());
+        patches.insert("leed".to_string(), default_patch());
+
+        let err = compile_multi_track_pattern(&tracks, 120.0, 4.0, &patches, true, Bus::Music)
+            .unwrap_err();
+        assert!(
+            err.message
+                .contains("patch references unknown track 'leed'")
+        );
+    }
+
+    #[test]
+    fn shared_clock_fires_all_tracks_on_same_step() {
+        let mut tracks = BTreeMap::new();
+        tracks.insert("bass".to_string(), "A2, C3".to_string());
+        tracks.insert("lead".to_string(), "E4, G4".to_string());
+
+        let mut patches = BTreeMap::new();
+        patches.insert("bass".to_string(), default_patch());
+        patches.insert("lead".to_string(), default_patch());
+
+        let pattern =
+            compile_multi_track_pattern(&tracks, 60.0, 1.0, &patches, true, Bus::Music).unwrap();
+        let mut clock = PatternClock::new(pattern);
+
+        clock.advance(1.01);
+        assert_eq!(clock.current_step, 1);
+
+        let note_ons = clock.current_note_ons(0);
+        assert_eq!(note_ons.len(), 2);
+        let freqs: Vec<f32> = note_ons.iter().filter_map(|n| n.patch.freq_hz).collect();
+        assert_eq!(freqs.len(), 2);
+        assert!(
+            freqs
+                .iter()
+                .any(|&f| (f - note_to_freq('C', 0, 3)).abs() < 0.01)
+        );
+        assert!(
+            freqs
+                .iter()
+                .any(|&f| (f - note_to_freq('G', 0, 4)).abs() < 0.01)
+        );
+    }
+
+    #[test]
+    fn differing_track_lengths_loop_independently_on_shared_clock() {
+        let mut tracks = BTreeMap::new();
+        tracks.insert("bass".to_string(), "A2, C3".to_string());
+        tracks.insert("lead".to_string(), "E4, G4, B4".to_string());
+
+        let mut patches = BTreeMap::new();
+        patches.insert("bass".to_string(), default_patch());
+        patches.insert("lead".to_string(), default_patch());
+
+        let pattern =
+            compile_multi_track_pattern(&tracks, 60.0, 1.0, &patches, true, Bus::Music).unwrap();
+        let mut clock = PatternClock::new(pattern);
+
+        clock.advance(2.01);
+        assert_eq!(clock.current_step, 2);
+
+        let note_ons = clock.current_note_ons(0);
+        assert_eq!(note_ons.len(), 2);
+        let freqs: Vec<f32> = note_ons.iter().filter_map(|n| n.patch.freq_hz).collect();
+        assert_eq!(freqs.len(), 2);
+        assert!(
+            freqs
+                .iter()
+                .any(|&f| (f - note_to_freq('A', 0, 2)).abs() < 0.01)
+        );
+        assert!(
+            freqs
+                .iter()
+                .any(|&f| (f - note_to_freq('B', 0, 4)).abs() < 0.01)
+        );
+    }
+
+    #[test]
+    fn pattern_clock_starts_at_step_zero() {
+        let patch = default_patch();
+        let pattern = compile_pattern("A4, -, C#4", 120.0, 4.0, patch, false, Bus::Music).unwrap();
+        let clock = PatternClock::new(pattern);
+        assert_eq!(clock.current_step, 0);
+    }
+
+    #[test]
+    fn pattern_clock_advances_steps() {
+        let patch = default_patch();
+        let pattern = compile_pattern("A4, -, C#4", 60.0, 1.0, patch, false, Bus::Music).unwrap();
+        let mut clock = PatternClock::new(pattern);
+
+        clock.advance(0.5);
+        assert_eq!(clock.current_step, 0);
+
+        clock.advance(0.6);
+        assert_eq!(clock.current_step, 1);
+
+        clock.advance(1.0);
+        assert_eq!(clock.current_step, 2);
+    }
+
+    #[test]
+    fn pattern_clock_loops() {
+        let patch = default_patch();
+        let pattern = compile_pattern("A4, -", 60.0, 1.0, patch, true, Bus::Music).unwrap();
+        let mut clock = PatternClock::new(pattern);
+
+        clock.advance(2.5);
+        assert_eq!(clock.current_step, 0);
+
+        clock.advance(1.1);
+        assert_eq!(clock.current_step, 1);
+    }
+
+    #[test]
+    fn pattern_clock_stops_at_end() {
+        let patch = default_patch();
+        let pattern = compile_pattern("A4, C#4", 60.0, 1.0, patch, false, Bus::Music).unwrap();
+        let mut clock = PatternClock::new(pattern);
+
+        clock.advance(3.0);
+        assert!(clock.is_finished());
+    }
+
+    #[test]
+    fn pattern_clock_paused() {
+        let patch = default_patch();
+        let pattern = compile_pattern("A4, -, C#4", 60.0, 1.0, patch, false, Bus::Music).unwrap();
+        let mut clock = PatternClock::new(pattern);
+
+        clock.paused = true;
+        clock.advance(2.0);
+        assert_eq!(clock.current_step, 0);
+    }
+
+    #[test]
+    fn pattern_clock_current_freq() {
+        let patch = default_patch();
+        let pattern = compile_pattern("A4, -, C#4", 60.0, 1.0, patch, false, Bus::Music).unwrap();
+        let mut clock = PatternClock::new(pattern);
+
+        assert!(clock.current_freq().is_some());
+        clock.advance(1.1);
+        assert!(clock.current_freq().is_none());
+        clock.advance(1.0);
+        assert!(clock.current_freq().is_some());
+    }
+
+    #[test]
+    fn util_note_parity() {
+        use crate::api::setup_api;
+        use mlua::prelude::*;
+
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+
+        let util_src = include_str!("../runtime/util.lua");
+        let util_table: LuaTable = lua.load(util_src).set_name("util.lua").eval().unwrap();
+        lua.globals().set("util", util_table).unwrap();
+
+        let test_notes = vec![
+            ("C4", 0),
+            ("C#4", 1),
+            ("Db4", 1),
+            ("D4", 2),
+            ("E4", 4),
+            ("F4", 5),
+            ("G4", 7),
+            ("A4", 9),
+            ("B4", 11),
+            ("C5", 12),
+        ];
+
+        let tolerance = 0.01;
+
+        for (note_name, midi) in test_notes {
+            let expected = midi_to_freq(69 + (midi - 9));
+
+            let lua_result: f32 = lua
+                .load(format!("return util.note('{}')", note_name))
+                .eval()
+                .unwrap();
+
+            assert!(
+                (lua_result - expected).abs() < tolerance,
+                "Parity mismatch for {}: Lua={}, expected={}",
+                note_name,
+                lua_result,
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn step_pitch_with_default_params() {
+        let step = parse_note_token("A4").unwrap();
+        match step {
+            Step::Pitch(freq, params) => {
+                assert!((freq - 440.0).abs() < 0.01);
+                assert!(params.volume.is_none());
+                assert!(params.slide.is_none());
+            }
+            _ => panic!("Expected Step::Pitch"),
+        }
+    }
+
+    #[test]
+    fn step_pitch_with_overrides() {
+        let params = StepParams {
+            volume: Some(0.8),
+            slide: Some(true),
+        };
+        let step = Step::Pitch(440.0, params);
+        match step {
+            Step::Pitch(freq, p) => {
+                assert!((freq - 440.0).abs() < 0.01);
+                assert_eq!(p.volume, Some(0.8));
+                assert_eq!(p.slide, Some(true));
+            }
+            _ => panic!("Expected Step::Pitch"),
+        }
+    }
+
+    #[test]
+    fn multi_track_merge_volume_override() {
+        let mut tracks = BTreeMap::new();
+        tracks.insert(
+            "bass".to_string(),
+            vec![
+                Step::Pitch(
+                    note_to_freq('A', 0, 2),
+                    StepParams {
+                        volume: Some(0.2),
+                        slide: None,
+                    },
+                ),
+                Step::Pitch(note_to_freq('C', 0, 3), StepParams::default()),
+            ],
+        );
+        tracks.insert(
+            "lead".to_string(),
+            vec![
+                Step::Pitch(note_to_freq('E', 0, 4), StepParams::default()),
+                Step::Pitch(
+                    note_to_freq('G', 0, 4),
+                    StepParams {
+                        volume: Some(0.9),
+                        slide: None,
+                    },
+                ),
+            ],
+        );
+
+        let mut patches = BTreeMap::new();
+        patches.insert("bass".to_string(), {
+            let mut p = default_patch();
+            p.volume = Some(0.5);
+            p
+        });
+        patches.insert("lead".to_string(), {
+            let mut p = default_patch();
+            p.volume = Some(0.3);
+            p
+        });
+
+        let pattern =
+            compile_multi_track_pattern_with_steps(&tracks, 60.0, 1.0, &patches, true, Bus::Music)
+                .unwrap();
+
+        let mut clock = PatternClock::new(pattern);
+        clock.advance(0.5);
+
+        let note_ons = clock.current_note_ons(0);
+        assert_eq!(note_ons.len(), 2);
+        let a2_freq = note_to_freq('A', 0, 2);
+        let e4_freq = note_to_freq('E', 0, 4);
+        let bass_note = note_ons
+            .iter()
+            .find(|n| n.patch.freq_hz.is_some_and(|f| (f - a2_freq).abs() < 0.01))
+            .unwrap();
+        let lead_note = note_ons
+            .iter()
+            .find(|n| n.patch.freq_hz.is_some_and(|f| (f - e4_freq).abs() < 0.01))
+            .unwrap();
+
+        assert!(
+            (bass_note.patch.volume.unwrap_or(0.0) - 0.2).abs() < 0.01,
+            "Bass step override should set volume to 0.2"
+        );
+        assert!(
+            (lead_note.patch.volume.unwrap_or(0.0) - 0.3).abs() < 0.01,
+            "Lead step has no override, should use default 0.3"
+        );
+
+        clock.advance(1.1);
+        let note_ons = clock.current_note_ons(0);
+        assert_eq!(note_ons.len(), 2);
+        let c3_freq = note_to_freq('C', 0, 3);
+        let g4_freq = note_to_freq('G', 0, 4);
+        let bass_note = note_ons
+            .iter()
+            .find(|n| n.patch.freq_hz.is_some_and(|f| (f - c3_freq).abs() < 0.01))
+            .unwrap();
+        let lead_note = note_ons
+            .iter()
+            .find(|n| n.patch.freq_hz.is_some_and(|f| (f - g4_freq).abs() < 0.01))
+            .unwrap();
+
+        assert!(
+            (bass_note.patch.volume.unwrap_or(0.0) - 0.5).abs() < 0.01,
+            "Bass step 2 has no override, should use default 0.5"
+        );
+        assert!(
+            (lead_note.patch.volume.unwrap_or(0.0) - 0.9).abs() < 0.01,
+            "Lead step override should set volume to 0.9"
+        );
+    }
+
+    #[test]
+    fn step_string_remains_pitch_only() {
+        let result = parse_step_string("A4, C4, E4");
+        assert!(result.is_ok());
+        let steps = result.unwrap();
+        assert_eq!(steps.len(), 3);
+        for step in steps {
+            match step {
+                Step::Pitch(_, params) => {
+                    assert!(params.volume.is_none());
+                    assert!(params.slide.is_none());
+                }
+                _ => panic!("Step string should only contain pitches"),
+            }
+        }
+    }
+}

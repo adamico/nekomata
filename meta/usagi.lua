@@ -413,6 +413,62 @@ function music.play_ex(name, volume, pitch, pan, looping) end
 ---@param pan    number  stereo pan; `-1` left, `0` center, `1` right
 function music.mutate(volume, pitch, pan) end
 
+---Synth **sequences**: synth patterns played on a shared clock, notes
+---fired as synth voices over time (see CONTEXT.md). Its own trigger
+---namespace, distinct from one-shot `sfx` and streamed `music`. Always
+---rides the music bus (pause-menu Music slider). Two-phase: `compile` a
+---pattern once, then `play` the returned handle. `examples/jumper.lua`
+---is the worked example.
+---@class Usagi.Pattern
+pattern = {}
+
+---Compiles a multi-track pattern into a playable **sequence handle**.
+---Tracks share one step clock; differing-length tracks each wrap on
+---their own length (loop mode) or fall silent past their end (one-shot).
+---
+---Each track value is a **step string** — comma-separated tokens, one
+---per step: a scientific-pitch note (`"A3"`, `"C#4"`, `"Db4"`), a rest
+---`"-"` (release the voice), or a tie `"&"` (hold the previous note).
+---A track may instead be a token array (`{ "A3", "&", ... }`), whose
+---elements may be per-step override tables (`{ note = "A3", volume =
+---0.2, slide = true }`).
+---
+---Every track needs a matching entry in `opts.patches`; a patch is the
+---synth voice shape (the same fields as `synth.sfx` opts, including a
+---`shape` field: `synth.AHD` / `synth.ADSR` / `synth.DRUM`, default AHD).
+---Set `shape = synth.ADSR` to sustain a patch across rest steps so ties
+---ring out. Sequences always ride the music bus (the pause-menu Music slider).
+---@param tracks table<string, string|table>  track name -> step string or token array
+---@param opts { bpm: number, steps_per_beat?: number, loop?: boolean, patches: table<string, table> }
+---  `bpm` beats per minute; `steps_per_beat` steps per beat (default 4);
+---  `loop` repeat forever (default false); `patches` a synth patch per
+---  track name (`synth.sfx` opts fields).
+---@return integer handle  pass to `pattern.play` / `pattern.stop` / `pattern.step`
+function pattern.compile(tracks, opts) end
+
+---Starts (or resumes) playback of a compiled sequence from its current
+---step. No-op on an unknown handle.
+---@param handle integer  a handle from `pattern.compile`
+function pattern.play(handle) end
+
+---Stops one sequence and releases its voices. No-op on an unknown
+---handle.
+---@param handle integer  a handle from `pattern.compile`
+function pattern.stop(handle) end
+
+---Stops every sequence and releases all their voices. Call before
+---recompiling in `_init` so a hot reload doesn't leave the old
+---sequence doubling under the new one.
+function pattern.stop_all() end
+
+---Returns the current shared step index of a playing sequence (0-based,
+---wraps with the longest track in loop mode). Safe to poll every frame
+---for syncing visuals to the beat. Returns 0 for an unknown or stopped
+---handle.
+---@param handle integer  a handle from `pattern.compile`
+---@return integer step  current 0-based step index
+function pattern.step(handle) end
+
 ---Abstract input actions. Each is a union over keyboard keys, gamepad
 ---buttons, and analog-stick directions:
 ---
@@ -902,6 +958,23 @@ function util.circ_overlap(a, b) end
 ---@param r Usagi.Rect
 ---@return boolean
 function util.circ_rect_overlap(c, r) end
+
+---MIDI note number to frequency in Hz, 12-tone equal temperament with
+---A4 (MIDI 69) = 440. `nil` defaults to MIDI 69; negative MIDI clamps
+---to 0. The pitch math behind `pattern` step strings, exposed for hand-
+---rolled scheduling.
+---@param midi? number  MIDI note number (default 69)
+---@return number freq  frequency in Hz
+function util.midi_to_freq(midi) end
+
+---Parses a scientific-pitch note name to frequency in Hz (A4 = 440).
+---Accepts a letter `A`-`G` (any case), optional accidental `#`/`b`, and
+---an octave digit (`"A3"`, `"C#4"`, `"Db4"`). The rest token `"-"` or
+---`nil` returns 0. Errors on a bad letter, missing octave, or double
+---accidental — same token grammar `pattern.compile` parses.
+---@param name string  a note name like `"A3"`, or `"-"` for a rest
+---@return number freq  frequency in Hz, or 0 for a rest
+function util.note(name) end
 
 ---Engine-level juice primitives: hitstop, screen shake, flash, and
 ---slow-motion. Each call sets per-session state that decays once per

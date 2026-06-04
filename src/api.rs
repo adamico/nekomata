@@ -173,9 +173,12 @@ pub fn setup_api(lua: &Lua, dev: bool) -> LuaResult<()> {
     let music = lua.create_table()?;
     lua.globals().set("music", music)?;
 
-    // Synthesized sound is its own namespace (not `sfx`) because a voice can
-    // sustain for music as readily as it fires a one-shot effect; its waveform
-    // and envelope constants live here, its play/stop closures in the session.
+    // Synthesized sound namespace. Waveform selectors (SINE, SAW, SQUARE,
+    // NOISE, TRIANGLE) mirror the engine's enum idiom and match
+    // crate::synth::Waveform::from_i32. Envelope shapes (AHD, ADSR, DRUM)
+    // match crate::modulator::ModShape::from_i32. AHD/DRUM self-terminate;
+    // ADSR sustains until synth.stop(id). Play/stop closures registered in
+    // the session.
     let synth = lua.create_table()?;
     for (name, value, _) in Waveform::LUA_CONSTS {
         synth.set(*name, *value)?;
@@ -185,6 +188,9 @@ pub fn setup_api(lua: &Lua, dev: bool) -> LuaResult<()> {
         synth.set(*name, *value)?;
     }
     lua.globals().set("synth", synth)?;
+
+    let pattern = lua.create_table()?;
+    lua.globals().set("pattern", pattern)?;
 
     // `gfx` / `input` are top-level globals (see above). The `usagi` table is
     // reserved for engine-level info: runtime constants, current frame stats,
