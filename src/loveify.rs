@@ -112,7 +112,7 @@ struct Warning {
 /// port. Top-level only — a `meta/` subdir inside `data/` would still
 /// be copied.
 const SKIP_TOP_LEVEL_DIRS: &[&str] = &[
-    "export", // `nekomata export` artifacts (.zip, .nekomata)
+    "export", // `nekomata export` artifacts (.zip, .neko)
     "meta",   // LSP stubs (Nekomata-specific)
     ".git",   // VCS
 ];

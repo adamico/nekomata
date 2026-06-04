@@ -259,7 +259,7 @@ impl Bundle {
     }
 
     /// Loads a standalone bundle file from disk. Use this for shipping a
-    /// game as a `.nekomata` data file (run with `nekomata run game.nekomata`),
+    /// game as a `.neko` data file (run with `nekomata run game.neko`),
     /// the counterpart to a fused exe.
     pub fn load_from_path(path: &Path) -> io::Result<Self> {
         let mut f = std::fs::File::open(path)?;
@@ -535,7 +535,7 @@ mod tests {
     #[test]
     fn write_and_load_standalone_roundtrip() {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join("game.nekomata");
+        let path = dir.path().join("game.neko");
 
         let mut b = Bundle::new();
         b.insert("main.lua", b"print('hi')".to_vec());

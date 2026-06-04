@@ -13,9 +13,9 @@ use std::path::{Path, PathBuf};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, ValueEnum)]
 pub enum ExportTarget {
-    /// All platform zips plus the portable `.nekomata` bundle.
+    /// All platform zips plus the portable `.neko` bundle.
     All,
-    /// Portable `.nekomata` bundle file (run with `nekomata run`).
+    /// Portable `.neko` bundle file (run with `nekomata run`).
     Bundle,
     /// Linux x86_64 fused exe, packaged as `<name>-linux.zip`.
     Linux,
@@ -27,7 +27,7 @@ pub enum ExportTarget {
     Macos,
     /// Windows x86_64 fused exe, packaged as `<name>-windows.zip`.
     Windows,
-    /// Web export packaged as `<name>-web.zip` (index.html + neko.{js,wasm} + game.nekomata).
+    /// Web export packaged as `<name>-web.zip` (index.html + neko.{js,wasm} + game.neko).
     Web,
     /// Fuse against the running binary regardless of host platform.
     /// Lets devs on platforms outside the published-template set
@@ -156,14 +156,14 @@ struct Opts<'a> {
     resolution: crate::config::Resolution,
 }
 
-/// Builds every cross-platform zip plus the portable `.nekomata` bundle.
+/// Builds every cross-platform zip plus the portable `.neko` bundle.
 /// The host target fuses against the running binary (offline); the
 /// others come from the cache, downloading on first use.
 ///
 /// Per-target failures are logged and the loop keeps going. The common
 /// case for this is a dev checkout exporting at a version that hasn't
 /// been published yet (`0.x-dev`): the network template fetch 404s,
-/// but the host-fuse zip plus the portable `.nekomata` bundle should
+/// but the host-fuse zip plus the portable `.neko` bundle should
 /// still land. The whole call only fails if every target failed.
 fn export_all(
     bundle: &Bundle,
@@ -213,7 +213,7 @@ fn export_all(
     }
     // The portable bundle never depends on a runtime template, so it stands
     // on its own as a successful artifact.
-    write_bundle(bundle, &out_dir.join(format!("{slug}.nekomata")))?;
+    write_bundle(bundle, &out_dir.join(format!("{slug}.neko")))?;
     if succeeded == 0
         && let Some(e) = last_err
     {
@@ -353,8 +353,8 @@ fn export_from_runtime_dir(
             stage_file(&js, &stage.path().join("nekomata.js"))?;
             stage_file(&wasm, &stage.path().join("nekomata.wasm"))?;
             bundle
-                .write_to_path(&stage.path().join("game.nekomata"))
-                .map_err(|e| Error::Cli(format!("staging game.nekomata: {e}")))?;
+                .write_to_path(&stage.path().join("game.neko"))
+                .map_err(|e| Error::Cli(format!("staging game.neko: {e}")))?;
         }
     }
     ensure_parent(out_path)?;
@@ -578,7 +578,7 @@ fn default_output_path(
     match target {
         // Project-agnostic so one gitignore entry covers any game.
         ExportTarget::All => PathBuf::from("export"),
-        ExportTarget::Bundle => PathBuf::from(format!("{slug}.nekomata")),
+        ExportTarget::Bundle => PathBuf::from(format!("{slug}.neko")),
         ExportTarget::Linux => PathBuf::from(format!("{slug}-linux.zip")),
         ExportTarget::LinuxAarch64 => PathBuf::from(format!("{slug}-linux-aarch64.zip")),
         ExportTarget::Macos => PathBuf::from(format!("{slug}-macos.zip")),

@@ -9,7 +9,7 @@
 //!    skipping the CLI entirely. This is how shipped game binaries work.
 //!
 //! On the web build (target_os = "emscripten") there is no CLI: the JS
-//! shell fetches a `.nekomata` bundle and writes it to `/game.nekomata` in the
+//! shell fetches a `.neko` bundle and writes it to `/game.neko` in the
 //! wasm virtual FS before `main()` runs, and that bundle is executed.
 
 mod api;
@@ -154,17 +154,17 @@ enum Command {
         #[command(subcommand)]
         cmd: TemplatesCmd,
     },
-    /// Export a game as shippable artifacts (zips per platform + `.nekomata`
+    /// Export a game as shippable artifacts (zips per platform + `.neko`
     /// bundle). Defaults to the current directory.
     Export {
         /// Path to a .lua file or a directory with main.lua. Defaults to ".".
         path: Option<String>,
         /// Output path. Defaults to `export/` for `all`,
-        /// `<name>.nekomata` for `bundle`, `<name>-<target>.zip` otherwise.
+        /// `<name>.neko` for `bundle`, `<name>-<target>.zip` otherwise.
         #[arg(short, long)]
         output: Option<String>,
         /// What to produce. `all` (default) emits every platform zip plus
-        /// the portable `.nekomata` bundle. `bundle` writes only the bundle.
+        /// the portable `.neko` bundle. `bundle` writes only the bundle.
         /// `linux` / `macos` / `windows` / `web` write one platform zip.
         /// Templates auto-fetch by version on first use; override with
         /// `--template-path` or `--template-url`.
@@ -273,12 +273,12 @@ enum TemplatesCmd {
 
 fn main() -> ExitCode {
     // Web build: there is no CLI, no fused-exe trick, no export mode. The
-    // JS shell preloads the bundle at `/game.nekomata` in the wasm virtual FS
+    // JS shell preloads the bundle at `/game.neko` in the wasm virtual FS
     // before calling main(); the runtime then loads and runs it. See
     // `web/shell.html` and `docs/web-build.md`.
     #[cfg(target_os = "emscripten")]
     {
-        return finish(start_session("/game.nekomata", false));
+        return finish(start_session("/game.neko", false));
     }
 
     // Native: if this binary has a fused bundle appended, run that;
@@ -337,11 +337,11 @@ fn start_session(path_arg: &str, dev: bool) -> Result<()> {
     if Path::new(path_arg)
         .extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("nekomata"))
+        .is_some_and(|e| e.eq_ignore_ascii_case("neko"))
     {
         if dev {
             return Err(Error::Cli(
-                "live-reload (`nekomata dev`) only works on source projects, not .nekomata bundles"
+                "live-reload (`nekomata dev`) only works on source projects, not .neko bundles"
                     .into(),
             ));
         }
