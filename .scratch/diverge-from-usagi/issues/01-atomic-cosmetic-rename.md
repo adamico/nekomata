@@ -13,9 +13,17 @@ files renamed (`meta/nekomata.lua`, `runtime/nekomata.lua`, `web/neko_*.js`,
 `just ok` green (492 tests, fmt, clippy). Rename driver kept at
 `scripts/rename_to_nekomata.sh`.
 
-NOTE: web/wasm FFI rename validated via `just build-web` — emscripten link
-resolved all `--js-library` symbols (`neko_save_*`, `neko_fullscreen_toggle`)
-into `nekomata.js`, zero leftover `usagi_*`. Distribution/community refs (`usagiengine.com`, `brettchalupa`
+NOTE: validated end-to-end in a browser (snake on web): bundle loads from
+`/game.neko`, font atlas renders, `neko.save`/`neko.load` round-trips through
+`neko_save_*` into `localStorage` under `neko.save.com.nekomata.*`.
+
+LESSON: native `just ok` is necessary but NOT sufficient for a rename — it
+doesn't load the bundled font, the web FFI, or a real bundle. Two runtime-only
+casualties slipped past 492 green tests and only surfaced on launch: the bundle
+extension split `.neko`/`.nekomata` (commit 737ee9d) and the font zTXt keyword
+mismatch in the committed atlas (commit 23014a8). Any future rename must be
+smoke-tested with an actual engine launch (`nekomata run` or `just serve-web`),
+not just the test suite. Distribution/community refs (`usagiengine.com`, `brettchalupa`
 release base, `r/UsagiEngine`, Homebrew formula, install scripts) intentionally
 left to [[02-upstream-fetch-endpoints]].
 
