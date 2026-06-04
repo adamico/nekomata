@@ -2,15 +2,15 @@
 # Nekomata Engine installer (Linux, macOS)
 #
 # Usage:
-#   curl -fsSL https://usagiengine.com/install.sh | sh
-#   curl -fsSL https://usagiengine.com/install.sh | sh -s -- v0.7.0
-#   USAGI_INSTALL=$HOME/tools curl -fsSL https://usagiengine.com/install.sh | sh
+#   curl -fsSL https://github.com/adamico/nekomata/raw/main/website/install.sh | sh
+#   curl -fsSL https://github.com/adamico/nekomata/raw/main/website/install.sh | sh -s -- v0.7.0
+#   NEKO_INSTALL=$HOME/tools curl -fsSL https://github.com/adamico/nekomata/raw/main/website/install.sh | sh
 #
-# Source: https://github.com/brettchalupa/nekomata/blob/main/website/install.sh
+# Source: https://github.com/adamico/nekomata/blob/main/website/install.sh
 
 set -eu
 
-GITHUB_REPO="brettchalupa/nekomata"
+GITHUB_REPO="adamico/nekomata"
 
 err() {
   printf 'error: %s\n' "$*" >&2
@@ -59,7 +59,7 @@ case "$os" in
     ;;
 esac
 
-version="${1:-${USAGI_VERSION:-}}"
+version="${1:-${NEKO_VERSION:-}}"
 
 if [ -z "$version" ]; then
   info "Resolving latest release..."
@@ -78,7 +78,7 @@ archive="nekomata-${ver_no_v}-${target}.tar.gz"
 checksum="${archive}.sha256"
 base_url="https://github.com/${GITHUB_REPO}/releases/download/${version}"
 
-install_dir="${USAGI_INSTALL:-${HOME}/.neko}"
+install_dir="${NEKO_INSTALL:-${HOME}/.neko}"
 bin_dir="${install_dir}/bin"
 exe="${bin_dir}/nekomata"
 

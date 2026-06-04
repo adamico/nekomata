@@ -62,7 +62,7 @@ cargo build
 Linux and macOS find a usable zlib path automatically and don't need this step.
 The canonical reference for the Windows setup is the
 `Install Windows zlib for freetype-sys` step in
-[ci.yml](https://github.com/brettchalupa/nekomata/blob/main/.github/workflows/ci.yml).
+[ci.yml](https://github.com/adamico/nekomata/blob/main/.github/workflows/ci.yml).
 
 ### Third-party licenses
 
@@ -161,7 +161,7 @@ callback returns `Err`, mlua re-raises via `lua_error`, and the longjmp has to
 unwind back to the nearest `lua_pcall`, crossing every Rust frame on the way. On
 Windows MSVC that trips the GS stack-cookie check and aborts the process with
 `STATUS_STACK_BUFFER_OVERRUN`. See
-[#103](https://github.com/brettchalupa/nekomata/issues/103).
+[#103](https://github.com/adamico/nekomata/issues/103).
 
 The wrapper sidesteps this by validating in Lua-land first. When a user calls
 `gfx.clear(nil)`, the validator's `error(...)` originates from Lua's `error`
@@ -234,7 +234,7 @@ them for spot-checking a PR. For distribution, cut a release.
 3. Test syntax error recovery in a `require` to ensure it works
 4. Test `nekomata tools`
 5. Verify web builds work with `just push-web-test notetris` and test at
-   [https://brettchalupa.itch.io/nekomata-web-test](https://brettchalupa.itch.io/nekomata-web-test)
+   [https://github.com/adamico/nekomata](https://github.com/adamico/nekomata)
 6. Verify gamepads work
 7. Bump `version` in `Cargo.toml` and run `cargo update -p nekomata` to refresh
    `Cargo.lock` before tagging. The tag should match the manifest version
@@ -294,7 +294,7 @@ Share the release:
 
 - Bluesky
 - Mastodon
-- r/UsagiEngine
+- 
 - YouTube post
 - Discord
 

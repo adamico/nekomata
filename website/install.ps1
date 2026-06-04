@@ -1,14 +1,14 @@
 # Nekomata Engine installer (Windows)
 #
 # Usage:
-#   irm https://usagiengine.com/install.ps1 | iex
+#   irm https://github.com/adamico/nekomata/raw/main/website/install.ps1 | iex
 #
 # To pin a version or change the install dir, set environment variables
 # before piping into iex:
-#   $env:UsagiVersion = 'v0.7.0'; irm https://usagiengine.com/install.ps1 | iex
-#   $env:UsagiInstall = 'C:\tools\nekomata'; irm https://usagiengine.com/install.ps1 | iex
+#   $env:NekoVersion = 'v0.7.0'; irm https://github.com/adamico/nekomata/raw/main/website/install.ps1 | iex
+#   $env:NekoInstall = 'C:\tools\nekomata'; irm https://github.com/adamico/nekomata/raw/main/website/install.ps1 | iex
 #
-# Source: https://github.com/brettchalupa/nekomata/blob/main/website/install.ps1
+# Source: https://github.com/adamico/nekomata/blob/main/website/install.ps1
 
 #Requires -Version 5
 
@@ -19,7 +19,7 @@ $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol =
     [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-$GithubRepo = 'brettchalupa/nekomata'
+$GithubRepo = 'adamico/nekomata'
 $UserAgent = 'nekomata-installer'
 
 if (-not [Environment]::Is64BitOperatingSystem) {
@@ -27,7 +27,7 @@ if (-not [Environment]::Is64BitOperatingSystem) {
 }
 
 # Version: env var > GitHub "latest" redirect
-$Version = if ($env:UsagiVersion) { $env:UsagiVersion } else { '' }
+$Version = if ($env:NekoVersion) { $env:NekoVersion } else { '' }
 if (-not $Version) {
     Write-Host 'Resolving latest release...'
     $api = "https://api.github.com/repos/$GithubRepo/releases/latest"
@@ -44,7 +44,7 @@ $Archive = "nekomata-$VerNoV-windows-x86_64.zip"
 $Checksum = "$Archive.sha256"
 $BaseUrl = "https://github.com/$GithubRepo/releases/download/$Version"
 
-$InstallDir = if ($env:UsagiInstall) { $env:UsagiInstall } else { Join-Path $env:USERPROFILE '.neko' }
+$InstallDir = if ($env:NekoInstall) { $env:NekoInstall } else { Join-Path $env:USERPROFILE '.neko' }
 $BinDir = Join-Path $InstallDir 'bin'
 $Exe = Join-Path $BinDir 'neko.exe'
 

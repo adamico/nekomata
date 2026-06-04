@@ -1,4 +1,4 @@
-# usagiengine.com
+# Nekomata Website
 
 Simple website that serves ../README.md as HTML with dark and light styles, as
 well as syntax highlighting. Powered by Deno and hosted on Deno Deploy.
@@ -17,8 +17,8 @@ install to `~/.neko/bin/nekomata` (or `%USERPROFILE%\.neko\bin\neko.exe` on
 Windows).
 
 ```
-curl -fsSL https://usagiengine.com/install.sh | sh
-irm https://usagiengine.com/install.ps1 | iex
+curl -fsSL https://github.com/adamico/nekomata/raw/main/website/install.sh | sh
+irm https://github.com/adamico/nekomata/raw/main/website/install.ps1 | iex
 ```
 
-Override the install dir with `USAGI_INSTALL` / `$env:UsagiInstall`.
+Override the install dir with `NEKO_INSTALL` / `$env:NekoInstall`.

@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 
 def butler_push(build)
-  puts `butler push export/notetris-#{build}.zip brettchalupa/notetris:#{build}`
+  puts `butler push export/notetris-#{build}.zip adamico/notetris:#{build}`
 end
 
 puts `nekomata export`

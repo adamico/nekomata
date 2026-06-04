@@ -9,7 +9,7 @@ The page you are looking for could not be found.
 [Return home.](/)
 `;
 
-const SITE_URL = "https://usagiengine.com";
+const SITE_URL = "https://github.com/adamico/nekomata";
 const HOME_TITLE = "Nekomata Engine - Rapid 2D Game Prototyping";
 const DEFAULT_DESCRIPTION =
   "Nekomata is a free and open source game engine for making pixel art games coded with Lua. It features live reloading of code and assets during development and cross-platform export in a single command.";
