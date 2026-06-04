@@ -1,5 +1,7 @@
 /target
 /tmp
+.DS_Store
+**/.DS_Store
 captures/
 **/*/captures/
 export/
