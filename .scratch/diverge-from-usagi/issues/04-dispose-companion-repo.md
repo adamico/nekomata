@@ -1,7 +1,18 @@
 # 04 — Dispose of the absorbed companion repo
 
-Status: ready-for-human
+Status: done
 Blocked-by: none
+
+## Resolution (2026-06-04)
+
+- Remote `adamico/usagi-agent-config` **archived** (read-only, reversible) rather
+  than deleted — keeps history as a safety net post-absorption.
+- Local clone at `/Users/kc00l/usagi-agent-config` **kept** by choice (de-symlinked
+  already, so nothing in nekomata depends on it). Note: clone has a dirty tree +
+  one unpushed commit (`53194a8`, divergence tracking) — redundant with nekomata's
+  own `.scratch/diverge-from-usagi/`, left as-is.
+- Removed the one stale tooling reference: a dead `ln -sfn .../usagi-agent-config`
+  Bash permission in `.claude/settings.local.json`. No broken symlinks remain.
 
 ## Parent
 
