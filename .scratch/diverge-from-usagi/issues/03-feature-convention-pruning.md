@@ -1,7 +1,13 @@
 # 03 — Feature / convention pruning (meta-tracker)
 
-Status: ready-for-agent
+Status: wontfix
 Blocked-by: none
+
+## Closed (2026-06-04)
+
+No concrete prune items surfaced during the divergence work — the candidate
+list stayed empty. Closing as not-needed. Reopen (or file a fresh numbered
+issue) if/when a specific upstream feature or convention to remove comes up.
 
 ## Parent
 
