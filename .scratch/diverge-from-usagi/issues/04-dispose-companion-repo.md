@@ -7,10 +7,12 @@ Blocked-by: none
 
 - Remote `adamico/usagi-agent-config` **archived** (read-only, reversible) rather
   than deleted — keeps history as a safety net post-absorption.
-- Local clone at `/Users/kc00l/usagi-agent-config` **kept** by choice (de-symlinked
-  already, so nothing in nekomata depends on it). Note: clone has a dirty tree +
-  one unpushed commit (`53194a8`, divergence tracking) — redundant with nekomata's
-  own `.scratch/diverge-from-usagi/`, left as-is.
+- Local clone at `/Users/kc00l/usagi-agent-config` **deleted**. Before removal,
+  audited for unique content: no gitignored files, no `.gitignore`; the only
+  non-shared items were the obsolete symlink-setup `install.sh` (dead post-absorption)
+  and an unpushed commit `53194a8` that was a stale subset of nekomata's
+  `.scratch/diverge-from-usagi/`. All docs/ADRs/CONTEXT/progress matched nekomata
+  byte-for-byte. Nothing salvageable lost.
 - Removed the one stale tooling reference: a dead `ln -sfn .../usagi-agent-config`
   Bash permission in `.claude/settings.local.json`. No broken symlinks remain.
 
