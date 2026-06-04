@@ -1,6 +1,6 @@
 # 02 — Replace upstream fetch endpoints
 
-Status: ready-for-human
+Status: done
 Blocked-by: none (but coordinate with 01 rename)
 
 ## Decision (2026-06-04)
