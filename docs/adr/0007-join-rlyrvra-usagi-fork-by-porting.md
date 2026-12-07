@@ -32,7 +32,9 @@ and `cli/` behind a `lib.rs`, and it is licensed under the Unlicense.
   by performance numbers.
 - **The repo moves to the `nekomata-engine` GitHub organization**
   (`nekomata` is already taken by a user account), and zeafy joins as a
-  collaborator. Every change goes through a reviewed PR.
+  collaborator. zeafy isn't expected to contribute steadily, so `main`
+  requires a PR that passes CI (`ci ok`) but no approving review. Review is
+  welcome but never blocks a merge.
 - **zeafy agrees in writing**, on a GitHub issue, to license their ported
   contributions under `MIT OR Apache-2.0` (see ADR 0006). Upstream usagi
   is Unlicense, so it can be relicensed without asking.
