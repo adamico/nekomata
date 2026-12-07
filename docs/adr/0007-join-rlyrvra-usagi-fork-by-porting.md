@@ -8,7 +8,7 @@ Accepted.
 
 ## Context
 
-zeafy maintains a separate usagi fork,
+zeafy (GitHub `rlyrvra`) maintains a separate usagi fork,
 [rlyrvra/usagi](https://github.com/rlyrvra/usagi), which branches from the
 same upstream commit as nekomata (`FORK_POINT`, usagi #314). The two
 maintainers decided to combine their work in nekomata. By then the forks had
