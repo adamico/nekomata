@@ -3,7 +3,9 @@
 //! The binary has two modes of operation:
 //!
 //! 1. **Normal mode** parses the CLI and dispatches to a subcommand
-//!    (`run` / `dev` / `tools` / `templates` / `export` / `init`).
+//!    (`run` / `dev` / `tools` / `templates` / `export` / `init`). With
+//!    no subcommand it opens a drop window (`launcher.rs`) that runs a
+//!    dropped project folder or `.lua` file.
 //! 2. **Fused mode** (when a `nekomata export` output has appended a bundle)
 //!    detects the bundle at startup and runs the embedded game directly,
 //!    skipping the CLI entirely. This is how shipped game binaries work.
@@ -91,6 +93,8 @@ mod export;
 #[cfg(not(target_os = "emscripten"))]
 mod init;
 #[cfg(not(target_os = "emscripten"))]
+mod launcher;
+#[cfg(not(target_os = "emscripten"))]
 mod macos_app;
 #[cfg(not(target_os = "emscripten"))]
 mod refresh;
@@ -116,11 +120,12 @@ use export::ExportTarget;
 #[command(
     name = "nekomata",
     version,
-    about = "Rapid 2D game prototyping with Lua"
+    about = "Rapid 2D game prototyping with Lua",
+    after_help = "Run with no command to open a drop window: drop a project folder or a .lua file onto it to run it."
 )]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[cfg(not(target_os = "emscripten"))]
@@ -294,12 +299,15 @@ fn main() -> ExitCode {
         }
         let cli = Cli::parse();
         let result = match cli.command {
-            Command::Run { path } => start_session(path.as_deref().unwrap_or("."), false),
-            Command::Dev { path } => start_session(path.as_deref().unwrap_or("."), true),
-            Command::Init { path } => init::run(path.as_deref().unwrap_or(".")),
-            Command::Tools { path } => tools::run(Some(path.as_deref().unwrap_or("."))),
-            Command::Templates { cmd } => run_templates_cmd(cmd),
-            Command::Export {
+            // No subcommand (double-click / `.desktop` launch): open the
+            // drop-a-project window.
+            None => launcher::run(),
+            Some(Command::Run { path }) => start_session(path.as_deref().unwrap_or("."), false),
+            Some(Command::Dev { path }) => start_session(path.as_deref().unwrap_or("."), true),
+            Some(Command::Init { path }) => init::run(path.as_deref().unwrap_or(".")),
+            Some(Command::Tools { path }) => tools::run(Some(path.as_deref().unwrap_or("."))),
+            Some(Command::Templates { cmd }) => run_templates_cmd(cmd),
+            Some(Command::Export {
                 path,
                 output,
                 target,
@@ -307,7 +315,7 @@ fn main() -> ExitCode {
                 template_url,
                 no_cache,
                 web_shell,
-            } => export::run(
+            }) => export::run(
                 path.as_deref().unwrap_or("."),
                 output.as_deref(),
                 target,
@@ -316,12 +324,14 @@ fn main() -> ExitCode {
                 no_cache,
                 web_shell.as_deref(),
             ),
-            Command::Update => update::run(),
-            Command::Refresh { path, yes, dry_run } => {
+            Some(Command::Update) => update::run(),
+            Some(Command::Refresh { path, yes, dry_run }) => {
                 refresh::run(path.as_deref().unwrap_or("."), yes, dry_run)
             }
-            Command::Font { cmd } => run_font_cmd(cmd),
-            Command::Loveify { src, dst } => loveify::run(&src, &dst).map_err(crate::Error::Cli),
+            Some(Command::Font { cmd }) => run_font_cmd(cmd),
+            Some(Command::Loveify { src, dst }) => {
+                loveify::run(&src, &dst).map_err(crate::Error::Cli)
+            }
         };
         finish(result)
     }
@@ -401,5 +411,34 @@ fn run_templates_cmd(cmd: TemplatesCmd) -> Result<()> {
     match cmd {
         TemplatesCmd::List => templates::list_cache(&root),
         TemplatesCmd::Clear => templates::clear_cache(&root),
+    }
+}
+
+#[cfg(all(test, not(target_os = "emscripten")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_arguments_parses_to_no_command() {
+        let cli = Cli::try_parse_from(["nekomata"]).unwrap();
+        assert!(cli.command.is_none());
+    }
+
+    #[test]
+    fn subcommands_still_parse() {
+        let cli = Cli::try_parse_from(["nekomata", "run", "game"]).unwrap();
+        assert!(matches!(cli.command, Some(Command::Run { path: Some(p) }) if p == "game"));
+    }
+
+    #[test]
+    fn help_still_prints_usage_and_mentions_drop_window() {
+        let err = match Cli::try_parse_from(["nekomata", "--help"]) {
+            Err(e) => e,
+            Ok(_) => panic!("--help should exit with usage"),
+        };
+        assert_eq!(err.kind(), clap::error::ErrorKind::DisplayHelp);
+        let help = err.to_string();
+        assert!(help.contains("Usage: nekomata"), "got: {help}");
+        assert!(help.contains("drop window"), "got: {help}");
     }
 }
