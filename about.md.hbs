@@ -3,8 +3,9 @@
 
 # Third-Party Licenses
 
-**This engine is proprietary; all rights reserved.** The licenses listed
-below cover the third-party Rust crates it depends on, not its own source.
+Nekomata itself is licensed under MIT OR Apache-2.0 (see `LICENSE-MIT` and
+`LICENSE-APACHE`). The licenses listed below cover the third-party Rust crates
+it depends on, not its own source.
 They are all permissive, attribution-style licenses; this file preserves that
 attribution.
 
