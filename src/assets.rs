@@ -209,64 +209,124 @@ impl SpriteSheet {
     }
 }
 
-/// Decodes `bytes` into a `Wave` and allocates `want` playback voices
-/// from it. `label` names the sound in error messages (a file stem for
-/// disk sfx, or a friendly description for synthesized tones whose
-/// handle is opaque).
-fn load_voices<'a>(
+/// Decodes `bytes` into a `Wave` and builds a voice pool from it: one
+/// loaded sound plus `want - 1` sound aliases. `label` names the sound in
+/// error messages.
+fn load_pool<'a>(
     audio: &'a RaylibAudio,
     label: &str,
     bytes: &[u8],
     want: usize,
-) -> Option<Vec<Sound<'a>>> {
+) -> Option<VoicePool<'a>> {
     let wave = audio
         .new_wave_from_memory(".wav", bytes)
         .map_err(|e| crate::msg::err!("failed to decode {label}: {e}"))
         .ok()?;
-    let mut voices = Vec::with_capacity(want);
-    for i in 0..want {
-        match audio.new_sound_from_wave(&wave) {
-            Ok(s) => voices.push(s),
-            Err(e) => {
-                if i == 0 {
-                    crate::msg::err!("failed to create {label}: {e}");
-                    return None;
-                }
-                crate::msg::err!("{label}: only allocated {i}/{want} voices: {e}");
-                break;
+    let base = audio
+        .new_sound_from_wave(&wave)
+        .map_err(|e| crate::msg::err!("failed to create {label}: {e}"))
+        .ok()?;
+    Some(VoicePool::new(label, base, want))
+}
+
+/// One playable slot. The pool's first voice owns the decoded samples; the
+/// rest are raylib sound aliases, which share those samples and only carry
+/// their own playback state.
+trait Voice {
+    fn is_playing(&self) -> bool;
+    fn play(&self);
+    fn set_volume(&self, v: f32);
+    fn set_pitch(&self, p: f32);
+    fn set_pan(&self, p: f32);
+}
+
+macro_rules! impl_voice {
+    ($t:ty) => {
+        impl Voice for $t {
+            fn is_playing(&self) -> bool {
+                <$t>::is_playing(self)
+            }
+            fn play(&self) {
+                <$t>::play(self)
+            }
+            fn set_volume(&self, v: f32) {
+                <$t>::set_volume(self, v)
+            }
+            fn set_pitch(&self, p: f32) {
+                <$t>::set_pitch(self, p)
+            }
+            fn set_pan(&self, p: f32) {
+                <$t>::set_pan(self, p)
             }
         }
+    };
+}
+
+impl_voice!(Sound<'_>);
+impl_voice!(SoundAlias<'_, '_>);
+
+/// Picks the voice for a new play: the first idle one, or, when every
+/// voice is busy, the next one in round-robin order (voice stealing).
+fn pick_voice<'v, I>(voices: I, next_steal: &Cell<usize>) -> Option<&'v dyn Voice>
+where
+    I: Iterator<Item = &'v dyn Voice> + Clone,
+{
+    if let Some(idle) = voices.clone().find(|v| !v.is_playing()) {
+        return Some(idle);
     }
-    Some(voices)
+    let len = voices.clone().count();
+    if len == 0 {
+        return None;
+    }
+    let idx = next_steal.get() % len;
+    next_steal.set(idx + 1);
+    voices.into_iter().nth(idx)
 }
 
 pub struct VoicePool<'a> {
-    voices: Vec<Sound<'a>>,
+    /// Declared before `base` so the aliases drop first: they point into
+    /// `base`'s sample buffer.
+    aliases: Vec<SoundAlias<'a, 'a>>,
+    base: Box<Sound<'a>>,
     next_steal: Cell<usize>,
 }
 
 impl<'a> VoicePool<'a> {
-    fn new(voices: Vec<Sound<'a>>) -> Self {
+    fn new(label: &str, base: Sound<'a>, want: usize) -> Self {
+        let base = Box::new(base);
+        let mut aliases = Vec::with_capacity(want.saturating_sub(1));
+        for i in 1..want {
+            match base.alias() {
+                Ok(a) => {
+                    // SAFETY: `base` is boxed, so its sample buffer has a
+                    // stable address for as long as the pool lives, and the
+                    // field order above guarantees the aliases drop first.
+                    aliases.push(unsafe {
+                        std::mem::transmute::<SoundAlias<'_, 'a>, SoundAlias<'a, 'a>>(a)
+                    });
+                }
+                Err(e) => {
+                    crate::msg::err!("{label}: only allocated {i}/{want} voices: {e}");
+                    break;
+                }
+            }
+        }
         Self {
-            voices,
+            aliases,
+            base,
             next_steal: Cell::new(0),
         }
     }
 
-    fn pick(&self) -> Option<&Sound<'a>> {
-        if let Some(idle) = self.voices.iter().find(|s| !s.is_playing()) {
-            return Some(idle);
-        }
-        if self.voices.is_empty() {
-            return None;
-        }
-        let idx = self.next_steal.get() % self.voices.len();
-        self.next_steal.set(idx + 1);
-        self.voices.get(idx)
+    fn voices(&self) -> impl Iterator<Item = &dyn Voice> + Clone {
+        std::iter::once(&*self.base as &dyn Voice)
+            .chain(self.aliases.iter().map(|a| a as &dyn Voice))
     }
 
     fn play(&self, volume: f32, pitch: f32, pan: f32) {
-        let Some(voice) = self.pick() else { return };
+        let Some(voice) = pick_voice(self.voices(), &self.next_steal) else {
+            return;
+        };
         voice.set_volume(volume);
         voice.set_pitch(pitch);
         voice.set_pan(pan);
@@ -274,7 +334,7 @@ impl<'a> VoicePool<'a> {
     }
 
     fn set_volume(&self, v: f32) {
-        for voice in &self.voices {
+        for voice in self.voices() {
             voice.set_volume(v);
         }
     }
@@ -305,14 +365,14 @@ impl<'a> SfxLibrary<'a> {
         let mut pools = HashMap::new();
         for stem in vfs.sfx_stems() {
             if let Some(bytes) = vfs.read_sfx(&stem)
-                && let Some(voices) = load_voices(
+                && let Some(pool) = load_pool(
                     audio,
                     &format!("sfx '{stem}'"),
                     &bytes,
                     SFX_VOICES_PER_SOUND,
                 )
             {
-                pools.insert(stem, VoicePool::new(voices));
+                pools.insert(stem, pool);
             }
         }
         Self {
@@ -644,6 +704,63 @@ mod tests {
     use crate::vfs::FsBacked;
     use std::fs;
     use tempfile::TempDir;
+
+    /// Stand-in for a raylib sound: records plays and stops so pool logic
+    /// can be tested without an audio device.
+    #[derive(Default)]
+    struct FakeVoice {
+        playing: Cell<bool>,
+        plays: Cell<u32>,
+    }
+
+    impl Voice for FakeVoice {
+        fn is_playing(&self) -> bool {
+            self.playing.get()
+        }
+        fn play(&self) {
+            self.playing.set(true);
+            self.plays.set(self.plays.get() + 1);
+        }
+        fn set_volume(&self, _v: f32) {}
+        fn set_pitch(&self, _p: f32) {}
+        fn set_pan(&self, _p: f32) {}
+    }
+
+    fn fakes(n: usize) -> Vec<FakeVoice> {
+        (0..n).map(|_| FakeVoice::default()).collect()
+    }
+
+    fn as_voices(f: &[FakeVoice]) -> impl Iterator<Item = &dyn Voice> + Clone {
+        f.iter().map(|v| v as &dyn Voice)
+    }
+
+    #[test]
+    fn overlapping_plays_layer_on_idle_voices_first() {
+        let voices = fakes(3);
+        let steal = Cell::new(0);
+        for _ in 0..3 {
+            pick_voice(as_voices(&voices), &steal).unwrap().play();
+        }
+        assert!(voices.iter().all(|v| v.plays.get() == 1));
+    }
+
+    #[test]
+    fn full_pool_steals_round_robin() {
+        let voices = fakes(2);
+        let steal = Cell::new(0);
+        for _ in 0..6 {
+            pick_voice(as_voices(&voices), &steal).unwrap().play();
+        }
+        // Two idle picks, then four steals alternating between the voices.
+        assert_eq!(voices[0].plays.get(), 3);
+        assert_eq!(voices[1].plays.get(), 3);
+    }
+
+    #[test]
+    fn empty_pool_picks_nothing() {
+        let voices = fakes(0);
+        assert!(pick_voice(as_voices(&voices), &Cell::new(0)).is_none());
+    }
 
     #[test]
     fn load_script_executes_and_sets_globals() {
