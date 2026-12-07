@@ -1402,7 +1402,7 @@ impl Session {
         self.apply_lua_fullscreen_request();
         self.handle_global_shortcuts();
 
-        let dt = self.rl.get_frame_time();
+        let dt = crate::frame_dt::clamp(self.rl.get_frame_time());
         if self.config.pause_menu {
             let menu_labels = crate::menu_items::snapshot_labels(&self.menu_items);
             let pause_action = self.pause.update(
@@ -1512,8 +1512,7 @@ impl Session {
             .apply_pending(&mut self.rl, &self.thread, self.vfs.as_ref());
 
         #[cfg(not(target_os = "emscripten"))]
-        self.recorder
-            .capture(&self.rt, self.rl.get_frame_time(), self.config.resolution);
+        self.recorder.capture(&self.rt, dt, self.config.resolution);
 
         // Snapshot the just-rendered frame for next tick's `gfx.get_px`
         // reads. Pixel reads always reflect the most recently finished

@@ -24,6 +24,7 @@ mod error;
 mod font;
 #[cfg(not(target_os = "emscripten"))]
 mod font_bake;
+mod frame_dt;
 mod icon;
 mod input;
 #[cfg(not(target_os = "emscripten"))]
