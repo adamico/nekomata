@@ -592,6 +592,18 @@ pub fn mapping_for(
     }
 }
 
+/// Gamepad slots to poll this frame. Empty while the window is
+/// unfocused, so a controller used in another app can't drive the game
+/// (raylib keeps reading pads regardless of focus); every slot again
+/// once the window regains focus.
+pub fn polled_gamepad_slots(window_focused: bool) -> std::ops::Range<i32> {
+    if window_focused {
+        0..MAX_GAMEPADS
+    } else {
+        0..0
+    }
+}
+
 /// Returns the input source that fired any bound action this frame
 /// and, for gamepad sources, the specific pad slot that fired. Gamepad
 /// wins ties since gamepads only emit deliberate input. If neither
@@ -608,9 +620,10 @@ pub fn detect_source(
     pad_map: &PadMap,
     prior: InputSource,
 ) -> (InputSource, Option<i32>) {
+    let focused = rl.is_window_focused();
     for (i, b) in BINDINGS.iter().enumerate() {
         let action = (i + 1) as u32;
-        for pad in 0..MAX_GAMEPADS {
+        for pad in polled_gamepad_slots(focused) {
             if !rl.is_gamepad_available(pad) {
                 continue;
             }
@@ -690,7 +703,7 @@ pub fn action_down(rl: &RaylibHandle, keymap: &Keymap, pad_map: &PadMap, action:
             }
         }
     }
-    for pad in 0..MAX_GAMEPADS {
+    for pad in polled_gamepad_slots(rl.is_window_focused()) {
         if !rl.is_gamepad_available(pad) {
             continue;
         }
@@ -749,7 +762,7 @@ pub fn action_pressed(
             }
         }
     }
-    for pad in 0..MAX_GAMEPADS {
+    for pad in polled_gamepad_slots(rl.is_window_focused()) {
         if !rl.is_gamepad_available(pad) {
             continue;
         }
@@ -809,7 +822,7 @@ pub fn action_released(
             }
         }
     }
-    for pad in 0..MAX_GAMEPADS {
+    for pad in polled_gamepad_slots(rl.is_window_focused()) {
         if !rl.is_gamepad_available(pad) {
             continue;
         }
@@ -868,6 +881,15 @@ pub fn screen_to_game(
     let gx = ((mouse_x - ox) / scale).floor() as i32;
     let gy = ((mouse_y - oy) / scale).floor() as i32;
     (gx, gy)
+}
+
+/// True when game-space point `(px, py)` lies in the rectangle at
+/// `(x, y)` sized `w` x `h`. Left/top edges are inside, right/bottom
+/// edges (`x + w`, `y + h`) are outside, so a `w` x `h` rect covers
+/// exactly `w * h` game pixels.
+pub fn point_in_rect(px: i32, py: i32, x: f32, y: f32, w: f32, h: f32) -> bool {
+    let (px, py) = (px as f32, py as f32);
+    px >= x && py >= y && px < x + w && py < y + h
 }
 
 fn mouse_button_from_u32(button: u32) -> Option<MouseButton> {
@@ -939,6 +961,10 @@ pub struct InputState {
     mouse_middle_released: bool,
     mouse_x: i32,
     mouse_y: i32,
+    /// True when the OS cursor is inside the window. Outside it raylib
+    /// keeps reporting the last in-window position, so `mouse_over`
+    /// checks this first.
+    cursor_on_screen: bool,
     /// Per-frame vertical scroll delta. Positive when scrolled up this
     /// frame, negative when down, 0 when no scroll. Floats supported
     /// (trackpads emit fractional per-frame values).
@@ -1036,6 +1062,7 @@ impl InputState {
             mouse_middle_released: rl.is_mouse_button_released(MouseButton::MOUSE_BUTTON_MIDDLE),
             mouse_x: mx,
             mouse_y: my,
+            cursor_on_screen: rl.is_cursor_on_screen(),
             mouse_scroll: rl.get_mouse_wheel_move(),
             mapping,
             last_source,
@@ -1132,6 +1159,24 @@ impl InputState {
 
     pub fn mouse_position(&self) -> (i32, i32) {
         (self.mouse_x, self.mouse_y)
+    }
+
+    /// True when the cursor is inside the window and over the game-space
+    /// rectangle at `(x, y)` sized `w` x `h`. See [`point_in_rect`] for
+    /// the edge rules.
+    pub fn mouse_over(&self, x: f32, y: f32, w: f32, h: f32) -> bool {
+        self.cursor_on_screen && point_in_rect(self.mouse_x, self.mouse_y, x, y, w, h)
+    }
+
+    /// Test-only snapshot with the mouse at game-space `(x, y)`.
+    #[cfg(test)]
+    pub fn with_mouse_for_test(x: i32, y: i32, cursor_on_screen: bool) -> Self {
+        Self {
+            mouse_x: x,
+            mouse_y: y,
+            cursor_on_screen,
+            ..Self::default()
+        }
     }
 
     /// Per-frame vertical scroll delta. Positive when scrolled up this
@@ -1706,6 +1751,17 @@ mod tests {
         let (sw, sh) = (1920, 1080);
         let res = crate::config::Resolution { w: 480.0, h: 270.0 };
         assert_eq!(screen_to_game(960.0, 540.0, sw, sh, res, false), (240, 135));
+    }
+
+    /// Unfocused, no gamepad slot is polled, so every pad reads as
+    /// idle; on refocus every slot is polled again.
+    #[test]
+    fn gamepad_slots_are_idle_while_unfocused_and_resume_on_focus() {
+        assert_eq!(polled_gamepad_slots(false).count(), 0);
+        assert_eq!(
+            polled_gamepad_slots(true).collect::<Vec<_>>(),
+            vec![0, 1, 2, 3]
+        );
     }
 
     fn sampled_with(actions_down: u32, keys_held: u128) -> InputState {

@@ -246,8 +246,8 @@ function gfx.sspr_ex(sx, sy, sw, sh, dx, dy, dw, dh, flip_x, flip_y, rotation, t
 ---Activates a post-process fragment shader. Loads `shaders/<name>.fs`
 ---(and optional `<name>.vs`) and runs it as the final pass when the
 ---game render target is blitted to the window. Pass nil to clear.
----On web the loader prefers `<name>_es.fs` (GLSL ES 100); on desktop
----it prefers `<name>.fs` (GLSL 330). Shader source live-reloads on
+---On GLES targets (web, Linux ARM) the loader prefers `<name>_es.fs`
+---(GLSL ES 100); on desktop GL it prefers `<name>.fs` (GLSL 330). Shader source live-reloads on
 ---save in `nekomata dev`.
 ---@param name string|nil  shader name (file stem under `shaders/`), or nil to clear
 function gfx.shader_set(name) end
@@ -629,6 +629,19 @@ function input.mouse() end
 ---@param button integer  one of input.MOUSE_LEFT / input.MOUSE_RIGHT / input.MOUSE_MIDDLE
 ---@return boolean
 function input.mouse_held(button) end
+
+---True when the cursor is inside the window and over the rectangle at
+---`x, y` sized `w` x `h`, in game-space pixels (the same coords as
+---`input.mouse` and `gfx.*`). Left/top edges are inside, right/bottom
+---edges (`x + w`, `y + h`) are outside. Pass the whole game area,
+---`0, 0, neko.GAME_W, neko.GAME_H`, to check the cursor is over the
+---play area rather than the letterbox bars.
+---@param x number  left edge, game-space pixels
+---@param y number  top edge, game-space pixels
+---@param w number  width in game-space pixels
+---@param h number  height in game-space pixels
+---@return boolean
+function input.mouse_over(x, y, w, h) end
 
 ---Returns true the frame the given mouse button first went down.
 ---@param button integer  one of input.MOUSE_LEFT / input.MOUSE_RIGHT / input.MOUSE_MIDDLE

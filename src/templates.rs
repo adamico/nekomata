@@ -51,11 +51,16 @@ impl Target {
     /// Full platform string used in release-artifact filenames and the
     /// auto-fetch URL (`nekomata-<ver>-<platform>.<ext>`). Carries the
     /// architecture so multi-arch builds for the same OS stay distinct.
-    pub fn platform_str(self) -> &'static str {
+    ///
+    /// Keyed by release `version` because asset names changed over time:
+    /// macOS is a universal binary (arm64 + x86_64, no arch suffix) from
+    /// v1.3.0; earlier releases only shipped `macos-aarch64`.
+    pub fn platform_str(self, version: &str) -> &'static str {
         match self {
             Target::Linux => "linux-x86_64",
             Target::LinuxAarch64 => "linux-aarch64",
-            Target::Macos => "macos-aarch64",
+            Target::Macos if version_before(version, FIRST_UNIVERSAL_MACOS) => "macos-aarch64",
+            Target::Macos => "macos",
             Target::Windows => "windows-x86_64",
             Target::Wasm => "wasm",
         }
@@ -77,13 +82,30 @@ impl Target {
             Some(Target::Linux)
         } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
             Some(Target::LinuxAarch64)
-        } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        } else if cfg!(target_os = "macos") {
+            // Universal macOS binary covers both arm64 and x86_64, so an
+            // Intel host resolves to the same template as Apple Silicon.
             Some(Target::Macos)
         } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
             Some(Target::Windows)
         } else {
             None
         }
+    }
+}
+
+/// First release whose macOS asset is the universal `macos` binary.
+const FIRST_UNIVERSAL_MACOS: (u64, u64, u64) = (1, 3, 0);
+
+/// True when `version`'s `MAJOR.MINOR.PATCH` core (pre-release suffix
+/// ignored) is older than `cutoff`. Unparseable versions count as current,
+/// so they resolve to today's asset names.
+fn version_before(version: &str, cutoff: (u64, u64, u64)) -> bool {
+    let core = version.split(['-', '+']).next().unwrap_or("");
+    let mut parts = core.split('.').map(str::parse::<u64>);
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(Ok(a)), Some(Ok(b)), Some(Ok(c)), None) => (a, b, c) < cutoff,
+        _ => false,
     }
 }
 
@@ -100,7 +122,7 @@ pub fn template_url(base_url: &str, version: &str, target: Target) -> String {
     let base = base_url.trim_end_matches('/');
     format!(
         "{base}/v{version}/nekomata-{version}-{}.{}",
-        target.platform_str(),
+        target.platform_str(version),
         target.archive_ext()
     )
 }
@@ -215,7 +237,7 @@ pub fn ensure_cached(
         tempfile::tempdir().map_err(|e| Error::Cli(format!("creating download tmpdir: {e}")))?;
     let archive = scratch.path().join(format!(
         "nekomata-{version}-{}.{}",
-        target.platform_str(),
+        target.platform_str(version),
         target.archive_ext()
     ));
     let url = template_url(base_url, version, target);
@@ -738,7 +760,7 @@ mod tests {
             assert_eq!(host, Some(Target::Linux));
         } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
             assert_eq!(host, Some(Target::LinuxAarch64));
-        } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        } else if cfg!(target_os = "macos") {
             assert_eq!(host, Some(Target::Macos));
         } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
             assert_eq!(host, Some(Target::Windows));
@@ -769,6 +791,49 @@ mod tests {
     fn wasm_template_url_has_no_arch_suffix() {
         let url = template_url("https://example.com", "0.1.0", Target::Wasm);
         assert_eq!(url, "https://example.com/v0.1.0/nekomata-0.1.0-wasm.tar.gz");
+    }
+
+    #[test]
+    fn macos_template_url_is_universal_from_1_3_0() {
+        let url = template_url("https://example.com", "1.3.0", Target::Macos);
+        assert_eq!(
+            url,
+            "https://example.com/v1.3.0/nekomata-1.3.0-macos.tar.gz"
+        );
+        let url = template_url("https://example.com", "2.0.1", Target::Macos);
+        assert_eq!(
+            url,
+            "https://example.com/v2.0.1/nekomata-2.0.1-macos.tar.gz"
+        );
+    }
+
+    #[test]
+    fn macos_template_url_keeps_arch_suffix_before_1_3_0() {
+        // Releases up to v1.2.x only shipped an Apple Silicon asset.
+        let url = template_url("https://example.com", "1.2.0", Target::Macos);
+        assert_eq!(
+            url,
+            "https://example.com/v1.2.0/nekomata-1.2.0-macos-aarch64.tar.gz"
+        );
+        let url = template_url("https://example.com", "0.8.0", Target::Macos);
+        assert_eq!(
+            url,
+            "https://example.com/v0.8.0/nekomata-0.8.0-macos-aarch64.tar.gz"
+        );
+    }
+
+    #[test]
+    fn macos_template_url_for_prerelease_uses_its_core_version() {
+        let url = template_url("https://example.com", "1.3.0-dev", Target::Macos);
+        assert_eq!(
+            url,
+            "https://example.com/v1.3.0-dev/nekomata-1.3.0-dev-macos.tar.gz"
+        );
+        let url = template_url("https://example.com", "1.2.1-rc.1", Target::Macos);
+        assert_eq!(
+            url,
+            "https://example.com/v1.2.1-rc.1/nekomata-1.2.1-rc.1-macos-aarch64.tar.gz"
+        );
     }
 
     #[test]
