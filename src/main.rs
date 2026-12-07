@@ -130,12 +130,20 @@ enum Command {
     Run {
         /// Path to a .lua file or a directory with main.lua. Defaults to ".".
         path: Option<String>,
+        /// Launch fullscreen, overriding the player's saved setting for this
+        /// run only (the saved setting is not changed).
+        #[arg(long)]
+        fullscreen: bool,
     },
     /// Run a game with live-reload on save. F5 resets state. Defaults to
     /// the current directory.
     Dev {
         /// Path to a .lua file or a directory with main.lua. Defaults to ".".
         path: Option<String>,
+        /// Launch fullscreen, overriding the player's saved setting for this
+        /// run only (the saved setting is not changed).
+        #[arg(long)]
+        fullscreen: bool,
     },
     /// Bootstrap a new project (main.lua, .luarc.json, .gitignore, LSP
     /// stubs, embedded docs). Defaults to the current directory.
@@ -279,7 +287,7 @@ fn main() -> ExitCode {
     // `web/shell.html` and `docs/web-build.md`.
     #[cfg(target_os = "emscripten")]
     {
-        return finish(start_session("/game.neko", false));
+        return finish(start_session("/game.neko", false, false));
     }
 
     // Native: if this binary has a fused bundle appended, run that;
@@ -287,12 +295,19 @@ fn main() -> ExitCode {
     #[cfg(not(target_os = "emscripten"))]
     {
         if let Some(bundle) = Bundle::load_from_current_exe() {
-            return finish(run_bundled(bundle));
+            // A fused game has no CLI; `mygame --fullscreen` is the one flag
+            // it honors, so launchers can force fullscreen.
+            let force_fullscreen = std::env::args().skip(1).any(|a| a == "--fullscreen");
+            return finish(run_bundled(bundle, force_fullscreen));
         }
         let cli = Cli::parse();
         let result = match cli.command {
-            Command::Run { path } => start_session(path.as_deref().unwrap_or("."), false),
-            Command::Dev { path } => start_session(path.as_deref().unwrap_or("."), true),
+            Command::Run { path, fullscreen } => {
+                start_session(path.as_deref().unwrap_or("."), false, fullscreen)
+            }
+            Command::Dev { path, fullscreen } => {
+                start_session(path.as_deref().unwrap_or("."), true, fullscreen)
+            }
             Command::Init { path } => init::run(path.as_deref().unwrap_or(".")),
             Command::Tools { path } => tools::run(Some(path.as_deref().unwrap_or("."))),
             Command::Templates { cmd } => run_templates_cmd(cmd),
@@ -334,7 +349,7 @@ fn finish(result: Result<()>) -> ExitCode {
     }
 }
 
-fn start_session(path_arg: &str, dev: bool) -> Result<()> {
+fn start_session(path_arg: &str, dev: bool, force_fullscreen: bool) -> Result<()> {
     if Path::new(path_arg)
         .extension()
         .and_then(|e| e.to_str())
@@ -348,7 +363,7 @@ fn start_session(path_arg: &str, dev: bool) -> Result<()> {
         }
         let bundle = Bundle::load_from_path(Path::new(path_arg))
             .map_err(|e| Error::Cli(format!("loading bundle from {path_arg}: {e}")))?;
-        return run_bundled(bundle);
+        return run_bundled(bundle, force_fullscreen);
     }
 
     let script_path = cli::resolve_script_path(path_arg)?;
@@ -356,12 +371,12 @@ fn start_session(path_arg: &str, dev: bool) -> Result<()> {
     if dev {
         vfs = vfs.with_case_check();
     }
-    session::run(std::rc::Rc::new(vfs), dev)
+    session::run(std::rc::Rc::new(vfs), dev, force_fullscreen)
 }
 
-fn run_bundled(bundle: Bundle) -> Result<()> {
+fn run_bundled(bundle: Bundle, force_fullscreen: bool) -> Result<()> {
     let vfs = std::rc::Rc::new(BundleBacked::new(bundle));
-    session::run(vfs, false)
+    session::run(vfs, false, force_fullscreen)
 }
 
 #[cfg(not(target_os = "emscripten"))]

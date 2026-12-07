@@ -1759,6 +1759,8 @@ function love.load()
   love.window.setMode(neko.GAME_W * target_scale, neko.GAME_H * target_scale, {
     resizable = true,
     vsync = true,
+    fullscreen = cfg.initial_fullscreen == true,
+    fullscreentype = "desktop",
   })
 
   love.graphics.setDefaultFilter("nearest", "nearest")

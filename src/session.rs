@@ -71,16 +71,19 @@ fn tinted(tint_idx: i32, alpha: f32) -> Color {
 }
 
 /// Fraction of the monitor the default initial window aims to fill.
+#[cfg_attr(target_os = "emscripten", allow(dead_code))]
 const INITIAL_WINDOW_FRACTION: f32 = 0.66;
 
 /// Nudge applied before flooring in `initial_window_scale`, so a fit just
 /// short of the next whole scale (3.96x) takes that scale instead of
 /// opening a much smaller window.
+#[cfg_attr(target_os = "emscripten", allow(dead_code))]
 const FIT_EPSILON: f32 = 0.05;
 
 /// Largest integer scale of `res` that fits within `INITIAL_WINDOW_FRACTION`
 /// of the monitor. Never below 1, so a game larger than the display still
 /// returns 1 (the caller maximizes in that case).
+#[cfg_attr(target_os = "emscripten", allow(dead_code))]
 fn initial_window_scale(res: crate::config::Resolution, monitor_w: i32, monitor_h: i32) -> u32 {
     let fit_w = (monitor_w as f32 * INITIAL_WINDOW_FRACTION / res.w + FIT_EPSILON).floor() as i32;
     let fit_h = (monitor_h as f32 * INITIAL_WINDOW_FRACTION / res.h + FIT_EPSILON).floor() as i32;
@@ -1148,8 +1151,13 @@ struct Session {
     capture_prefix: String,
     /// Per-game settings loaded from disk (or localStorage on web)
     /// at boot. Held on the session so the global mute hotkey can
-    /// flip the volume in-place and persist the change.
+    /// flip the volume in-place and persist the change. `fullscreen`
+    /// here is the live window state.
     settings: crate::settings::Settings,
+    /// The player's own fullscreen choice, which is what gets saved. Differs
+    /// from `settings.fullscreen` only while `--fullscreen` holds the window
+    /// fullscreen and the player hasn't toggled it.
+    fullscreen_preference: bool,
     /// Per-game keyboard overrides. Read by `input::action_*`; the
     /// pause menu's Configure Keys flow writes through here.
     keymap: crate::keymap::Keymap,
@@ -1201,7 +1209,7 @@ struct Session {
 }
 
 impl Session {
-    fn new(vfs: Rc<dyn VirtualFs>, dev: bool) -> crate::Result<Self> {
+    fn new(vfs: Rc<dyn VirtualFs>, dev: bool, force_fullscreen: bool) -> crate::Result<Self> {
         // Log the engine version once at boot so user-submitted bug
         // reports (console / terminal) carry the version stamp without
         // the user having to remember `nekomata --version`. Same string
@@ -1220,7 +1228,7 @@ impl Session {
             link,
             last_error,
         } = build_game(&vfs, dev, |config| {
-            let (opened, link) = Boot::open(&vfs, config)?;
+            let (opened, link) = Boot::open(&vfs, config, force_fullscreen)?;
             boot = Some(opened);
             Ok(link)
         })?;
@@ -1232,6 +1240,7 @@ impl Session {
             audio,
             sfx,
             settings,
+            fullscreen_preference,
             keymap,
             pad_map,
             axis_edges,
@@ -1297,6 +1306,7 @@ impl Session {
             #[cfg(not(target_os = "emscripten"))]
             capture_prefix,
             settings,
+            fullscreen_preference,
             keymap,
             pad_map,
             menu_items,
@@ -1326,6 +1336,7 @@ struct Boot {
     audio: Option<&'static RaylibAudio>,
     sfx: SfxLibrary<'static>,
     settings: crate::settings::Settings,
+    fullscreen_preference: bool,
     keymap: crate::keymap::Keymap,
     pad_map: crate::pad_map::PadMap,
     axis_edges: input::AxisEdgeTracker,
@@ -1338,7 +1349,11 @@ struct Boot {
 impl Boot {
     /// Opens everything the game's engine APIs close over, sized from
     /// `config`, and returns those handles as an `EngineLink`.
-    fn open(vfs: &Rc<dyn VirtualFs>, config: &Config) -> crate::Result<(Self, EngineLink)> {
+    fn open(
+        vfs: &Rc<dyn VirtualFs>,
+        config: &Config,
+        force_fullscreen: bool,
+    ) -> crate::Result<(Self, EngineLink)> {
         // Resolve game_id and load settings before the window opens
         // so the fullscreen state can be applied immediately after
         // `builder.build()`. Doing the toggle later (after audio /
@@ -1368,9 +1383,25 @@ impl Boot {
         // `true` left in localStorage by a prior crashing session
         // gets overwritten on the next settings write.
         #[cfg(target_os = "emscripten")]
-        {
+        let fullscreen_preference = {
+            let _ = force_fullscreen;
             settings.fullscreen = false;
-        }
+            false
+        };
+        // Native: the `--fullscreen` flag, then the player's saved choice,
+        // then the game's `initial_fullscreen` on a first run. The flag only
+        // drives this launch's window; the saved preference stays put.
+        #[cfg(not(target_os = "emscripten"))]
+        let fullscreen_preference = {
+            let saved = crate::settings::exists(&resolved_game_id).then_some(settings.fullscreen);
+            let launch = crate::settings::launch_fullscreen(
+                force_fullscreen,
+                saved,
+                config.initial_fullscreen,
+            );
+            settings.fullscreen = launch.window;
+            launch.preference
+        };
         let keymap = crate::keymap::load(&resolved_game_id);
         let pad_map = crate::pad_map::load(&resolved_game_id);
         #[cfg(not(target_os = "emscripten"))]
@@ -1583,6 +1614,7 @@ impl Boot {
                 audio,
                 sfx,
                 settings,
+                fullscreen_preference,
                 keymap,
                 pad_map,
                 axis_edges,
@@ -2002,7 +2034,21 @@ impl Session {
         // a subsequent `apply_lua_fullscreen_request` doesn't double-flip
         // after Alt+Enter or the pause-menu Fullscreen row also touches it.
         self.fullscreen_state.set(self.settings.fullscreen);
-        if let Err(e) = crate::settings::write(&self.game_id, &self.settings) {
+        // A toggle is the player's choice, so it is saved even when
+        // `--fullscreen` opened the window.
+        self.fullscreen_preference = self.settings.fullscreen;
+        self.write_settings();
+    }
+
+    /// Persists the settings with the player's fullscreen preference
+    /// rather than the live window state, so a `--fullscreen` launch
+    /// never rewrites the saved choice.
+    fn write_settings(&self) {
+        let saved = crate::settings::Settings {
+            fullscreen: self.fullscreen_preference,
+            ..self.settings.clone()
+        };
+        if let Err(e) = crate::settings::write(&self.game_id, &saved) {
             crate::msg::err!("settings write failed: {e}");
         }
     }
@@ -2075,9 +2121,7 @@ impl Session {
             self.sfx.set_volume(s);
             crate::audio_engine::engine().set_sfx_volume(s);
             crate::audio_engine::engine().set_music_volume(m);
-            if let Err(e) = crate::settings::write(&self.game_id, &self.settings) {
-                crate::msg::err!("settings write failed: {e}");
-            }
+            self.write_settings();
             crate::msg::err!("music: {m:.2}, sfx: {s:.2}");
         }
 
@@ -2135,18 +2179,14 @@ impl Session {
                 self.settings.music_volume = v;
                 self.music.borrow_mut().set_volume(v);
                 crate::audio_engine::engine().set_music_volume(v);
-                if let Err(e) = crate::settings::write(&self.game_id, &self.settings) {
-                    crate::msg::err!("settings write failed: {e}");
-                }
+                self.write_settings();
             }
             PauseAction::SetSfxVolume(v) => {
                 let v = v.clamp(0.0, 1.0);
                 self.settings.sfx_volume = v;
                 self.sfx.set_volume(v);
                 crate::audio_engine::engine().set_sfx_volume(v);
-                if let Err(e) = crate::settings::write(&self.game_id, &self.settings) {
-                    crate::msg::err!("settings write failed: {e}");
-                }
+                self.write_settings();
             }
             PauseAction::ToggleFullscreen => {
                 self.toggle_fullscreen();
@@ -2951,8 +2991,8 @@ impl Session {
 /// sfx (either from disk or a fused bundle). When `dev` is true AND the
 /// vfs supports reload, files are re-read on mtime change. F5 always
 /// resets state via `_init()`.
-pub fn run(vfs: Rc<dyn VirtualFs>, dev: bool) -> crate::Result<()> {
-    let session = Session::new(vfs, dev)?;
+pub fn run(vfs: Rc<dyn VirtualFs>, dev: bool, force_fullscreen: bool) -> crate::Result<()> {
+    let session = Session::new(vfs, dev, force_fullscreen)?;
     // Pinned env summary under NEKOMATA_VERBOSE=1. After `Session::new`
     // returns so `_init` has run and the heap-after-init reading is
     // steady-state.
@@ -3249,6 +3289,19 @@ mod tests {
             .exec()
             .unwrap();
         assert!(!read_config(&lua, &mut err).pause_menu);
+    }
+
+    #[test]
+    fn config_initial_fullscreen_defaults_off_and_reads_true() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let mut err = None;
+        assert!(!read_config(&lua, &mut err).initial_fullscreen);
+
+        lua.load("function _config() return { initial_fullscreen = true } end")
+            .exec()
+            .unwrap();
+        assert!(read_config(&lua, &mut err).initial_fullscreen);
     }
 
     #[test]
