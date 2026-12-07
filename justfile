@@ -235,4 +235,5 @@ examples:
     just example localization
     just example to_json
     just example catmark
+    just example pixel_perfect
     NEKOMATA_VERBOSE=1 just example diagnostics

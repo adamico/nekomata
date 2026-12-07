@@ -1771,20 +1771,22 @@ function love.load()
 
   if cfg.name then love.window.setTitle(cfg.name) end
 
-  -- Pick a reasonable starting window size: the game resolution at
-  -- the largest integer scale that fits the user's primary display
-  -- with room to spare.
+  -- Starting window size: the game resolution at the largest integer scale
+  -- that fits the primary display within 0.66 of each axis, nudged by 0.05
+  -- so a 3.96x fit takes 4x (matching the engine).
   local dw, dh = love.window.getDesktopDimensions()
   local target_scale = math.max(
     1,
     math.min(
-      math.floor(dw * 0.75 / neko.GAME_W),
-      math.floor(dh * 0.75 / neko.GAME_H)
+      math.floor(dw * 0.66 / neko.GAME_W + 0.05),
+      math.floor(dh * 0.66 / neko.GAME_H + 0.05)
     )
   )
   love.window.setMode(neko.GAME_W * target_scale, neko.GAME_H * target_scale, {
     resizable = true,
     vsync = true,
+    fullscreen = cfg.initial_fullscreen == true,
+    fullscreentype = "desktop",
   })
 
   love.graphics.setDefaultFilter("nearest", "nearest")

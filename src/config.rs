@@ -93,6 +93,10 @@ pub struct Config {
     /// Keys / Configure Gamepad screens, since they're sub-views of the
     /// same overlay.
     pub pause_menu: bool,
+    /// Launch fullscreen on a player's first run. Only the default: once
+    /// saved settings exist, the player's choice wins. Set via
+    /// `_config().initial_fullscreen`.
+    pub initial_fullscreen: bool,
     /// When `true` (default) the session stops calling `_update` while
     /// the game window is unfocused, and resumes when focus returns.
     /// `_draw` keeps running (the last frame stays on screen) and audio
@@ -111,6 +115,7 @@ impl Default for Config {
             resolution: Resolution::DEFAULT,
             sprite_size: DEFAULT_SPRITE_SIZE,
             pause_menu: true,
+            initial_fullscreen: false,
             pause_on_focus_lost: true,
         }
     }
@@ -163,6 +168,9 @@ impl Config {
                 }
                 if let Ok(Some(b)) = tbl.get::<Option<bool>>("pause_menu") {
                     config.pause_menu = b;
+                }
+                if let Ok(Some(b)) = tbl.get::<Option<bool>>("initial_fullscreen") {
+                    config.initial_fullscreen = b;
                 }
                 // Read the raw value: mlua's `bool` conversion takes any
                 // value by truthiness, so a string would silently read as

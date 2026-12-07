@@ -145,6 +145,10 @@ Run with:
 - `nekomata dev path/to/my_game` for live-reload development (script, sprites, and
   sfx reload on save; [Reset](#reset) re-runs `_init`).
 - `nekomata run path/to/my_game` to run without live-reload.
+- Pass `--fullscreen` to `nekomata dev` or `nekomata run` (or to an exported
+  game, `./my_game --fullscreen`) to launch fullscreen, overriding the player's
+  saved preference for that run only; the saved setting is left unchanged.
+  Useful for launchers.
 - `nekomata tools [path]` opens the Nekomata tools window (jukebox, tile picker). See
   the **Tools** section below.
 - `nekomata export path/to/my_game` packages a game for distribution: zips for
@@ -444,6 +448,9 @@ Supported fields:
   Tester, and gamepad-driven menu nav (sub-views of the same overlay), and
   `neko.menu_item` registrations no longer render. Suitable for keyboard-driven
   prototypes. Optional.
+- `initial_fullscreen` (default `false`): when `true`, the game launches
+  fullscreen on a player's first run. Only the default: once the player toggles
+  fullscreen, their saved choice wins on later launches. Optional.
 - `pause_on_focus_lost` (default `true`): when `true`, the game pauses while
   its window is unfocused and resumes when focus returns. The pause is silent
   (no pause menu): `_update` stops and the gamepad is ignored, `_draw` keeps
@@ -465,6 +472,7 @@ function _config()
     -- game_height = 270,  -- optional; default 180
     -- sprite_size = 32,   -- optional; default 16
     -- pause_menu = false, -- optional; default true
+    -- initial_fullscreen = true, -- optional; default false
     -- pause_on_focus_lost = false, -- optional; default true
   }
 end
@@ -480,6 +488,24 @@ the `.app`, which is what the macOS Dock/Finder pick up.
 yet), so its return value is **read once at startup and cached**. Editing
 `_config()` while the game is running won't update the title or any future
 config field on save; restart the session to pick up changes.
+
+#### Window sizing and scaling
+
+You don't have to think about window size. The game is scaled to the window.
+Games launch windowed at about two-thirds of the display, at the largest integer
+scale that fits (so a 320x180 game opens at 4x, 1280x720, on a 1080p display).
+A game larger than the display opens maximized. Players can resize the window
+and toggle fullscreen with Alt+Enter or the pause menu; fullscreen is saved for
+the next launch.
+
+Set `pixel_perfect = true` to keep the game at an integer scale at every window
+size. On Windows and Linux Nekomata turns off the OS high-DPI mode and scales in
+real pixels, so integer scales land on whole pixels at fractional display
+scaling (125%, 150%) too.
+
+Set `initial_fullscreen = true` to launch fullscreen by default. Fullscreen at
+launch follows, in order: the `--fullscreen` flag, the player's saved setting,
+then `initial_fullscreen`.
 
 ### `gfx`
 

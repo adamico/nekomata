@@ -49,6 +49,39 @@ pub fn settings_path(game_id: &GameId) -> std::io::Result<std::path::PathBuf> {
     Ok(crate::save::save_dir(game_id)?.join(SETTINGS_FILE))
 }
 
+/// Whether a settings blob has been saved for `game_id`. Tells a first
+/// run (apply `_config().initial_fullscreen`) from a returning player
+/// (honor their saved fullscreen choice).
+#[cfg_attr(target_os = "emscripten", allow(dead_code))]
+pub fn exists(game_id: &GameId) -> bool {
+    matches!(read_blob(game_id), Ok(Some(_)))
+}
+
+/// Fullscreen for one launch: what the window starts in, and the
+/// player's own preference, which is what gets saved.
+#[cfg_attr(target_os = "emscripten", allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LaunchFullscreen {
+    /// Whether the window opens fullscreen.
+    pub window: bool,
+    /// The player's preference: their saved choice, or on a first run
+    /// the game's `initial_fullscreen`. A `--fullscreen` launch never
+    /// changes it, so it never reaches the saved settings.
+    pub preference: bool,
+}
+
+/// Resolves launch fullscreen. Precedence: the `--fullscreen` flag, then
+/// the player's saved setting (`None` on a first run), then
+/// `_config().initial_fullscreen`.
+#[cfg_attr(target_os = "emscripten", allow(dead_code))]
+pub fn launch_fullscreen(flag: bool, saved: Option<bool>, initial: bool) -> LaunchFullscreen {
+    let preference = saved.unwrap_or(initial);
+    LaunchFullscreen {
+        window: flag || preference,
+        preference,
+    }
+}
+
 /// Loads stored settings. Returns defaults on any failure (missing,
 /// parse error, IO error); errors log to stderr but never panic.
 /// Unknown JSON keys are ignored for forward-compat.
@@ -144,6 +177,37 @@ fn write_blob(game_id: &GameId, body: &str) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every combination of `--fullscreen` flag x saved setting (none,
+    /// off, on) x `_config().initial_fullscreen`, with the expected window
+    /// state and the preference persisted for the player.
+    #[test]
+    fn fullscreen_precedence_is_flag_then_saved_then_initial() {
+        #[rustfmt::skip]
+        let cases = [
+            // flag,  saved,       initial, window, preference
+            (false, None,        false,   false,  false),
+            (false, None,        true,    true,   true),
+            (false, Some(false), false,   false,  false),
+            (false, Some(false), true,    false,  false),
+            (false, Some(true),  false,   true,   true),
+            (false, Some(true),  true,    true,   true),
+            (true,  None,        false,   true,   false),
+            (true,  None,        true,    true,   true),
+            (true,  Some(false), false,   true,   false),
+            (true,  Some(false), true,    true,   false),
+            (true,  Some(true),  false,   true,   true),
+            (true,  Some(true),  true,    true,   true),
+        ];
+        for (flag, saved, initial, window, preference) in cases {
+            let got = launch_fullscreen(flag, saved, initial);
+            assert_eq!(
+                (got.window, got.preference),
+                (window, preference),
+                "flag={flag} saved={saved:?} initial={initial}"
+            );
+        }
+    }
 
     #[test]
     fn default_volumes_are_full() {

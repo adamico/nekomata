@@ -70,6 +70,26 @@ fn tinted(tint_idx: i32, alpha: f32) -> Color {
     c
 }
 
+/// Fraction of the monitor the default initial window aims to fill.
+#[cfg_attr(target_os = "emscripten", allow(dead_code))]
+const INITIAL_WINDOW_FRACTION: f32 = 0.66;
+
+/// Nudge applied before flooring in `initial_window_scale`, so a fit just
+/// short of the next whole scale (3.96x) takes that scale instead of
+/// opening a much smaller window.
+#[cfg_attr(target_os = "emscripten", allow(dead_code))]
+const FIT_EPSILON: f32 = 0.05;
+
+/// Largest integer scale of `res` that fits within `INITIAL_WINDOW_FRACTION`
+/// of the monitor. Never below 1, so a game larger than the display still
+/// returns 1 (the caller maximizes in that case).
+#[cfg_attr(target_os = "emscripten", allow(dead_code))]
+fn initial_window_scale(res: crate::config::Resolution, monitor_w: i32, monitor_h: i32) -> u32 {
+    let fit_w = (monitor_w as f32 * INITIAL_WINDOW_FRACTION / res.w + FIT_EPSILON).floor() as i32;
+    let fit_h = (monitor_h as f32 * INITIAL_WINDOW_FRACTION / res.h + FIT_EPSILON).floor() as i32;
+    fit_w.min(fit_h).max(1) as u32
+}
+
 /// Resolves a plain `gfx` draw call's optional trailing alpha (0..1,
 /// `nil` = fully opaque) into a palette color. Shared by every shape,
 /// text, and sprite draw so opacity is a uniform trailing param.
@@ -1192,6 +1212,9 @@ struct Session {
     /// backend has no mtimes, e.g. bundled games).
     palette_mtime: Option<SystemTime>,
     show_fps: bool,
+    /// One-shot guard for the display/scaling diagnostic, logged on an
+    /// early frame (once the window size settles) rather than during setup.
+    display_logged: bool,
     config: Config,
 
     /// Wall-clock seconds since the session started. Mirrored into the
@@ -1259,8 +1282,13 @@ struct Session {
     capture_prefix: String,
     /// Per-game settings loaded from disk (or localStorage on web)
     /// at boot. Held on the session so the global mute hotkey can
-    /// flip the volume in-place and persist the change.
+    /// flip the volume in-place and persist the change. `fullscreen`
+    /// here is the live window state.
     settings: crate::settings::Settings,
+    /// The player's own fullscreen choice, which is what gets saved. Differs
+    /// from `settings.fullscreen` only while `--fullscreen` holds the window
+    /// fullscreen and the player hasn't toggled it.
+    fullscreen_preference: bool,
     /// Per-game keyboard overrides. Read by `input::action_*`; the
     /// pause menu's Configure Keys flow writes through here.
     keymap: crate::keymap::Keymap,
@@ -1312,7 +1340,7 @@ struct Session {
 }
 
 impl Session {
-    fn new(vfs: Rc<dyn VirtualFs>, dev: bool) -> crate::Result<Self> {
+    fn new(vfs: Rc<dyn VirtualFs>, dev: bool, force_fullscreen: bool) -> crate::Result<Self> {
         // Log the engine version once at boot so user-submitted bug
         // reports (console / terminal) carry the version stamp without
         // the user having to remember `nekomata --version`. Same string
@@ -1331,7 +1359,7 @@ impl Session {
             link,
             last_error,
         } = build_game(&vfs, dev, |config| {
-            let (opened, link) = Boot::open(&vfs, config)?;
+            let (opened, link) = Boot::open(&vfs, config, force_fullscreen)?;
             boot = Some(opened);
             Ok(link)
         })?;
@@ -1342,6 +1370,7 @@ impl Session {
             palette_mtime,
             audio,
             settings,
+            fullscreen_preference,
             keymap,
             pad_map,
             axis_edges,
@@ -1389,6 +1418,7 @@ impl Session {
             last_data_mtime,
             palette_mtime,
             show_fps: false,
+            display_logged: false,
             config,
             elapsed: 0.0,
             effects,
@@ -1408,6 +1438,7 @@ impl Session {
             #[cfg(not(target_os = "emscripten"))]
             capture_prefix,
             settings,
+            fullscreen_preference,
             keymap,
             pad_map,
             menu_items,
@@ -1436,6 +1467,7 @@ struct Boot {
     palette_mtime: Option<SystemTime>,
     audio: Option<&'static RaylibAudio>,
     settings: crate::settings::Settings,
+    fullscreen_preference: bool,
     keymap: crate::keymap::Keymap,
     pad_map: crate::pad_map::PadMap,
     axis_edges: input::AxisEdgeTracker,
@@ -1448,7 +1480,11 @@ struct Boot {
 impl Boot {
     /// Opens everything the game's engine APIs close over, sized from
     /// `config`, and returns those handles as an `EngineLink`.
-    fn open(vfs: &Rc<dyn VirtualFs>, config: &Config) -> crate::Result<(Self, EngineLink)> {
+    fn open(
+        vfs: &Rc<dyn VirtualFs>,
+        config: &Config,
+        force_fullscreen: bool,
+    ) -> crate::Result<(Self, EngineLink)> {
         // Resolve game_id and load settings before the window opens
         // so the fullscreen state can be applied immediately after
         // `builder.build()`. Doing the toggle later (after audio /
@@ -1478,9 +1514,25 @@ impl Boot {
         // `true` left in localStorage by a prior crashing session
         // gets overwritten on the next settings write.
         #[cfg(target_os = "emscripten")]
-        {
+        let fullscreen_preference = {
+            let _ = force_fullscreen;
             settings.fullscreen = false;
-        }
+            false
+        };
+        // Native: the `--fullscreen` flag, then the player's saved choice,
+        // then the game's `initial_fullscreen` on a first run. The flag only
+        // drives this launch's window; the saved preference stays put.
+        #[cfg(not(target_os = "emscripten"))]
+        let fullscreen_preference = {
+            let saved = crate::settings::exists(&resolved_game_id).then_some(settings.fullscreen);
+            let launch = crate::settings::launch_fullscreen(
+                force_fullscreen,
+                saved,
+                config.initial_fullscreen,
+            );
+            settings.fullscreen = launch.window;
+            launch.preference
+        };
         let keymap = crate::keymap::load(&resolved_game_id);
         let pad_map = crate::pad_map::load(&resolved_game_id);
         #[cfg(not(target_os = "emscripten"))]
@@ -1490,19 +1542,10 @@ impl Boot {
         // defaulting to 320x180 when the user doesn't override.
         let res = config.resolution;
 
-        // Games up to 640x360 open at 2x for readability; bigger
-        // games open at 1x so the initial window doesn't blow past
-        // common laptop displays. The 640 threshold means the
-        // default 320x180 game opens at 640x360 and a 640x360 game
-        // opens at 1280x720 (a nice minimal-fullscreen baseline);
-        // anything past that lands native-sized. The window is
-        // resizable, so users can drag it bigger.
-        let win_scale_threshold = crate::config::Resolution::DEFAULT.w * 2.0;
-        let win_scale = if res.w.max(res.h) > win_scale_threshold {
-            1.0
-        } else {
-            2.0
-        };
+        // Placeholder backing-store size (also what web keeps, upscaled by
+        // the shell's CSS). Native re-sizes the window to a display-relative
+        // integer scale once the window exists; see below.
+        let win_scale = 2.0;
 
         // `.highdpi()` and `.resizable()` are desktop-only: on emscripten
         // they fight the JS shell's CSS scaling. `.highdpi()` doubles the
@@ -1535,7 +1578,12 @@ impl Boot {
         builder.log_level(log_level);
         #[cfg(not(target_os = "emscripten"))]
         {
-            builder.highdpi().resizable();
+            builder.resizable();
+            // macOS needs high-DPI so sizes report as logical points; without
+            // it the game renders huge. Off on Windows/Linux, where fractional
+            // scaling would re-smear the integer-scaled frame.
+            #[cfg(target_os = "macos")]
+            builder.highdpi();
         }
 
         let (mut rl, thread) = builder.build();
@@ -1551,13 +1599,28 @@ impl Boot {
             _ => crate::icon::apply(&mut rl),
         }
 
-        // Apply persisted fullscreen as soon as the window exists.
-        // Has a visible windowed-frame flash on macOS (raylib's
-        // builder doesn't expose `FLAG_BORDERLESS_WINDOWED_MODE`
-        // yet); revisit once sola-raylib ships
-        // `builder.borderless_windowed()`.
+        // Fullscreen, or size and center the window, now that it exists.
+        // Fullscreen has a visible windowed-frame flash on macOS (raylib's
+        // builder doesn't expose `FLAG_BORDERLESS_WINDOWED_MODE` yet).
+        // Windowed picks a display-relative integer scale and maximizes
+        // when the game is larger than the display.
+        #[cfg(not(target_os = "emscripten"))]
         if settings.fullscreen {
             rl.toggle_borderless_windowed();
+        } else {
+            let mon = sola_raylib::window::get_current_monitor();
+            let mw = sola_raylib::window::get_monitor_width(mon);
+            let mh = sola_raylib::window::get_monitor_height(mon);
+            let scale = initial_window_scale(res, mw, mh) as i32;
+            let w = res.w as i32 * scale;
+            let h = res.h as i32 * scale;
+            if w > mw || h > mh {
+                rl.maximize_window();
+            } else {
+                rl.set_window_size(w, h);
+                let pos = sola_raylib::window::get_monitor_position(mon);
+                rl.set_window_position(pos.x as i32 + (mw - w) / 2, pos.y as i32 + (mh - h) / 2);
+            }
         }
 
         // On web, the browser drives the frame rate through
@@ -1575,6 +1638,10 @@ impl Boot {
         let rt: RenderTexture2D = rl
             .load_render_texture(&thread, res.w as u32, res.h as u32)
             .unwrap();
+        // Pin POINT so the RT-to-window blit stays crisp instead of riding
+        // on a default, matching the sprite and font atlases.
+        rt.texture()
+            .set_texture_filter(&thread, TextureFilter::TEXTURE_FILTER_POINT);
 
         // Load the font before `_init` runs so we can register
         // `neko.measure_text` against a leaked `&'static Font`. That
@@ -1679,6 +1746,7 @@ impl Boot {
                 palette_mtime,
                 audio,
                 settings,
+                fullscreen_preference,
                 keymap,
                 pad_map,
                 axis_edges,
@@ -1739,6 +1807,30 @@ impl Session {
         let screen_w = self.rl.get_screen_width();
         let screen_h = self.rl.get_screen_height();
         let fps = self.rl.get_fps();
+
+        // Display/scaling diagnostic for bug reports, logged once the window
+        // size has settled: game res, logical window vs physical framebuffer,
+        // DPI, and the resulting fit.
+        if !self.display_logged && self.elapsed > 0.05 {
+            self.display_logged = true;
+            let res = self.config.resolution;
+            let dpi = self.rl.get_window_scale_dpi();
+            let (fit, _, _) =
+                game_view_transform(screen_w, screen_h, res, self.config.pixel_perfect);
+            crate::msg::info!(
+                "display: game {}x{}, window {}x{} logical, {}x{} framebuffer, dpi {:.2}x{:.2}, pixel_perfect {}, fit {}x",
+                res.w as i32,
+                res.h as i32,
+                screen_w,
+                screen_h,
+                self.rl.get_render_width(),
+                self.rl.get_render_height(),
+                dpi.x,
+                dpi.y,
+                self.config.pixel_perfect,
+                fit,
+            );
+        }
 
         // Refresh the input snapshot once per frame so the Lua-side
         // `input.*` closures see consistent values throughout `_update`
@@ -2113,7 +2205,21 @@ impl Session {
         // a subsequent `apply_lua_fullscreen_request` doesn't double-flip
         // after Alt+Enter or the pause-menu Fullscreen row also touches it.
         self.fullscreen_state.set(self.settings.fullscreen);
-        if let Err(e) = crate::settings::write(&self.game_id, &self.settings) {
+        // A toggle is the player's choice, so it is saved even when
+        // `--fullscreen` opened the window.
+        self.fullscreen_preference = self.settings.fullscreen;
+        self.write_settings();
+    }
+
+    /// Persists the settings with the player's fullscreen preference
+    /// rather than the live window state, so a `--fullscreen` launch
+    /// never rewrites the saved choice.
+    fn write_settings(&self) {
+        let saved = crate::settings::Settings {
+            fullscreen: self.fullscreen_preference,
+            ..self.settings.clone()
+        };
+        if let Err(e) = crate::settings::write(&self.game_id, &saved) {
             crate::msg::err!("settings write failed: {e}");
         }
     }
@@ -2186,9 +2292,7 @@ impl Session {
             self.sfx.borrow_mut().set_volume(s);
             crate::audio_engine::engine().set_sfx_volume(s);
             crate::audio_engine::engine().set_music_volume(m);
-            if let Err(e) = crate::settings::write(&self.game_id, &self.settings) {
-                crate::msg::err!("settings write failed: {e}");
-            }
+            self.write_settings();
             crate::msg::err!("music: {m:.2}, sfx: {s:.2}");
         }
 
@@ -2246,18 +2350,14 @@ impl Session {
                 self.settings.music_volume = v;
                 self.music.borrow_mut().set_volume(v);
                 crate::audio_engine::engine().set_music_volume(v);
-                if let Err(e) = crate::settings::write(&self.game_id, &self.settings) {
-                    crate::msg::err!("settings write failed: {e}");
-                }
+                self.write_settings();
             }
             PauseAction::SetSfxVolume(v) => {
                 let v = v.clamp(0.0, 1.0);
                 self.settings.sfx_volume = v;
                 self.sfx.borrow_mut().set_volume(v);
                 crate::audio_engine::engine().set_sfx_volume(v);
-                if let Err(e) = crate::settings::write(&self.game_id, &self.settings) {
-                    crate::msg::err!("settings write failed: {e}");
-                }
+                self.write_settings();
             }
             PauseAction::ToggleFullscreen => {
                 self.toggle_fullscreen();
@@ -3118,8 +3218,8 @@ impl Session {
 /// sfx (either from disk or a fused bundle). When `dev` is true AND the
 /// vfs supports reload, files are re-read on mtime change. F5 always
 /// resets state via `_init()`.
-pub fn run(vfs: Rc<dyn VirtualFs>, dev: bool) -> crate::Result<()> {
-    let session = Session::new(vfs, dev)?;
+pub fn run(vfs: Rc<dyn VirtualFs>, dev: bool, force_fullscreen: bool) -> crate::Result<()> {
+    let session = Session::new(vfs, dev, force_fullscreen)?;
     // Pinned env summary under NEKOMATA_VERBOSE=1. After `Session::new`
     // returns so `_init` has run and the heap-after-init reading is
     // steady-state.
@@ -3184,6 +3284,54 @@ fn run_emscripten(session: Box<Session>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Resolution;
+
+    #[test]
+    fn initial_scale_fits_two_thirds_of_display() {
+        // 0.66 * 1080 / 180 = 3.96, nudged past 4 -> 4 (1280x720).
+        let res = Resolution { w: 320.0, h: 180.0 };
+        assert_eq!(initial_window_scale(res, 1920, 1080), 4);
+        // 0.66 * 1440 / 180 = 5.28 -> 5 on a 2560x1440 display.
+        assert_eq!(initial_window_scale(res, 2560, 1440), 5);
+        // 0.66 * 768 / 180 = 2.82 -> 2 on a 1366x768 laptop.
+        assert_eq!(initial_window_scale(res, 1366, 768), 2);
+    }
+
+    #[test]
+    fn initial_scale_does_not_undershoot_on_exact_multiples() {
+        // A doubled-resolution game opens at the same window size as the
+        // default one, not at half of it.
+        let default_res = Resolution { w: 320.0, h: 180.0 };
+        let doubled_res = Resolution { w: 640.0, h: 360.0 };
+        assert_eq!(initial_window_scale(default_res, 1920, 1080), 4);
+        assert_eq!(initial_window_scale(doubled_res, 1920, 1080), 2);
+    }
+
+    #[test]
+    fn initial_scale_grows_low_res_games() {
+        // 0.66 * 1080 / 64 = 11.1 -> 11: a tiny game opens large.
+        let res = Resolution { w: 64.0, h: 64.0 };
+        assert_eq!(initial_window_scale(res, 1920, 1080), 11);
+    }
+
+    #[test]
+    fn initial_scale_is_bound_by_the_tighter_axis() {
+        // Portrait game on a landscape display: height decides.
+        // 0.66 * 1080 / 320 = 2.23 -> 2.
+        let res = Resolution { w: 180.0, h: 320.0 };
+        assert_eq!(initial_window_scale(res, 1920, 1080), 2);
+    }
+
+    #[test]
+    fn initial_scale_never_below_one() {
+        // A game larger than the display still returns 1 (the caller
+        // maximizes instead).
+        let res = Resolution {
+            w: 1920.0,
+            h: 1080.0,
+        };
+        assert_eq!(initial_window_scale(res, 1280, 720), 1);
+    }
 
     /// Encoded form of `0` for any GC param in Lua 5.5. Lua's
     /// `luaO_codeparam` maps `0% → 0`, and that byte makes
@@ -3368,6 +3516,19 @@ mod tests {
             .exec()
             .unwrap();
         assert!(!read_config(&lua, &mut err).pause_menu);
+    }
+
+    #[test]
+    fn config_initial_fullscreen_defaults_off_and_reads_true() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let mut err = None;
+        assert!(!read_config(&lua, &mut err).initial_fullscreen);
+
+        lua.load("function _config() return { initial_fullscreen = true } end")
+            .exec()
+            .unwrap();
+        assert!(read_config(&lua, &mut err).initial_fullscreen);
     }
 
     #[test]
