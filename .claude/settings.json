@@ -1,4 +1,5 @@
 {
+  "disableBundledSkills": true,
   "extraKnownMarketplaces": {
     "mattpocock": {
       "source": {
