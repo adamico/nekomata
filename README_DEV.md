@@ -1895,8 +1895,8 @@ Nekomata is built with [Rust](https://rust-lang.org/).
 The full list of every transitive Rust crate Nekomata depends on, with each
 license's text, lives at
 [GitHub third-parties](https://github.com/adamico/nekomata/blob/main/THIRD_PARTY_LICENSES.md) (also
-bundled in every release archive as `THIRD_PARTY_LICENSES.md` next to the
-binary). It is regenerated with `just licenses` as part of release prep; CI does
+bundled in every engine release archive as `THIRD_PARTY_LICENSES.md` next to
+the binary, and in every exported game zip under `LICENSES/`). It is regenerated with `just licenses` as part of release prep; CI does
 not check it.
 
 ## License
@@ -1917,6 +1917,6 @@ terms you like. But an exported game is the Nekomata binary with your bundle
 appended, so it contains the engine and its third-party dependencies. When you
 distribute it, their notices have to ship with it: the Nekomata copyright and
 license text (`LICENSE-MIT` and `LICENSE-APACHE`) and `THIRD_PARTY_LICENSES.md`.
-`nekomata export` puts all three in a `LICENSES/` folder inside every zip it
-writes, for every target, so a zip uploaded as-is is covered. If you repackage
-the game (an installer, a store depot), keep that folder alongside it.
+`nekomata export` puts all three in a `LICENSES/` folder at the root of every
+game zip it writes, for every target. If you repackage the game (an installer,
+a store depot, a macOS `.app` shipped on its own), carry that folder over.

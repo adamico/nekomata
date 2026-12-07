@@ -644,11 +644,13 @@ fn archive_name_from_url(url: &str) -> String {
     }
 }
 
-/// Licence notices every export ships, as `(file name, text)`. Embedded
+/// License notices every export ships, as `(file name, text)`. Embedded
 /// at compile time because a fused or templated runtime has no repo
 /// checkout next to it. The engine is `MIT OR Apache-2.0` (ADR 0006) and
-/// both licences require their notice to travel with every binary.
-const LICENCE_NOTICES: [(&str, &str); 3] = [
+/// both licenses require their notice to travel with every binary.
+/// `THIRD_PARTY_LICENSES.md` is whatever is committed; it is regenerated
+/// at release prep (`just licenses`), so release builds ship current notices.
+const LICENSE_NOTICES: [(&str, &str); 3] = [
     ("LICENSE-MIT", include_str!("../LICENSE-MIT")),
     ("LICENSE-APACHE", include_str!("../LICENSE-APACHE")),
     (
@@ -657,20 +659,25 @@ const LICENCE_NOTICES: [(&str, &str); 3] = [
     ),
 ];
 
-/// Adds the `LICENSES/` folder to a fully staged export and zips it to
-/// `out_path`. Every export target funnels through here, so none can
-/// ship without the notices.
+/// Writes the license notices into `stage/LICENSES/` and zips the
+/// stage to `out_path`. Every export target funnels through here, so
+/// none can ship without the notices.
 fn package_stage(stage: &Path, out_path: &Path) -> Result<()> {
+    write_license_notices(stage)?;
+    ensure_parent(out_path)?;
+    zip_dir(stage, out_path)
+}
+
+fn write_license_notices(stage: &Path) -> Result<()> {
     let dir = stage.join("LICENSES");
     std::fs::create_dir_all(&dir)
         .map_err(|e| Error::Cli(format!("creating {}: {e}", dir.display())))?;
-    for (name, text) in LICENCE_NOTICES {
+    for (name, text) in LICENSE_NOTICES {
         let path = dir.join(name);
         std::fs::write(&path, text)
             .map_err(|e| Error::Cli(format!("writing {}: {e}", path.display())))?;
     }
-    ensure_parent(out_path)?;
-    zip_dir(stage, out_path)
+    Ok(())
 }
 
 /// Zips every file under `src_dir` into `out_zip`. Preserves the unix
@@ -961,12 +968,6 @@ mod tests {
             "template.tar.gz"
         );
     }
-}
-
-#[cfg(test)]
-mod licence_tests {
-    use super::*;
-    use tempfile::tempdir;
 
     fn test_opts() -> Opts<'static> {
         Opts {
@@ -989,7 +990,7 @@ mod licence_tests {
         Some(s)
     }
 
-    fn assert_licences_in(zip_path: &Path) {
+    fn assert_licenses_in(zip_path: &Path) {
         let mit = zip_entry(zip_path, "LICENSES/LICENSE-MIT").expect("LICENSE-MIT in zip");
         assert!(mit.contains("MIT License"), "{mit}");
         let apache = zip_entry(zip_path, "LICENSES/LICENSE-APACHE").expect("LICENSE-APACHE in zip");
@@ -1011,24 +1012,24 @@ mod licence_tests {
         }
         let mut bundle = Bundle::new();
         bundle.insert("main.lua", b"function _draw() end".to_vec());
-        let name = crate::project_name::ProjectName::resolve(Some("Licence Test"), None);
+        let name = crate::project_name::ProjectName::resolve(Some("License Test"), None);
         let out = dir.path().join("out.zip");
         export_from_runtime_dir(&bundle, &name, &runtime, target, &test_opts(), &out).unwrap();
         dir
     }
 
     #[test]
-    fn native_export_zip_ships_licence_notices() {
+    fn native_export_zip_ships_license_notices() {
         let dir = export_with_fake_runtime(templates::Target::Linux, &["nekomata"]);
-        assert_licences_in(&dir.path().join("out.zip"));
+        assert_licenses_in(&dir.path().join("out.zip"));
     }
 
     #[test]
-    fn web_export_zip_ships_licence_notices() {
+    fn web_export_zip_ships_license_notices() {
         let dir = export_with_fake_runtime(
             templates::Target::Wasm,
             &["nekomata.js", "nekomata.wasm", "shell.html"],
         );
-        assert_licences_in(&dir.path().join("out.zip"));
+        assert_licenses_in(&dir.path().join("out.zip"));
     }
 }
