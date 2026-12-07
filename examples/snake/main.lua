@@ -8,7 +8,7 @@ local ROWS = 18 -- neko.GAME_H / CELL
 local TICK = 0.12
 
 function _config()
-  return { name = "Snake", game_id = "com.brettmakesgames.snake" }
+  return { name = "Snake", game_id = "com.example.snake" }
 end
 
 local function die()

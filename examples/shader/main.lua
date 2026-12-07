@@ -18,8 +18,8 @@ function _init()
     shader_idx = 2,
     scan_idx = 3,
     t = 0,
-    bunny_x = 40,
-    bunny_dir = 1,
+    cat_x = 40,
+    cat_dir = 1,
   }
   gfx.shader_set(SHADERS[State.shader_idx])
 end
@@ -35,11 +35,11 @@ function _update(dt)
     State.scan_idx = (State.scan_idx % #SCANLINE_LEVELS) + 1
   end
 
-  State.bunny_x = State.bunny_x + State.bunny_dir * 40 * dt
-  if State.bunny_x > neko.GAME_W - 30 then
-    State.bunny_dir = -1
-  elseif State.bunny_x < 10 then
-    State.bunny_dir = 1
+  State.cat_x = State.cat_x + State.cat_dir * 40 * dt
+  if State.cat_x > neko.GAME_W - 30 then
+    State.cat_dir = -1
+  elseif State.cat_x < 10 then
+    State.cat_dir = 1
   end
 end
 
@@ -70,11 +70,11 @@ function _draw(_dt)
     gfx.rect_fill(40 + (i - 1) * 30, sw_y, 24, 16, c)
   end
 
-  gfx.rect_fill(State.bunny_x, 100, 20, 14, gfx.COLOR_PEACH)
-  gfx.rect_fill(State.bunny_x + 4, 96, 4, 6, gfx.COLOR_PEACH)
-  gfx.rect_fill(State.bunny_x + 12, 96, 4, 6, gfx.COLOR_PEACH)
-  gfx.circ_fill(State.bunny_x + 7, 106, 1, gfx.COLOR_BLACK)
-  gfx.circ_fill(State.bunny_x + 13, 106, 1, gfx.COLOR_BLACK)
+  gfx.rect_fill(State.cat_x, 100, 20, 14, gfx.COLOR_PEACH)
+  gfx.rect_fill(State.cat_x + 4, 96, 4, 6, gfx.COLOR_PEACH)
+  gfx.rect_fill(State.cat_x + 12, 96, 4, 6, gfx.COLOR_PEACH)
+  gfx.circ_fill(State.cat_x + 7, 106, 1, gfx.COLOR_BLACK)
+  gfx.circ_fill(State.cat_x + 13, 106, 1, gfx.COLOR_BLACK)
 
   gfx.text("SHADER DEMO", 4, 4, gfx.COLOR_YELLOW)
   local b1 = input.mapping_for(input.BTN1) or "BTN1"

@@ -62,7 +62,7 @@ pub struct Config {
     /// preserving aspect ratio, so bars only show on the axis with
     /// extra room.
     pub pixel_perfect: bool,
-    /// Reverse-DNS id like `com.brettmakesgames.snake`. Optional;
+    /// Reverse-DNS id like `com.example.snake`. Optional;
     /// `GameId::resolve` falls back to a project-name-derived id
     /// when missing.
     pub game_id: Option<String>,

@@ -235,4 +235,4 @@ examples:
     just example localization
     just example to_json
     just example bunnymark
-    USAGI_VERBOSE=1 just example diagnostics
+    NEKOMATA_VERBOSE=1 just example diagnostics

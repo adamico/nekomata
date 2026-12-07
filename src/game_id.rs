@@ -79,7 +79,7 @@ impl GameId {
     /// Friendly short name extracted from the resolved id, suitable for
     /// use as a filename prefix on capture artifacts (gif, png, etc).
     /// Returns the last dot-separated segment so
-    /// `com.brettmakesgames.snake` becomes `snake`. Substitutes `nekomata`
+    /// `com.example.snake` becomes `snake`. Substitutes `nekomata`
     /// for the `com.nekomata.unknown` sentinel because
     /// `unknown-20260101.gif` reads worse than `nekomata-20260101.gif`.
     ///
@@ -215,7 +215,7 @@ mod tests {
     #[test]
     fn short_name_returns_last_dot_segment() {
         assert_eq!(
-            GameId::resolve(Some("com.brettmakesgames.snake"), None, None).short_name(),
+            GameId::resolve(Some("com.example.snake"), None, None).short_name(),
             "snake"
         );
         assert_eq!(

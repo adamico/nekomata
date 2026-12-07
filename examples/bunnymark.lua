@@ -1,4 +1,4 @@
--- bunnymark: stress test for sprite throughput. Spawn batches of bunnies
+-- bunnymark: stress test for sprite throughput. Spawn batches of cats
 -- (sprite 1 from sprites.png) that fall and bounce, watch the framerate
 -- dive. Adapted from the Playdate SDK bunnymark.
 --
@@ -25,7 +25,7 @@ local function spawn_batch()
   local x, y = State.spawner_x, SPAWN_Y
   for _ = 1, BATCH_SIZE do
     State.count = State.count + 1
-    State.bunnies[State.count] = {
+    State.cats[State.count] = {
       x = x,
       y = y,
       vx = (math.random() - 0.5) * INITIAL_VX_RANGE,
@@ -38,7 +38,7 @@ local function despawn_batch()
   local n = State.count - BATCH_SIZE
   if n < 0 then n = 0 end
   for i = State.count, n + 1, -1 do
-    State.bunnies[i] = nil
+    State.cats[i] = nil
   end
   State.count = n
 end
@@ -52,7 +52,7 @@ end
 
 function _init()
   State = {
-    bunnies = {},
+    cats = {},
     count = 0,
     spawner_x = neko.GAME_W / 2,
     cooldown = 0,
@@ -89,7 +89,7 @@ function _update(dt)
   local ms = MIN_SPEED
   local abs = math.abs
   local rnd = math.random
-  local bs = State.bunnies
+  local bs = State.cats
 
   for i = 1, State.count do
     local b = bs[i]
@@ -130,7 +130,7 @@ end
 function _draw(_)
   gfx.clear(gfx.COLOR_BLACK)
 
-  local bs = State.bunnies
+  local bs = State.cats
   local floor = math.floor
   for i = 1, State.count do
     local b = bs[i]
@@ -145,5 +145,5 @@ function _draw(_)
 
   gfx.rect_fill(0, 0, 40, 12, gfx.COLOR_WHITE);
   gfx.rect_fill(0, neko.GAME_H - 14, 100, 14, gfx.COLOR_WHITE)
-  gfx.text("Bunnies: " .. State.count, 4, neko.GAME_H - 12, gfx.COLOR_BLACK)
+  gfx.text("Cats: " .. State.count, 4, neko.GAME_H - 12, gfx.COLOR_BLACK)
 end
