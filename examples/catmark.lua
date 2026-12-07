@@ -1,4 +1,4 @@
--- bunnymark: stress test for sprite throughput. Spawn batches of cats
+-- catmark: stress test for sprite throughput. Spawn batches of cats
 -- (sprite 1 from sprites.png) that fall and bounce, watch the framerate
 -- dive. Adapted from the Playdate SDK bunnymark.
 --
@@ -45,8 +45,8 @@ end
 
 function _config()
   return {
-    name = "bunnymark",
-    game_id = "com.neko.bunnymark",
+    name = "catmark",
+    game_id = "com.neko.catmark",
   }
 end
 
