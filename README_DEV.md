@@ -1394,7 +1394,8 @@ spr(0, 20, 30)
   runs each frame, with the pause overlay rendered on top. Music pauses on menu
   open and resumes on close.
 - Press **Shift+Esc** in dev mode to quit the game.
-- The engine keeps the last ~5 seconds of gameplay in memory at all times. Press
+- In dev mode (`nekomata dev`), the engine keeps the last ~5 seconds of gameplay
+  in memory at all times. Press
   **F9** or **Cmd/Ctrl + G** to write that buffer out as a GIF in your user
   Downloads dir, named `<game>-YYYYMMDD-HHMMSS.gif` (where `<game>` is the short
   form of your `_config().game_id`, e.g.
@@ -1403,6 +1404,8 @@ spr(0, 20, 30)
   moment, not before. Per-frame timing reflects real frame dt clamped to a 30fps
   floor, so a game that stutters produces a GIF that plays at the same pace as
   the game ran.
+  `nekomata run` and exported games don't run the recorder, so players never
+  pay its per-frame cost; there F9 / Cmd+G do nothing.
 - Press **F8** or **Cmd/Ctrl + F** to save a PNG screenshot to the same
   Downloads bucket. Same 2x upscale as the gif recorder, lossless,
   palette-exact.

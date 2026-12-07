@@ -4,7 +4,8 @@
 //! binaries land artifacts somewhere the player can find regardless of
 //! cwd.
 //!
-//! GIF pipeline (rolling buffer): every frame, accumulate real elapsed
+//! GIF pipeline (rolling buffer): dev mode only (see
+//! [`Recorder::for_mode`]). Every frame, accumulate real elapsed
 //! time. Once at least one frame's worth of time at the 30fps floor has
 //! passed, read the game render target's pixel data back from the GPU
 //! and push the raw RGB pixels + actual elapsed centiseconds onto a
@@ -105,7 +106,7 @@ fn tick_timing(accumulated_dt: &mut f32, dt: f32) -> Option<u16> {
 }
 
 /// Rolling buffer GIF recorder. Holds the last ~5 seconds of game
-/// frames in memory and writes a GIF on demand. Always live in the
+/// frames in memory and writes a GIF on demand. Always live in a dev
 /// session; there is no start/stop toggle.
 pub struct Recorder {
     frames: VecDeque<CapturedFrame>,
@@ -125,6 +126,15 @@ pub struct Recorder {
 }
 
 impl Recorder {
+    /// The recorder a session gets: one in dev mode, none otherwise.
+    /// It's a tool for devs to share progress, and its per-frame GPU
+    /// readback and ~5s ring cost memory and time a player shouldn't
+    /// pay, so `nekomata run` and shipped games don't record (players
+    /// have their own capture tools).
+    pub fn for_mode(dev: bool) -> Option<Self> {
+        dev.then(Self::new)
+    }
+
     pub fn new() -> Self {
         Self {
             frames: VecDeque::new(),
@@ -574,6 +584,15 @@ mod tests {
             }
         }
         Some(delay_cs)
+    }
+
+    #[test]
+    fn recorder_exists_only_in_dev_mode() {
+        assert!(Recorder::for_mode(true).is_some(), "dev mode records");
+        assert!(
+            Recorder::for_mode(false).is_none(),
+            "run / shipped games must not record"
+        );
     }
 
     #[test]
