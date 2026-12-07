@@ -263,7 +263,7 @@ release_state() {
 # Archive names the release workflow (.github/workflows/release.yml) uploads.
 expected_assets() {
   local a
-  for a in linux-x86_64.tar.gz linux-aarch64.tar.gz macos-aarch64.tar.gz windows-x86_64.zip wasm.tar.gz; do
+  for a in linux-x86_64.tar.gz linux-aarch64.tar.gz macos.tar.gz macos-aarch64.tar.gz windows-x86_64.zip wasm.tar.gz; do
     echo "nekomata-$VERSION-$a"
     echo "nekomata-$VERSION-$a.sha256"
   done
