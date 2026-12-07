@@ -283,6 +283,7 @@ input.SOURCE_KEYBOARD, input.SOURCE_GAMEPAD
 -- Input -- mouse
 
 input.mouse()
+input.mouse_over(x, y, w, h)
 input.mouse_held(button)
 input.mouse_pressed(button)
 input.mouse_released(button)
@@ -810,6 +811,12 @@ gfx.text("Press " .. btn .. " to jump", 10, 10, gfx.COLOR_WHITE)
   `0..neko.GAME_W` / `0..neko.GAME_H`, so a bounds check is the idiomatic way
   to detect "cursor is off the play area." See
   [`examples/mouse`](https://github.com/nekomata-engine/nekomata/blob/main/examples/mouse/main.lua).
+- `input.mouse_over(x, y, w, h)` — true when the cursor is inside the window and
+  over the rectangle at `x, y` sized `w` x `h`, in game-space pixels. The
+  left/top edges are inside and the right/bottom edges (`x + w`, `y + h`) are
+  outside. `input.mouse_over(0, 0, neko.GAME_W, neko.GAME_H)` is true only when
+  the cursor is over the play area (not the letterbox bars or outside the
+  window). Handy for hover checks on buttons.
 - `input.mouse_held(button)` — true while `button` is held.
 - `input.mouse_pressed(button)` — true the frame `button` first went down.
 - `input.mouse_released(button)` — true the frame `button` first went up.

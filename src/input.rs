@@ -870,6 +870,15 @@ pub fn screen_to_game(
     (gx, gy)
 }
 
+/// True when game-space point `(px, py)` lies in the rectangle at
+/// `(x, y)` sized `w` x `h`. Left/top edges are inside, right/bottom
+/// edges (`x + w`, `y + h`) are outside, so a `w` x `h` rect covers
+/// exactly `w * h` game pixels.
+pub fn point_in_rect(px: i32, py: i32, x: f32, y: f32, w: f32, h: f32) -> bool {
+    let (px, py) = (px as f32, py as f32);
+    px >= x && py >= y && px < x + w && py < y + h
+}
+
 fn mouse_button_from_u32(button: u32) -> Option<MouseButton> {
     match button {
         MOUSE_LEFT => Some(MouseButton::MOUSE_BUTTON_LEFT),
@@ -939,6 +948,10 @@ pub struct InputState {
     mouse_middle_released: bool,
     mouse_x: i32,
     mouse_y: i32,
+    /// True when the OS cursor is inside the window. Outside it raylib
+    /// keeps reporting the last in-window position, so `mouse_over`
+    /// checks this first.
+    cursor_on_screen: bool,
     /// Per-frame vertical scroll delta. Positive when scrolled up this
     /// frame, negative when down, 0 when no scroll. Floats supported
     /// (trackpads emit fractional per-frame values).
@@ -1036,6 +1049,7 @@ impl InputState {
             mouse_middle_released: rl.is_mouse_button_released(MouseButton::MOUSE_BUTTON_MIDDLE),
             mouse_x: mx,
             mouse_y: my,
+            cursor_on_screen: rl.is_cursor_on_screen(),
             mouse_scroll: rl.get_mouse_wheel_move(),
             mapping,
             last_source,
@@ -1132,6 +1146,24 @@ impl InputState {
 
     pub fn mouse_position(&self) -> (i32, i32) {
         (self.mouse_x, self.mouse_y)
+    }
+
+    /// True when the cursor is inside the window and over the game-space
+    /// rectangle at `(x, y)` sized `w` x `h`. See [`point_in_rect`] for
+    /// the edge rules.
+    pub fn mouse_over(&self, x: f32, y: f32, w: f32, h: f32) -> bool {
+        self.cursor_on_screen && point_in_rect(self.mouse_x, self.mouse_y, x, y, w, h)
+    }
+
+    /// Test-only snapshot with the mouse at game-space `(x, y)`.
+    #[cfg(test)]
+    pub fn with_mouse_for_test(x: i32, y: i32, cursor_on_screen: bool) -> Self {
+        Self {
+            mouse_x: x,
+            mouse_y: y,
+            cursor_on_screen,
+            ..Self::default()
+        }
     }
 
     /// Per-frame vertical scroll delta. Positive when scrolled up this

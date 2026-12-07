@@ -195,6 +195,20 @@ fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
     input.set("mouse", wrap(lua, mouse, "input.mouse", &[])?)?;
 
     let s = Rc::clone(&bridge.state);
+    let mouse_over = lua.create_function(move |_, (x, y, w, h): (f32, f32, f32, f32)| {
+        Ok(s.get().mouse_over(x, y, w, h))
+    })?;
+    input.set(
+        "mouse_over",
+        wrap(
+            lua,
+            mouse_over,
+            "input.mouse_over",
+            &["number", "number", "number", "number"],
+        )?,
+    )?;
+
+    let s = Rc::clone(&bridge.state);
     let mouse_held =
         lua.create_function(move |_, button: u32| Ok(s.get().mouse_button_down(button)))?;
     input.set(
@@ -2884,6 +2898,57 @@ mod tests {
         assert!(!flag.get());
         lua.load("neko.quit()").exec().unwrap();
         assert!(flag.get());
+    }
+
+    /// `input.mouse_over(x, y, w, h)` checks a game-space rectangle
+    /// against the sampled mouse position: the left/top edges are
+    /// inside, the right/bottom edges (`x + w`, `y + h`) are outside.
+    #[test]
+    fn input_mouse_over_checks_rect_against_mouse() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let bridge = InputBridge::new();
+        bridge
+            .state
+            .set(input::InputState::with_mouse_for_test(50, 40, true));
+        register_input_api(&lua, &bridge).unwrap();
+        lua.load(
+            r#"
+            -- inside
+            assert(input.mouse_over(40, 30, 20, 20) == true)
+            assert(input.mouse_over(0, 0, 320, 180) == true)
+            -- outside
+            assert(input.mouse_over(0, 0, 10, 10) == false)
+            assert(input.mouse_over(60, 30, 20, 20) == false)
+            -- on the edges: top-left inclusive, bottom-right exclusive
+            assert(input.mouse_over(50, 40, 1, 1) == true)
+            assert(input.mouse_over(30, 20, 20, 20) == false)
+            assert(input.mouse_over(30, 20, 21, 21) == true)
+            -- zero-size rect contains nothing
+            assert(input.mouse_over(50, 40, 0, 0) == false)
+            -- non-number arguments are a Lua error, not a crash
+            assert(not pcall(input.mouse_over, "a", 0, 1, 1))
+            assert(not pcall(input.mouse_over, 0, 0, 1))
+            "#,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    /// With the cursor outside the window raylib keeps reporting the
+    /// last in-window position, so `mouse_over` must say false there.
+    #[test]
+    fn input_mouse_over_is_false_when_cursor_off_window() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let bridge = InputBridge::new();
+        bridge
+            .state
+            .set(input::InputState::with_mouse_for_test(50, 40, false));
+        register_input_api(&lua, &bridge).unwrap();
+        lua.load("assert(input.mouse_over(0, 0, 320, 180) == false)")
+            .exec()
+            .unwrap();
     }
 
     #[test]
