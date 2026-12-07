@@ -434,7 +434,9 @@ Supported fields:
   running so the last frame stays on screen, and desktop audio keeps playing.
   Set to `false` for games that should keep running in the background, such as
   idle games. Must be a boolean; any other type is reported as an error and the
-  default is kept. Optional.
+  default is kept. On the web, audio is also suspended while the browser tab is
+  hidden and resumes when the player returns, whatever this field says.
+  Optional.
 
 ```lua
 function _config()
