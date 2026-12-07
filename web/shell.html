@@ -124,6 +124,11 @@
             e.preventDefault();
         }
       });
+      // Games can use the right mouse button; don't open the browser's
+      // context menu over them.
+      window.addEventListener("contextmenu", function (e) {
+        e.preventDefault();
+      });
     </script>
     <div id="overlay" role="button" tabindex="0">
       <button id="start" disabled>Loading…</button>
@@ -150,6 +155,16 @@
         // Don't auto-run main(); we drive it from the click handler so the
         // bundle is in place and we're inside a user gesture.
         noInitialRun: true,
+        // Add `?verbose` to the URL to get console logs with frame
+        // timings and memory diagnostics (same as `NEKOMATA_VERBOSE=1`
+        // on native).
+        preRun: [
+          function () {
+            if (new URLSearchParams(location.search).has("verbose")) {
+              ENV.NEKOMATA_VERBOSE = "1";
+            }
+          },
+        ],
         onRuntimeInitialized: function () {
           runtimeReady = true;
           startBtn.disabled = false;
