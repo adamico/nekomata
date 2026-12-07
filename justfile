@@ -234,5 +234,5 @@ examples:
     just example level_from_json
     just example localization
     just example to_json
-    just example bunnymark
+    just example catmark
     NEKOMATA_VERBOSE=1 just example diagnostics

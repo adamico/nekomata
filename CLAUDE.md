@@ -43,7 +43,7 @@ The Rust source is flat under `src/` with a few subdirs. Key modules:
 
 - `main.rs` — entry. Two paths: normal CLI dispatch, or fused-mode (appended bundle → run embedded game). On web there is no CLI; the JS shell writes `/game.neko` into the wasm VFS before `main()`.
 - `session.rs` (the largest module) — the run loop: load script, drive `_config`/`_init`/`_update`/`_draw`, live-reload on file save (F5 resets state).
-- `api.rs` — Lua bindings. Exposes the engine API tables to Lua (`gfx`, `input`, `sfx`, `music`, `nekomata`, etc.). `meta/nekomata.lua` is the LSP-facing type/annotation mirror of this surface (so user code doesn't trip `lowercase-global`).
+- `api.rs` — Lua bindings. Exposes the engine API tables to Lua (`gfx`, `input`, `sfx`, `music`, `neko`, etc.). `meta/nekomata.lua` is the LSP-facing type/annotation mirror of this surface (so user code doesn't trip `lowercase-global`).
 - `assets.rs` / `vfs.rs` — asset loading and the virtual filesystem abstraction (same code path for on-disk dev assets and bundled `.neko` archives).
 - `export.rs` / `bundle.rs` / `templates.rs` — cross-platform export. Per-platform runtime templates auto-fetch by version (SHA-256 verified), then a `.neko` bundle is appended.
 - `input.rs` / `keymap.rs` / `pad_map.rs` — input, plus Pico-8-style per-game key/gamepad remapping (override replaces defaults).
@@ -67,7 +67,7 @@ modules, consider whether they compile on wasm.
 
 - 2-space indent. `snake_case` locals/functions/fields.
 - `SCREAMING_SNAKE_CASE` for file-scope constants and the engine's `gfx.COLOR_*` table.
-- Engine API tables are lowercase (`gfx`, `input`, `sfx`, `music`, `nekomata`) — declared in `meta/nekomata.lua` so the LSP treats them as predefined.
+- Engine API tables are lowercase (`gfx`, `input`, `sfx`, `music`, `neko`) — declared in `meta/nekomata.lua` so the LSP treats them as predefined.
 - **Cross-frame globals are `Capitalized`.** The canonical game-state container is `State = { ... }` set **only inside `_init`** — because live reload re-execs the chunk every save, a `local State` at module scope would be obliterated on each edit. Module imports kept across reloads (`Player = require("player")`) are likewise capitalized.
 
 These rules live in `.luarc.json` and the `nekomata init` template; every example
