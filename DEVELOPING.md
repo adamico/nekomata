@@ -216,13 +216,22 @@ used with `notetris`.
 
 ## CI (`.github/workflows/ci.yml`)
 
-Runs on every push to `main` and every pull request. Three jobs:
+Runs on every push to `main` and every pull request. Jobs:
 
-- `check`: matrix of Linux (`ubuntu-22.04`), macOS (`macos-latest`, Apple
-  Silicon), and Windows (`windows-latest`). Runs fmt, clippy, tests, and a
+- `changes`: decides whether the build jobs need to run. A change that only
+  touches `docs/**` or top-level `*.md` files skips `check` and `web`.
+  `README_DEV.md` and `THIRD_PARTY_LICENSES.md` are compiled into the binary,
+  so changing them runs everything.
+- `changelog`: checks `CHANGELOG.md` against a fresh `git-cliff` run. Always
+  runs.
+- `check`: matrix of Linux (`ubuntu-22.04`, `ubuntu-22.04-arm`), macOS
+  (`macos-15`), and Windows (`windows-2022`). Runs fmt, clippy, tests, and a
   release build. Uploads the binary as an artifact.
 - `web`: builds the emscripten wasm runtime. Uploads `nekomata.js` and
   `nekomata.wasm`.
+- `ci-ok` (check name `ci ok`): passes when every other job succeeded or was
+  skipped. It is the only status check the `main` ruleset requires, because
+  skipped matrix jobs never report their per-OS names.
 
 CI artifacts expire after 90 days and require a GitHub login to download. Use
 them for spot-checking a PR. For distribution, cut a release.
