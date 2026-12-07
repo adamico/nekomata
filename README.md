@@ -1,18 +1,28 @@
-# (private)
+# Nekomata
 
-A 2D pixel-art game engine in Rust + Lua. **Private fork**, diverging from
-[usagi](https://github.com/brettchalupa/usagi) (Unlicense). Name, conventions,
-and feature set are in flux — see `CHANGELOG.md` for divergence notes.
+A 2D game engine for making pixel-art games in **Lua 5.5**, written in Rust.
+Live reload, single-command cross-platform export, and a built-in pause menu
+with input remapping.
 
-Proprietary / all rights reserved while private. Not published to crates.io.
+Forked from [usagi](https://github.com/brettchalupa/usagi) (Unlicense).
+
+- **Manual:** [`README_DEV.md`](README_DEV.md) (install, Lua API, export, tools)
+- **Changes:** [`CHANGELOG.md`](CHANGELOG.md)
+- **Releases:** [GitHub Releases](https://github.com/adamico/nekomata/releases/latest)
 
 ## Build & run
 
 ```sh
 just ok        # full gate: fmt + clippy + test
-just run       # run examples/hello_usagi.lua in dev mode (live reload)
+just run       # run examples/hello_nekomata.lua in dev mode (live reload)
 just example <name>
 just tools
 ```
 
 See `DEVELOPING.md` and `CLAUDE.md` for engine internals and conventions.
+
+## License
+
+Licensed under either of [MIT](LICENSE-MIT) or
+[Apache-2.0](LICENSE-APACHE) at your option. Third-party dependency notices are
+in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).

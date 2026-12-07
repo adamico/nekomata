@@ -1840,4 +1840,22 @@ if it drifts.
 
 ## License
 
-Proprietary, all rights reserved.
+Nekomata is dual-licensed under either of
+
+- [MIT license](https://github.com/adamico/nekomata/blob/main/LICENSE-MIT)
+- [Apache License, Version 2.0](https://github.com/adamico/nekomata/blob/main/LICENSE-APACHE)
+
+at your option. Unless you explicitly state otherwise, any contribution you
+submit for inclusion in Nekomata is dual-licensed as above, without any
+additional terms or conditions.
+
+### Shipping games
+
+Your game is yours: its code and assets can be closed-source and sold under any
+terms you like. But an exported game is the Nekomata binary with your bundle
+appended, so it contains the engine and its third-party dependencies. When you
+distribute it, include their notices somewhere players can find them (a
+`LICENSES` file in the download, a credits screen, or your store page): the
+Nekomata copyright and license text (either `LICENSE-MIT` or `LICENSE-APACHE`)
+and `THIRD_PARTY_LICENSES.md`. `nekomata export` does not add these files for
+you.

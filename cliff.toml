@@ -1,0 +1,59 @@
+# git-cliff config for CHANGELOG.md. Regenerate with `just changelog`;
+# `just ok` / CI fail if the committed file drifts from a fresh run.
+# Requires `cargo install git-cliff`. The commit range (fork point ..HEAD)
+# lives in the justfile so upstream usagi history stays out of the log.
+#
+# Only tagged versions are rendered: untagged commits produce no
+# "Unreleased" section, otherwise every commit would invalidate the file it
+# commits. To cut a release, run `just changelog --tag vX.Y.Z` (names the
+# pending commits), commit it as `chore(release): ...` (skipped below so the
+# section stays stable), then tag that commit.
+
+[changelog]
+header = """
+# Changelog
+
+Release history for nekomata, generated from Conventional Commits by
+[git-cliff](https://git-cliff.org) (`just changelog`); do not edit by hand.
+Pre-fork history (upstream usagi releases through 1.1.0-dev) lives in
+`git log` and the upstream repository.\
+"""
+body = """
+{% if version %}
+## [{{ version | trim_start_matches(pat="v") }}] - {{ timestamp | date(format="%Y-%m-%d") }}
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim }}
+
+{% for commit in commits -%}
+- {% if commit.scope %}**{{ commit.scope }}:** {% endif %}\
+{% if commit.breaking %}**Breaking:** {% endif %}\
+{{ commit.message | split(pat="\n") | first | trim }}
+{% endfor %}\
+{% endfor %}\
+{% endif %}\
+"""
+trim = false
+
+[git]
+conventional_commits = true
+# Merge commits and non-conventional subjects are dropped.
+filter_unconventional = true
+split_commits = false
+protect_breaking_commits = true
+filter_commits = false
+tag_pattern = "v[0-9].*"
+topo_order = false
+sort_commits = "oldest"
+commit_parsers = [
+  { message = "^chore\\(release\\): v?[0-9]", skip = true },
+  # Drop diverge-scoped tracker bookkeeping (e.g. `docs(diverge): ...`), any type.
+  { message = "^[a-z]+\\(diverge\\)", skip = true },
+  { message = "^feat", group = "<!-- 0 -->Added" },
+  { message = "^fix", group = "<!-- 1 -->Fixed" },
+  { message = "^refactor", group = "<!-- 2 -->Changed" },
+  { message = "^perf", group = "<!-- 2 -->Changed" },
+  { message = "^docs", group = "<!-- 3 -->Documentation" },
+  { message = "^test", group = "<!-- 4 -->Tests" },
+  { message = "^(chore|build|ci|style)", group = "<!-- 5 -->Chores" },
+  { message = ".*", skip = true },
+]

@@ -27,7 +27,8 @@ ignore-build-dependencies = false
 ignore-dev-dependencies = true
 ignore-transitive-dependencies = false
 
-# This crate itself is proprietary (publish = false); only third-party deps
-# need license attribution here, so skip our own unpublished workspace crate.
+# This crate's own license (MIT OR Apache-2.0) lives in LICENSE-MIT and
+# LICENSE-APACHE; only third-party deps need attribution here, so skip our own
+# unpublished (publish = false) workspace crate.
 [private]
 ignore = true
