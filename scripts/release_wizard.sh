@@ -557,8 +557,11 @@ pause
 stage "Close issues and announce"
 say "Issues this release resolves get a comment and are closed."
 note "For v1.2.0: 15 (licences), 20 (the release), and 19 if the screenshots are done."
-ask CLOSE_ISSUES "Issue numbers, space-separated (blank to skip):" || true
-for n in ${CLOSE_ISSUES:-}; do
+ask CLOSE_ISSUES "Issue numbers, e.g. 15 19 20 (blank to skip):" || true
+CLOSE_ISSUES="${CLOSE_ISSUES:-}"
+CLOSE_ISSUES="${CLOSE_ISSUES//[,#]/ }"   # accept "15, 19", "#15 #19", ...
+for n in $CLOSE_ISSUES; do
+  if [[ ! "$n" =~ ^[0-9]+$ ]]; then warn "skipping '$n': not an issue number"; continue; fi
   if confirm "Close #$n with a 'Released in $TAG' comment?"; then
     run gh issue comment "$n" --repo "$REPO" --body "Released in [$TAG](https://github.com/$REPO/releases/tag/$TAG)."
     run gh issue close "$n" --repo "$REPO"
