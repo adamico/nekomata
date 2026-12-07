@@ -22,11 +22,15 @@ and `cli/` behind a `lib.rs`, and it is licensed under the Unlicense.
 
 - **nekomata is the base.** We neither merge the two git histories nor
   adopt the rlyrvra tree. Features are ported one per PR through the normal
-  `just ok` gate, in this order: a small batch of upstream usagi changes,
-  then batching and performance, images, touch, and finally Android.
-- **Upstream usagi is a source to pick from, not a branch to track.**
-  Individual upstream changes are ported with credit in the commit, and
-  `FORK_POINT` stays where it is.
+  `just ok` gate, in this order: upstream usagi changes, then batching and
+  performance, images, touch, and finally Android.
+- **Upstream usagi is a source to pick from, not a branch to track.** The
+  first batch covers every upstream commit that rlyrvra/usagi contains,
+  up to `44c0d3e` (2026-11-19), so zeafy's features port onto the same
+  upstream base they were written against. Ported commits carry a
+  `Ported-from: usagi <sha>` trailer and credit Brett Chalupa as
+  co-author. `usagi` identifiers are renamed with no compatibility
+  aliases, and `FORK_POINT` stays where it is.
 - **Lua 5.5 only.** The optional LuaJIT build and the vendored LuaJIT
   source are not ported. Bringing them back would need its own ADR, backed
   by performance numbers.

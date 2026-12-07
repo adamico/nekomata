@@ -18,9 +18,10 @@ details, no specs.
   **session** in **dev mode** while keeping game state. Distinct from
   **reset**.
   _Avoid_: hot restart.
-- **Reset** — re-running `_init` to wipe game state without restarting
-  the **session**, clearing registered **menu items** and active
-  **effects**.
+- **Reset** — wiping all game state without restarting the **session**:
+  the game's Lua state is rebuilt from scratch (globals and loaded
+  modules included), registered **menu items** and active **effects** are
+  cleared, and `_init` runs again.
 - **Focus pause** — the **session** not calling `_update` while the game
   window is unfocused; drawing continues and no overlay appears. On by
   default; a **project** can opt out. Distinct from the **pause menu**.
