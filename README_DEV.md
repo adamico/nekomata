@@ -140,7 +140,8 @@ multi-file projects ship as a single binary or `.neko` with no extra config.
 Run with:
 
 - `nekomata init path/to/new_game` bootstraps a project (main.lua stub,
-  `.luarc.json`, `.gitignore`, LSP stubs, `NEKOMATA.md` docs).
+  `.luarc.json`, `.gitignore`, LSP stubs, `NEKOMATA.md` docs, and empty
+  `sfx/`, `music/`, `data/` folders).
 - `nekomata dev path/to/my_game` for live-reload development (script, sprites, and
   sfx reload on save; [Reset](#reset) re-runs `_init`).
 - `nekomata run path/to/my_game` to run without live-reload.
@@ -181,6 +182,7 @@ neko.GAME_H
 neko.SPRITE_SIZE
 neko.PLATFORM -- "web" | "macos" | "linux" | "windows" | "unknown"
 neko.IS_DEV
+neko.IS_RELEASE
 neko.elapsed
 neko.measure_text(text)
 neko.save(t)
@@ -681,15 +683,20 @@ Behavior:
   sizes: monogram at `15`, Silver at `18`, Misaki Gothic at `8`, Geist Pixel at
   `16`.
 - By default every supported script is included (Latin, Latin-ext, Greek,
-  Cyrillic, punctuation, CJK punctuation, Hiragana, Katakana, Hangul,
+  Cyrillic, punctuation, arrows, math operators, box drawing, geometric shapes,
+  miscellaneous symbols, CJK punctuation, Hiragana, Katakana, Hangul,
   Halfwidth/Fullwidth Forms, and CJK Unified Ideographs). Codepoints the font
   doesn't cover are skipped via the font's cmap, so unused scripts cost nothing.
 - Use `--scripts` to narrow or expand the set. Pass a comma-separated list of
   names; `all` (default) and `none` are special values, and a `-` prefix
   subtracts. Known names: `latin`, `latin-ext`, `greek`, `cyrillic`, `punct`,
-  `cjk-punct`, `hiragana`, `katakana`, `hangul` (alias: `korean`), `cjk` (alias:
-  `han`), `halfwidth`. Examples: `--scripts all,-cjk` to drop the Han ideographs
-  (~21k codepoints), or `--scripts latin,korean` for a focused atlas.
+  `arrows`, `math` (alias: `math-ops`), `box-drawing` (alias: `box`),
+  `geometric` (alias: `shapes`), `symbols` (alias: `misc-symbols`), `cjk-punct`,
+  `hiragana`, `katakana`, `hangul` (alias: `korean`), `cjk` (alias: `han`),
+  `halfwidth`. Examples: `--scripts all,-cjk` to drop the Han ideographs (~21k
+  codepoints), or `--scripts latin,korean` for a focused atlas. The
+  arrows/math/box-drawing/geometric/symbols blocks add only a few KB when the
+  font covers them; subtract any you don't need (e.g. `--scripts all,-symbols`).
 - `--no-cjk` is a deprecated alias for `--scripts all,-cjk`. It still works but
   prints a warning and will be removed in a future major release.
 - Output is a single `font.png` with metadata in a zTXt chunk. Drop it next to
@@ -1114,6 +1121,8 @@ Engine-level info.
   end
   ```
 
+- `neko.IS_RELEASE` — the inverse of `neko.IS_DEV`. Reads nicer than
+  `not neko.IS_DEV` when gating release-only code.
 - `neko.elapsed` — wall-clock seconds since the session started, updated once
   per frame before `_update`. Frame-stable (every read in one frame returns the
   same value). Survives [Reset](#reset); track your own counter from `_init` if
@@ -1409,7 +1418,8 @@ spr(0, 20, 30)
   runs each frame, with the pause overlay rendered on top. Music pauses on menu
   open and resumes on close.
 - Press **Shift+Esc** in dev mode to quit the game.
-- The engine keeps the last ~5 seconds of gameplay in memory at all times. Press
+- In dev mode (`nekomata dev`), the engine keeps the last ~5 seconds of gameplay
+  in memory at all times. Press
   **F9** or **Cmd/Ctrl + G** to write that buffer out as a GIF in your user
   Downloads dir, named `<game>-YYYYMMDD-HHMMSS.gif` (where `<game>` is the short
   form of your `_config().game_id`, e.g.
@@ -1418,6 +1428,8 @@ spr(0, 20, 30)
   moment, not before. Per-frame timing reflects real frame dt clamped to a 30fps
   floor, so a game that stutters produces a GIF that plays at the same pace as
   the game ran.
+  `nekomata run` and exported games don't run the recorder, so players never
+  pay its per-frame cost; there F9 / Cmd+G do nothing.
 - Press **F8** or **Cmd/Ctrl + F** to save a PNG screenshot to the same
   Downloads bucket. Same 2x upscale as the gif recorder, lossless,
   palette-exact.

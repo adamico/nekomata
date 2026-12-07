@@ -1109,9 +1109,10 @@ struct Session {
     input_swallow: input::InputSwallow,
     /// In-game rolling GIF recorder: always holding the last ~5s of
     /// rendered frames in memory; F9 / Cmd+G writes the current buffer
-    /// out. Native-only since emscripten has no real filesystem.
+    /// out. Dev mode only (`None` otherwise, so the hotkey does
+    /// nothing). Native-only since emscripten has no real filesystem.
     #[cfg(not(target_os = "emscripten"))]
-    recorder: Recorder,
+    recorder: Option<Recorder>,
     /// Where the recorder and screenshot helper write their `*.gif`
     /// and `*.png` files. Defaults to the user's Downloads dir
     /// (`directories::UserDirs::download_dir()`) so shipped binaries
@@ -1267,7 +1268,7 @@ impl Session {
             axis_edges,
             input_swallow: input::InputSwallow::new(),
             #[cfg(not(target_os = "emscripten"))]
-            recorder: Recorder::new(),
+            recorder: Recorder::for_mode(dev),
             // Captures (gifs + screenshots) land in the user's
             // Downloads dir. Print the absolute path on save so a dev
             // running from a project dir can still locate the file.
@@ -1698,7 +1699,9 @@ impl Session {
             .apply_pending(&mut self.rl, &self.thread, self.vfs.as_ref());
 
         #[cfg(not(target_os = "emscripten"))]
-        self.recorder.capture(&self.rt, dt, self.config.resolution);
+        if let Some(recorder) = self.recorder.as_mut() {
+            recorder.capture(&self.rt, dt, self.config.resolution);
+        }
 
         // Snapshot the just-rendered frame for next tick's `gfx.get_px`
         // reads. Pixel reads always reflect the most recently finished
@@ -2047,8 +2050,8 @@ impl Session {
             let g_down = self.rl.is_key_down(KeyboardKey::KEY_G);
             let cmd_g = (g_pressed && mod_held) || (mod_just_pressed && g_down);
             let save_rec = self.rl.is_key_pressed(KeyboardKey::KEY_F9) || cmd_g;
-            if save_rec {
-                match self.recorder.save(&self.captures_dir, &self.capture_prefix) {
+            if let (true, Some(recorder)) = (save_rec, self.recorder.as_ref()) {
+                match recorder.save(&self.captures_dir, &self.capture_prefix) {
                     Ok(Some(path)) => crate::msg::info!("recording: writing {}", path.display()),
                     Ok(None) => {}
                     Err(e) => crate::msg::err!("recorder save failed: {e}"),
