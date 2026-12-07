@@ -1744,6 +1744,7 @@ impl Session {
     /// out so the borrow-splitting destructure stays local.
     fn draw_paused(&mut self) {
         let family = self.input_bridge.state.get().gamepad_family();
+        let last_source = self.input_bridge.state.get().last_source();
         let res = self.config.resolution;
         let Self {
             rl,
@@ -1764,7 +1765,7 @@ impl Session {
             maps: crate::pause::Maps { keymap, pad_map },
             menu_items: &menu_labels,
         };
-        pause.draw(&mut d_rt, font, frame, family, res);
+        pause.draw(&mut d_rt, font, frame, family, last_source, res);
     }
 
     fn maybe_reload_assets(&mut self) {
@@ -1862,6 +1863,7 @@ impl Session {
     /// stick. That way a long `effect.hitstop(100)` from the previous
     /// run doesn't freeze the new one.
     fn reset_game(&mut self) {
+        self.pause.close();
         self.effects.borrow_mut().reset();
         // Release held synth voices so a sustained tone doesn't survive the wipe.
         crate::audio_engine::engine().post(crate::audio_engine::Event::StopAll);
@@ -1921,7 +1923,7 @@ impl Session {
             }
         };
         if !stay_open {
-            self.pause.open = false;
+            self.pause.close();
         }
     }
 
