@@ -165,7 +165,8 @@ The canonical game-state container is `State`, set inside `_init`. Module
 imports kept as globals are `Player = require("player")`. The shipped
 `.luarc.json` enables `lowercase-global`, so any unguarded lowercase assignment
 at file scope is flagged as an accidental missing `local`. Engine API (`gfx`,
-`input`, `sfx`, `music`, `synth`, `neko`, `util`) stays lowercase and is exempt
+`input`, `sfx`, `music`, `synth`, `pattern`, `effect`, `neko`, `util`) stays
+lowercase and is exempt
 from the lint via `meta/nekomata.lua`.
 
 [View the Lua 5.5 docs for full language reference.](https://www.lua.org/manual/5.5/)
@@ -258,6 +259,14 @@ synth.set_volume(id, vol)
 --       sustain, release, slide, slide_ms (all optional)
 synth.SINE, synth.SAW, synth.SQUARE, synth.NOISE, synth.TRIANGLE -- wave
 synth.AHD, synth.ADSR, synth.DRUM                                -- shape
+
+-- Pattern (synth sequences on a shared clock, Music bus)
+
+pattern.compile(tracks, opts) -- returns handle; opts: bpm, steps_per_beat, loop, patches
+pattern.play(handle)
+pattern.stop(handle)
+pattern.stop_all()
+pattern.step(handle)          -- current 0-based step, poll to sync visuals
 
 -- Input -- actions
 
@@ -928,6 +937,58 @@ of which bus it plays on):
 Up to 16 voices play at once across both buses; a 17th note-on steals the
 quietest. The synth is paused and resumed alongside music by the pause menu, and
 `synth.stop_all` runs on game reset so a held tone never survives the wipe.
+
+### `pattern`
+
+Synth sequences: note steps fired as `synth` voices on a shared clock, written as
+data instead of hand-rolled timing code. Patterns always play on the **Music**
+bus (the pause-menu Music slider). Compile once, then play the returned handle.
+`examples/jumper.lua` is the worked example.
+
+```lua
+function _init()
+  pattern.stop_all() -- drop the old pattern on live reload
+  State = {}
+  State.Song = pattern.compile({
+    bass = "A2, -, A2, &, C3, -, E3, -",
+    lead = "A4, &, &, -, G4, &, E4, -",
+  }, {
+    bpm = 120,
+    loop = true,
+    patches = {
+      bass = { wave = synth.SQUARE, volume = 0.3, decay = 120 },
+      lead = { wave = synth.TRIANGLE, shape = synth.ADSR, volume = 0.2 },
+    },
+  })
+  pattern.play(State.Song)
+end
+```
+
+- `pattern.compile(tracks, opts)` — compiles a pattern and returns an integer
+  handle. Raises on a malformed step, so mistakes surface while developing
+  rather than in a shipped game.
+  - `tracks` maps a track name to a **step string**: comma-separated tokens,
+    one per step. A token is a note in scientific pitch (`"A3"`, `"C#4"`,
+    `"Db4"`), a rest `"-"` (releases the voice), or a tie `"&"` (holds the
+    previous note). A track may instead be an array of tokens, where any
+    element can be an override table such as
+    `{ note = "A3", volume = 0.2, slide = true }`. Don't mix step strings and
+    token arrays in one pattern.
+  - `opts.patches` maps each track name to a patch: the same fields as
+    `synth.sfx` opts. Use `shape = synth.ADSR` to let tied notes ring out.
+  - `opts.bpm` beats per minute (default `120`); `opts.steps_per_beat` (default
+    `4`); `opts.loop` repeats forever (default `true`).
+- `pattern.play(handle)` — starts or resumes playback from the current step.
+- `pattern.stop(handle)` — stops one pattern and releases its voices.
+- `pattern.stop_all()` — stops every pattern. Call it at the top of `_init` so
+  a live reload doesn't leave the old pattern playing under the new one.
+- `pattern.step(handle)` — the current 0-based step, shared by every track.
+  Safe to poll each frame to sync visuals to the beat; `0` when stopped.
+
+All tracks of a pattern share one clock, so they never drift apart. Tracks of
+different lengths wrap on their own length when looping, or fall silent past
+their end when not. `util.note(name)` and `util.midi_to_freq(midi)` expose the
+same pitch math for hand-rolled `synth` scheduling.
 
 ### `music`
 
