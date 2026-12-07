@@ -70,6 +70,39 @@ fn tinted(tint_idx: i32, alpha: f32) -> Color {
     c
 }
 
+/// Draw semi-transparent things into the render target correctly.
+///
+/// By default raylib blends the destination alpha channel the same way
+/// it blends color, so a semi-transparent draw makes the render target
+/// itself partly transparent there. Blitted over the window's black
+/// background, those areas then look darker than they should.
+///
+/// This blends color normally but keeps the render target's alpha
+/// opaque. Uses FFI because sola-raylib doesn't expose these functions
+/// and constants (yet).
+fn begin_rt_blend() {
+    use sola_raylib::ffi;
+    // SAFETY: plain rlgl state calls on the main thread, inside an
+    // active texture mode; paired with `end_rt_blend`.
+    unsafe {
+        ffi::rlSetBlendFactorsSeparate(
+            ffi::RL_SRC_ALPHA as i32,
+            ffi::RL_ONE_MINUS_SRC_ALPHA as i32,
+            ffi::RL_ONE as i32,
+            ffi::RL_ONE_MINUS_SRC_ALPHA as i32,
+            ffi::RL_FUNC_ADD as i32,
+            ffi::RL_FUNC_ADD as i32,
+        );
+        ffi::BeginBlendMode(ffi::BlendMode::BLEND_CUSTOM_SEPARATE as i32);
+    }
+}
+
+/// Restores the default `BLEND_ALPHA` after [`begin_rt_blend`].
+fn end_rt_blend() {
+    // SAFETY: plain rlgl state call on the main thread.
+    unsafe { sola_raylib::ffi::EndBlendMode() }
+}
+
 /// Reads the project's optional `palette.png` and installs it as the
 /// active palette. Missing file keeps the Pico-8 default. A malformed
 /// or oversized image (e.g. anything taller than 1px) logs a warning
@@ -2071,6 +2104,9 @@ impl Session {
             ..
         } = self;
         let mut d_rt = rl.begin_texture_mode(thread, rt);
+        // Keep the RT's alpha opaque while drawing into it so alpha
+        // values blend the way they do in an art tool.
+        begin_rt_blend();
         if let Some(draw_fn) = draw.as_ref() {
             let d_rt_cell = std::cell::RefCell::new(&mut d_rt);
             let sprites_ref = sprites.texture();
@@ -2686,6 +2722,7 @@ impl Session {
                 Color::GREEN,
             );
         }
+        end_rt_blend();
     }
 
     /// draw the renter target to the screen, on top of a true black bg
