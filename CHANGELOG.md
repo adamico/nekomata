@@ -33,10 +33,6 @@ Pre-fork history (upstream usagi releases through 1.1.0-dev) lives in
 
 - drop symlink/agent-config-repo references
 - add FORK.md recounting the divergence rationale
-- **diverge:** name the fork nekomata, unblock rename issue 01
-- **diverge:** record web build validation of the rename
-- **diverge:** record end-to-end web validation + rename lesson
-- **diverge:** file issues 04 (dispose companion repo) and 05 (tar vuln)
 
 ### Chores
 
