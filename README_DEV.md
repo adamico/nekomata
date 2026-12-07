@@ -1822,6 +1822,10 @@ zero (the GC is sweeping every allocation, so nothing survives the frame).
 `_update` with controls to scale the rate, plus a burst button. Run it as
 `NEKOMATA_VERBOSE=1 just example diagnostics` and watch the terminal.
 
+On web exports, add `?verbose` to the page URL (e.g.
+`http://localhost:3535/?verbose`) to get the same streams in the browser
+console.
+
 Output is zero overhead when the env var is not set: the formatting macros
 short-circuit before touching the format args.
 
