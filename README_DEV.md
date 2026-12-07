@@ -462,6 +462,20 @@ yet), so its return value is **read once at startup and cached**. Editing
 `_config()` while the game is running won't update the title or any future
 config field on save; restart the session to pick up changes.
 
+#### Window sizing and scaling
+
+You don't have to think about window size. The game is scaled to the window.
+Games launch windowed at about two-thirds of the display, at the largest integer
+scale that fits (so a 320x180 game opens at 4x, 1280x720, on a 1080p display).
+A game larger than the display opens maximized. Players can resize the window
+and toggle fullscreen with Alt+Enter or the pause menu; fullscreen is saved for
+the next launch.
+
+Set `pixel_perfect = true` to keep the game at an integer scale at every window
+size. On Windows and Linux Nekomata turns off the OS high-DPI mode and scales in
+real pixels, so integer scales land on whole pixels at fractional display
+scaling (125%, 150%) too.
+
 ### `gfx`
 
 Draws to the screen. Positions are in game-space pixels (320×180). Colors are

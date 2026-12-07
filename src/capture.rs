@@ -122,6 +122,19 @@ pub struct Recorder {
     /// mixed dims.
     width: u16,
     height: u16,
+    /// One-shot guard so the "disabled at this resolution" note logs once.
+    oversize_logged: bool,
+}
+
+/// Above this pixel budget the rolling recorder turns itself off: the
+/// per-frame GPU readback would dominate the frame (a 4K RT tanks to a few
+/// fps), and a GIF that large is impractical anyway. The game still runs at
+/// any resolution; only recording stops.
+const MAX_RECORDING_PIXELS: u32 = 1280 * 720;
+
+/// Whether the rolling recorder runs at render resolution `res`.
+fn records_at(res: crate::config::Resolution) -> bool {
+    (res.w as u32) * (res.h as u32) <= MAX_RECORDING_PIXELS
 }
 
 impl Recorder {
@@ -132,6 +145,7 @@ impl Recorder {
             accumulated_dt: 0.0,
             width: 0,
             height: 0,
+            oversize_logged: false,
         }
     }
 
@@ -143,6 +157,17 @@ impl Recorder {
     /// exceeds `BUFFER_SECONDS`. Palette building / quantization is
     /// deferred to save time on a worker thread.
     pub fn capture(&mut self, rt: &RenderTexture2D, dt: f32, res: crate::config::Resolution) {
+        if !records_at(res) {
+            if !self.oversize_logged {
+                self.oversize_logged = true;
+                crate::msg::info!(
+                    "screen recording disabled at {}x{}: too high-res for the rolling recorder",
+                    res.w as i32,
+                    res.h as i32
+                );
+            }
+            return;
+        }
         let Some(delay_cs) = tick_timing(&mut self.accumulated_dt, dt) else {
             return;
         };
@@ -477,6 +502,20 @@ pub fn save_screenshot(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recorder_runs_up_to_720p_and_stops_above() {
+        use crate::config::Resolution;
+        assert!(records_at(Resolution { w: 320.0, h: 180.0 }));
+        assert!(records_at(Resolution {
+            w: 1280.0,
+            h: 720.0
+        }));
+        assert!(!records_at(Resolution {
+            w: 1920.0,
+            h: 1080.0
+        }));
+    }
 
     #[test]
     fn exact_palette_round_trips_low_color_frame() {
