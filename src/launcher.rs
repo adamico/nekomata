@@ -45,8 +45,8 @@ pub fn run() -> Result<()> {
     while !rl.window_should_close() {
         if rl.is_file_dropped() {
             let dropped = rl.load_dropped_files();
-            if let Some(first) = dropped.paths().first() {
-                match resolve_project(Path::new(first)) {
+            if let Some(first) = dropped_paths(&dropped).first() {
+                match resolve_project(first) {
                     Ok(project) => launch = Some(project),
                     Err(msg) => error = Some(msg),
                 }
@@ -113,6 +113,31 @@ fn draw_centered(
     );
 }
 
+/// The dropped paths as raw bytes. sola-raylib's `paths()` unwraps UTF-8
+/// and aborts on anything else, and a drop can carry arbitrary bytes
+/// (Hyprland has been seen answering a drop with the clipboard's PNG).
+/// Bad entries then fail `resolve_project` and show the usual message.
+fn dropped_paths(list: &sola_raylib::ffi::FilePathList) -> Vec<PathBuf> {
+    if list.paths.is_null() {
+        return Vec::new();
+    }
+    // SAFETY: raylib owns `count` NUL-terminated strings at `paths` until
+    // the list is unloaded, which can't happen while it's borrowed here.
+    let ptrs = unsafe { std::slice::from_raw_parts(list.paths, list.count as usize) };
+    ptrs.iter()
+        .filter(|p| !p.is_null())
+        .map(|&p| {
+            let bytes = unsafe { std::ffi::CStr::from_ptr(p) }.to_bytes();
+            #[cfg(unix)]
+            let path =
+                PathBuf::from(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(bytes));
+            #[cfg(not(unix))]
+            let path = PathBuf::from(String::from_utf8_lossy(bytes).into_owned());
+            path
+        })
+        .collect()
+}
+
 /// Resolves a dropped path to something `nekomata run` can run: a `.lua`
 /// file as-is, or a directory that contains `main.lua`. Absolute so the
 /// re-exec'd process doesn't depend on the drop window's cwd. Returns a
@@ -177,6 +202,25 @@ mod tests {
 
         let resolved = resolve_project(&file).unwrap();
         assert_eq!(resolved, fs::canonicalize(&file).unwrap());
+    }
+
+    #[test]
+    fn dropped_paths_keeps_non_utf8_bytes_instead_of_panicking() {
+        // Hyprland can hand back clipboard bytes (e.g. a PNG header) for a
+        // drop; sola-raylib's `paths()` unwraps UTF-8 and aborts on these.
+        let good = std::ffi::CString::new("/tmp/game.lua").unwrap();
+        let bad = std::ffi::CString::new(vec![0x89, b'P', b'N', b'G']).unwrap();
+        let mut ptrs = [good.as_ptr() as *mut _, bad.as_ptr() as *mut _];
+        let list = sola_raylib::ffi::FilePathList {
+            count: 2,
+            paths: ptrs.as_mut_ptr(),
+        };
+
+        let paths = dropped_paths(&list);
+
+        assert_eq!(paths.len(), 2);
+        assert_eq!(paths[0], PathBuf::from("/tmp/game.lua"));
+        assert!(resolve_project(&paths[1]).is_err());
     }
 
     #[test]
