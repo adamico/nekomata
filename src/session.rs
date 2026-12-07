@@ -90,6 +90,49 @@ fn initial_window_scale(res: crate::config::Resolution, monitor_w: i32, monitor_
     fit_w.min(fit_h).max(1) as u32
 }
 
+/// Resolves a plain `gfx` draw call's optional trailing alpha (0..1,
+/// `nil` = fully opaque) into a palette color. Shared by every shape,
+/// text, and sprite draw so opacity is a uniform trailing param.
+fn shape_color(idx: i32, alpha: Option<f32>) -> Color {
+    match alpha {
+        Some(a) => tinted(idx, a),
+        None => color(idx),
+    }
+}
+
+/// Draw semi-transparent things into the render target correctly.
+///
+/// By default raylib blends the destination alpha channel the same way
+/// it blends color, so a semi-transparent draw makes the render target
+/// itself partly transparent there. Blitted over the window's black
+/// background, those areas then look darker than they should.
+///
+/// This blends color normally but keeps the render target's alpha
+/// opaque. Uses FFI because sola-raylib doesn't expose these functions
+/// and constants (yet).
+fn begin_rt_blend() {
+    use sola_raylib::ffi;
+    // SAFETY: plain rlgl state calls on the main thread, inside an
+    // active texture mode; paired with `end_rt_blend`.
+    unsafe {
+        ffi::rlSetBlendFactorsSeparate(
+            ffi::RL_SRC_ALPHA as i32,
+            ffi::RL_ONE_MINUS_SRC_ALPHA as i32,
+            ffi::RL_ONE as i32,
+            ffi::RL_ONE_MINUS_SRC_ALPHA as i32,
+            ffi::RL_FUNC_ADD as i32,
+            ffi::RL_FUNC_ADD as i32,
+        );
+        ffi::BeginBlendMode(ffi::BlendMode::BLEND_CUSTOM_SEPARATE as i32);
+    }
+}
+
+/// Restores the default `BLEND_ALPHA` after [`begin_rt_blend`].
+fn end_rt_blend() {
+    // SAFETY: plain rlgl state call on the main thread.
+    unsafe { sola_raylib::ffi::EndBlendMode() }
+}
+
 /// Reads the project's optional `palette.png` and installs it as the
 /// active palette. Missing file keeps the Pico-8 default. A malformed
 /// or oversized image (e.g. anything taller than 1px) logs a warning
@@ -422,6 +465,64 @@ fn register_effect_api(lua: &Lua, effects: &Rc<std::cell::RefCell<Effects>>) -> 
 /// to start a title track before the first frame), `_update`, or any
 /// other callback. Lua is single-threaded and no Lua callback recurses
 /// into another, so the runtime borrow check stays satisfied.
+/// Installs `sfx.play` / `play_ex` / `stop` / `stop_all` / `is_playing`
+/// against a shared `SfxLibrary`.
+/// The closures borrow the library on each call, so they work from
+/// `_init`, `_update`, `_draw` or any other callback, and see the sounds
+/// a hot reload swaps in.
+fn register_sfx_api(lua: &Lua, sfx: &Rc<std::cell::RefCell<SfxLibrary<'static>>>) -> LuaResult<()> {
+    let sfx_tbl: LuaTable = lua.globals().get("sfx")?;
+
+    let s = Rc::clone(sfx);
+    let play = lua.create_function(move |_, name: LuaString| {
+        s.borrow().play(&name.to_string_lossy());
+        Ok(())
+    })?;
+    sfx_tbl.set("play", wrap(lua, play, "sfx.play", &["string"])?)?;
+
+    let s = Rc::clone(sfx);
+    let play_ex = lua.create_function(
+        move |_, (name, volume, pitch, pan): (LuaString, f32, f32, f32)| {
+            s.borrow()
+                .play_with(&name.to_string_lossy(), volume, pitch, pan);
+            Ok(())
+        },
+    )?;
+    sfx_tbl.set(
+        "play_ex",
+        wrap(
+            lua,
+            play_ex,
+            "sfx.play_ex",
+            &["string", "number", "number", "number"],
+        )?,
+    )?;
+
+    let s = Rc::clone(sfx);
+    let stop = lua.create_function(move |_, name: LuaString| {
+        s.borrow().stop(&name.to_string_lossy());
+        Ok(())
+    })?;
+    sfx_tbl.set("stop", wrap(lua, stop, "sfx.stop", &["string"])?)?;
+
+    let s = Rc::clone(sfx);
+    let stop_all = lua.create_function(move |_, ()| {
+        s.borrow().stop_all();
+        Ok(())
+    })?;
+    sfx_tbl.set("stop_all", wrap(lua, stop_all, "sfx.stop_all", &[])?)?;
+
+    let s = Rc::clone(sfx);
+    let is_playing = lua.create_function(move |_, name: LuaString| {
+        Ok(s.borrow().is_playing(&name.to_string_lossy()))
+    })?;
+    sfx_tbl.set(
+        "is_playing",
+        wrap(lua, is_playing, "sfx.is_playing", &["string"])?,
+    )?;
+    Ok(())
+}
+
 fn register_music_api(
     lua: &Lua,
     music: &Rc<std::cell::RefCell<MusicLibrary<'static>>>,
@@ -878,6 +979,7 @@ struct EngineLink {
     user_font: Option<&'static Font>,
     input: InputBridge,
     game_id: crate::game_id::GameId,
+    sfx: Rc<std::cell::RefCell<SfxLibrary<'static>>>,
     music: Rc<std::cell::RefCell<MusicLibrary<'static>>>,
     shader: Rc<std::cell::RefCell<ShaderManager>>,
     effects: Rc<std::cell::RefCell<Effects>>,
@@ -895,6 +997,7 @@ impl EngineLink {
             user_font: None,
             input: InputBridge::new(),
             game_id,
+            sfx: Rc::new(std::cell::RefCell::new(SfxLibrary::empty())),
             music: Rc::new(std::cell::RefCell::new(MusicLibrary::empty())),
             shader: Rc::new(std::cell::RefCell::new(ShaderManager::new())),
             effects: Rc::new(std::cell::RefCell::new(Effects::new())),
@@ -989,10 +1092,28 @@ fn build_game(
     })
 }
 
+/// **Reset**: throws away the game's Lua state and builds a fresh one
+/// through `build_game` against the same engine `link`, so no global,
+/// loaded module or upvalue from the previous run survives. Menu items
+/// registered on `old` and running effects are cleared first, so the new
+/// `_init` starts from a clean slate (and can start its own effects).
+/// Everything behind `link` (input, save id, audio, shader) carries over.
+fn reset_game_lua(
+    old: &Lua,
+    vfs: &Rc<dyn VirtualFs>,
+    dev: bool,
+    link: EngineLink,
+) -> crate::Result<GameLua> {
+    link.effects.borrow_mut().reset();
+    crate::menu_items::drain_into_lua(&link.menu_items, old);
+    build_game(vfs, dev, move |_| Ok(link))
+}
+
 /// Registers the engine APIs that close over `link`'s handles, and
 /// mirrors the configured game size into `neko.GAME_W` / `GAME_H` /
-/// `SPRITE_SIZE` (the api setup seeded defaults). Per-frame `gfx.*` /
-/// `sfx.*` closures aren't here; they re-register via `lua.scope`.
+/// `SPRITE_SIZE` (the api setup seeded defaults). Per-frame `gfx.*`
+/// closures aren't here; they re-register via `lua.scope`. `sfx.*` and
+/// `music.*` are here so `_init` and every callback can call them.
 fn register_engine_apis(lua: &Lua, link: &EngineLink, config: &Config) -> crate::Result<()> {
     fn ctx(what: &'static str) -> impl FnOnce(LuaError) -> crate::Error {
         move |e| crate::Error::Cli(format!("registering {what}: {e}"))
@@ -1002,6 +1123,7 @@ fn register_engine_apis(lua: &Lua, link: &EngineLink, config: &Config) -> crate:
     }
     register_input_api(lua, &link.input).map_err(ctx("input.* API"))?;
     register_save_api(lua, link.game_id.clone()).map_err(ctx("neko.save / neko.load"))?;
+    register_sfx_api(lua, &link.sfx).map_err(ctx("sfx.* API"))?;
     register_music_api(lua, &link.music).map_err(ctx("music.* API"))?;
     register_synth_api(lua).map_err(ctx("synth.* API"))?;
     register_pattern_api(lua).map_err(ctx("pattern API"))?;
@@ -1056,12 +1178,20 @@ struct Session {
     /// `gfx.get_px` returns `nil` until the first snapshot exists.
     screen_pixels: Option<crate::pixels::Pixels>,
 
+    /// Latched true the first time a game calls `gfx.get_px`. The
+    /// per-frame screen snapshot reads the render target back from the
+    /// GPU, which is slow (notably on web), so only games that use
+    /// `gfx.get_px` pay for it.
+    screen_px_used: std::cell::Cell<bool>,
+
     /// `audio` is leaked to give it a `'static` lifetime so `Sound<'static>`
     /// can be stored alongside it in the same struct without self-reference
     /// pain. The audio device lives for program lifetime anyway; this is
     /// not a real leak (process exit reclaims it).
     audio: Option<&'static RaylibAudio>,
-    sfx: SfxLibrary<'static>,
+    /// Shared with the `sfx.*` closures, which are registered once at
+    /// startup (callable from `_init`) like `music`.
+    sfx: Rc<std::cell::RefCell<SfxLibrary<'static>>>,
     /// `MusicLibrary` mutates on play/loop/stop/pause/update, so it
     /// lives behind an `Rc<RefCell>`. The session and the Lua-side
     /// `music.*` closures both hold an `Rc`, which lets the closures
@@ -1132,9 +1262,10 @@ struct Session {
     input_swallow: input::InputSwallow,
     /// In-game rolling GIF recorder: always holding the last ~5s of
     /// rendered frames in memory; F9 / Cmd+G writes the current buffer
-    /// out. Native-only since emscripten has no real filesystem.
+    /// out. Dev mode only (`None` otherwise, so the hotkey does
+    /// nothing). Native-only since emscripten has no real filesystem.
     #[cfg(not(target_os = "emscripten"))]
-    recorder: Recorder,
+    recorder: Option<Recorder>,
     /// Where the recorder and screenshot helper write their `*.gif`
     /// and `*.png` files. Defaults to the user's Downloads dir
     /// (`directories::UserDirs::download_dir()`) so shipped binaries
@@ -1238,7 +1369,6 @@ impl Session {
             font,
             palette_mtime,
             audio,
-            sfx,
             settings,
             fullscreen_preference,
             keymap,
@@ -1253,6 +1383,7 @@ impl Session {
             user_font,
             input: input_bridge,
             game_id,
+            sfx,
             music,
             shader,
             effects,
@@ -1278,6 +1409,7 @@ impl Session {
             update,
             draw,
             screen_pixels: None,
+            screen_px_used: std::cell::Cell::new(false),
             audio,
             sfx,
             music,
@@ -1297,7 +1429,7 @@ impl Session {
             axis_edges,
             input_swallow: input::InputSwallow::new(),
             #[cfg(not(target_os = "emscripten"))]
-            recorder: Recorder::new(),
+            recorder: Recorder::for_mode(dev),
             // Captures (gifs + screenshots) land in the user's
             // Downloads dir. Print the absolute path on save so a dev
             // running from a project dir can still locate the file.
@@ -1334,7 +1466,6 @@ struct Boot {
     font: &'static Font,
     palette_mtime: Option<SystemTime>,
     audio: Option<&'static RaylibAudio>,
-    sfx: SfxLibrary<'static>,
     settings: crate::settings::Settings,
     fullscreen_preference: bool,
     keymap: crate::keymap::Keymap,
@@ -1582,6 +1713,7 @@ impl Boot {
         };
         sfx.set_volume(settings.sfx_volume);
         music.set_volume(settings.music_volume);
+        let sfx = Rc::new(std::cell::RefCell::new(sfx));
         let music = Rc::new(std::cell::RefCell::new(music));
 
         // Attach the synth mixer's master processor once the device is up
@@ -1598,6 +1730,7 @@ impl Boot {
             user_font: Some(user_font),
             input: input_bridge,
             game_id,
+            sfx,
             music,
             shader: Rc::new(std::cell::RefCell::new(ShaderManager::new())),
             effects: Rc::new(std::cell::RefCell::new(Effects::new())),
@@ -1612,7 +1745,6 @@ impl Boot {
                 font,
                 palette_mtime,
                 audio,
-                sfx,
                 settings,
                 fullscreen_preference,
                 keymap,
@@ -1761,9 +1893,17 @@ impl Session {
 
         let _ = crate::pattern_registry::advance(dt);
 
+        // Focus pause: silent (no menu overlay), so the game freezes on
+        // its last frame while the window is unfocused and picks up
+        // where it left off on refocus. Audio keeps playing, and the
+        // gamepad is already ignored while unfocused (`input.rs`).
+        let focus_paused = self.config.pause_on_focus_lost && !self.rl.is_window_focused();
+
         if self.pause.open {
             self.run_draw(dt, fps);
             self.draw_paused();
+        } else if focus_paused {
+            self.run_draw(dt, fps);
         } else {
             // Decay juice timers with real wall-clock dt before
             // anything reads them, so hitstop/shake/flash/slow_mo
@@ -1782,13 +1922,18 @@ impl Session {
             .apply_pending(&mut self.rl, &self.thread, self.vfs.as_ref());
 
         #[cfg(not(target_os = "emscripten"))]
-        self.recorder.capture(&self.rt, dt, self.config.resolution);
+        if let Some(recorder) = self.recorder.as_mut() {
+            recorder.capture(&self.rt, dt, self.config.resolution);
+        }
 
         // Snapshot the just-rendered frame for next tick's `gfx.get_px`
         // reads. Pixel reads always reflect the most recently finished
         // frame, so in-progress draws in the same `_draw` are not
-        // visible to `gfx.get_px`.
-        self.screen_pixels = crate::pixels::Pixels::from_render_texture(&self.rt);
+        // visible to `gfx.get_px`. Skipped until a game first calls
+        // `gfx.get_px`, since the GPU readback is expensive on web.
+        if self.screen_px_used.get() {
+            self.screen_pixels = crate::pixels::Pixels::from_render_texture(&self.rt);
+        }
 
         self.blit_and_overlay(screen_w, screen_h);
         // Cheap when NEKOMATA_VERBOSE is off: the sampler short-circuits
@@ -1836,6 +1981,7 @@ impl Session {
     /// out so the borrow-splitting destructure stays local.
     fn draw_paused(&mut self) {
         let family = self.input_bridge.state.get().gamepad_family();
+        let last_source = self.input_bridge.state.get().last_source();
         let res = self.config.resolution;
         let Self {
             rl,
@@ -1856,7 +2002,7 @@ impl Session {
             maps: crate::pause::Maps { keymap, pad_map },
             menu_items: &menu_labels,
         };
-        pause.draw(&mut d_rt, font, frame, family, res);
+        pause.draw(&mut d_rt, font, frame, family, last_source, res);
     }
 
     fn maybe_reload_assets(&mut self) {
@@ -1924,9 +2070,12 @@ impl Session {
         }
 
         if let Some(a) = self.audio
-            && self.sfx.reload_if_changed(a, self.vfs.as_ref())
+            && self
+                .sfx
+                .borrow_mut()
+                .reload_if_changed(a, self.vfs.as_ref())
         {
-            crate::msg::info!("reloaded sfx ({} sound(s))", self.sfx.len());
+            crate::msg::info!("reloaded sfx ({} sound(s))", self.sfx.borrow().len());
         }
 
         if let Some(a) = self.audio
@@ -1947,34 +2096,56 @@ impl Session {
         }
     }
 
-    /// Wipes engine-level juice state and re-runs `_init()`. Used by
-    /// the F5 / Ctrl+R / Cmd+R hotkey and the pause-menu Reset Game
-    /// item. Effects are cleared *before* `_init()` so a fresh game
-    /// can call `effect.flash(...)` etc. during init and have those
-    /// stick. That way a long `effect.hitstop(100)` from the previous
-    /// run doesn't freeze the new one.
+    /// The engine handles this session's Lua APIs close over, for
+    /// handing to a fresh game Lua state on **reset**.
+    fn engine_link(&self) -> EngineLink {
+        EngineLink {
+            user_font: Some(self.user_font),
+            input: self.input_bridge.clone(),
+            game_id: self.game_id.clone(),
+            sfx: Rc::clone(&self.sfx),
+            music: Rc::clone(&self.music),
+            shader: Rc::clone(&self.shader),
+            effects: Rc::clone(&self.effects),
+            menu_items: Rc::clone(&self.menu_items),
+            fullscreen: Rc::clone(&self.fullscreen_state),
+            quit_requested: Rc::clone(&self.lua_quit_requested),
+        }
+    }
+
+    /// **Reset**: rebuilds the game's Lua state from scratch
+    /// (`reset_game_lua`) and runs `_init` again. Used by the F5 /
+    /// Ctrl+R / Cmd+R hotkey and the pause-menu Reset Game item. Engine
+    /// state (window, render target, settings, input maps, save data,
+    /// loaded assets) survives; the session keeps its config, since the
+    /// window and render target were sized from it.
     fn reset_game(&mut self) {
-        self.effects.borrow_mut().reset();
+        self.pause.close();
         // Release held synth voices so a sustained tone doesn't survive the wipe.
         crate::audio_engine::engine().post(crate::audio_engine::Event::StopAll);
         crate::pattern_registry::stop_all();
-        // Wipe Lua-registered pause-menu items so the next `_init()`
-        // starts from a clean slate. Scripts that register in `_init`
-        // would otherwise accumulate duplicates across resets.
-        crate::menu_items::drain_into_lua(&self.menu_items, &self.lua);
-        let Ok(init) = self.lua.globals().get::<LuaFunction>("_init") else {
-            return;
-        };
-        match init.call::<()>(()) {
-            Ok(()) => {
-                crate::msg::info!("reset");
-                self.last_error = None;
-            }
+        let game = match reset_game_lua(&self.lua, &self.vfs, self.dev, self.engine_link()) {
+            Ok(game) => game,
             Err(e) => {
-                let msg = format!("_init: {}", e);
-                crate::msg::err!("{}", msg);
+                let msg = format!("reset: {e}");
+                crate::msg::err!("{msg}");
                 self.last_error = Some(msg);
+                return;
             }
+        };
+        let (old, new) = (&self.config, &game.config);
+        if old.resolution.w != new.resolution.w
+            || old.resolution.h != new.resolution.h
+            || old.sprite_size != new.sprite_size
+        {
+            crate::msg::warn!("reset: game size changes in _config apply on restart");
+        }
+        self.lua = game.lua;
+        self.update = self.lua.globals().get("_update").ok();
+        self.draw = self.lua.globals().get("_draw").ok();
+        self.last_error = game.last_error;
+        if self.last_error.is_none() {
+            crate::msg::info!("reset");
         }
     }
 
@@ -2013,7 +2184,7 @@ impl Session {
             }
         };
         if !stay_open {
-            self.pause.open = false;
+            self.pause.close();
         }
     }
 
@@ -2118,7 +2289,7 @@ impl Session {
             self.settings.music_volume = m;
             self.settings.sfx_volume = s;
             self.music.borrow_mut().set_volume(m);
-            self.sfx.set_volume(s);
+            self.sfx.borrow_mut().set_volume(s);
             crate::audio_engine::engine().set_sfx_volume(s);
             crate::audio_engine::engine().set_music_volume(m);
             self.write_settings();
@@ -2141,8 +2312,8 @@ impl Session {
             let g_down = self.rl.is_key_down(KeyboardKey::KEY_G);
             let cmd_g = (g_pressed && mod_held) || (mod_just_pressed && g_down);
             let save_rec = self.rl.is_key_pressed(KeyboardKey::KEY_F9) || cmd_g;
-            if save_rec {
-                match self.recorder.save(&self.captures_dir, &self.capture_prefix) {
+            if let (true, Some(recorder)) = (save_rec, self.recorder.as_ref()) {
+                match recorder.save(&self.captures_dir, &self.capture_prefix) {
                     Ok(Some(path)) => crate::msg::info!("recording: writing {}", path.display()),
                     Ok(None) => {}
                     Err(e) => crate::msg::err!("recorder save failed: {e}"),
@@ -2184,7 +2355,7 @@ impl Session {
             PauseAction::SetSfxVolume(v) => {
                 let v = v.clamp(0.0, 1.0);
                 self.settings.sfx_volume = v;
-                self.sfx.set_volume(v);
+                self.sfx.borrow_mut().set_volume(v);
                 crate::audio_engine::engine().set_sfx_volume(v);
                 self.write_settings();
             }
@@ -2223,49 +2394,41 @@ impl Session {
         let sprite_size = self.config.sprite_size;
         let Self {
             lua,
-            sfx,
             update,
             last_error,
             screen_pixels,
+            screen_px_used,
             sprites,
+            rt,
             ..
         } = self;
         let Some(update_fn) = update.as_ref() else {
             return;
         };
-        let sfx_ref: &SfxLibrary<'static> = sfx;
+        // The very first `gfx.get_px` call has no snapshot yet (capture
+        // only starts once a game uses it). During `_update` the render
+        // target still holds the previous frame, so read it back once,
+        // lazily, so that first call sees the previous frame too.
+        let rt_ref: &RenderTexture2D = rt;
+        let first_snapshot: std::cell::OnceCell<Option<crate::pixels::Pixels>> =
+            std::cell::OnceCell::new();
         let screen_pixels_ref: Option<&crate::pixels::Pixels> = screen_pixels.as_ref();
+        let screen_px_used_ref: &std::cell::Cell<bool> = screen_px_used;
         let sprite_pixels_ref: Option<&crate::pixels::Pixels> = sprites.pixels();
         record_err(
             last_error,
             "_update",
             lua.scope(|scope| {
-                let sfx_tbl: LuaTable = lua.globals().get("sfx")?;
-                let play = scope.create_function(|_, name: LuaString| {
-                    let name = name.to_string_lossy();
-                    sfx_ref.play(&name);
-                    Ok(())
-                })?;
-                sfx_tbl.set("play", wrap(lua, play, "sfx.play", &["string"])?)?;
-                let play_ex = scope.create_function(
-                    |_, (name, volume, pitch, pan): (LuaString, f32, f32, f32)| {
-                        let name = name.to_string_lossy();
-                        sfx_ref.play_with(&name, volume, pitch, pan);
-                        Ok(())
-                    },
-                )?;
-                sfx_tbl.set(
-                    "play_ex",
-                    wrap(
-                        lua,
-                        play_ex,
-                        "sfx.play_ex",
-                        &["string", "number", "number", "number"],
-                    )?,
-                )?;
                 let gfx_tbl: LuaTable = lua.globals().get("gfx")?;
                 let get_px = scope.create_function(|_, (x, y): (f32, f32)| {
-                    Ok(crate::pixels::read_screen(screen_pixels_ref, x, y))
+                    // Latch the readback on for subsequent frames.
+                    screen_px_used_ref.set(true);
+                    let snapshot = screen_pixels_ref.or_else(|| {
+                        first_snapshot
+                            .get_or_init(|| crate::pixels::Pixels::from_render_texture(rt_ref))
+                            .as_ref()
+                    });
+                    Ok(crate::pixels::read_screen(snapshot, x, y))
                 })?;
                 gfx_tbl.set(
                     "get_px",
@@ -2294,6 +2457,9 @@ impl Session {
                 Ok(())
             }),
         );
+        if let Some(Some(pixels)) = first_snapshot.into_inner() {
+            *screen_pixels = Some(pixels);
+        }
     }
 
     fn run_draw(&mut self, dt: f32, fps: u32) {
@@ -2305,7 +2471,6 @@ impl Session {
             rl,
             thread,
             rt,
-            sfx,
             sprites,
             screen_pixels,
             font,
@@ -2314,16 +2479,20 @@ impl Session {
             last_error,
             show_fps,
             last_clear,
+            screen_px_used,
             ..
         } = self;
         let mut d_rt = rl.begin_texture_mode(thread, rt);
+        // Keep the RT's alpha opaque while drawing into it so alpha
+        // values blend the way they do in an art tool.
+        begin_rt_blend();
         if let Some(draw_fn) = draw.as_ref() {
             let d_rt_cell = std::cell::RefCell::new(&mut d_rt);
             let sprites_ref = sprites.texture();
             let sprite_pixels_ref: Option<&crate::pixels::Pixels> = sprites.pixels();
             let screen_pixels_ref: Option<&crate::pixels::Pixels> = screen_pixels.as_ref();
+            let screen_px_used_ref: &std::cell::Cell<bool> = screen_px_used;
             let font_ref: &Font = user_font;
-            let sfx_ref: &SfxLibrary<'static> = sfx;
             record_err(
                 last_error,
                 "_draw",
@@ -2334,8 +2503,8 @@ impl Session {
                         d_rt_cell.borrow_mut().clear_background(color(c));
                         Ok(())
                     })?;
-                    let text =
-                        scope.create_function(|_, (s, x, y, c): (LuaValue, f32, f32, i32)| {
+                    let text = scope.create_function(
+                        |_, (s, x, y, c, a): (LuaValue, f32, f32, i32, Option<f32>)| {
                             let s = crate::api::text_arg(&s);
                             d_rt_cell.borrow_mut().draw_text_ex(
                                 font_ref,
@@ -2343,10 +2512,11 @@ impl Session {
                                 Vector2::new(x.round(), y.round()),
                                 font_ref.base_size() as f32,
                                 0.0,
-                                color(c),
+                                shape_color(c, a),
                             );
                             Ok(())
-                        })?;
+                        },
+                    )?;
                     let text_ex = scope.create_function(
                         |_,
                          (s, x, y, scale, rotation, c, alpha): (
@@ -2383,7 +2553,7 @@ impl Session {
                         },
                     )?;
                     let rect = scope.create_function(
-                        |_, (x, y, w, h, c): (f32, f32, f32, f32, i32)| {
+                        |_, (x, y, w, h, c, a): (f32, f32, f32, f32, i32, Option<f32>)| {
                             // thickness=1 routes through filled rects,
                             // avoiding the GL_LINES corner rule that
                             // drops the top-right pixel on some Linux
@@ -2397,56 +2567,68 @@ impl Session {
                                     height: h.round(),
                                 },
                                 1.0,
-                                color(c),
+                                shape_color(c, a),
                             );
                             Ok(())
                         },
                     )?;
                     let rect_fill = scope.create_function(
-                        |_, (x, y, w, h, c): (f32, f32, f32, f32, i32)| {
+                        |_, (x, y, w, h, c, a): (f32, f32, f32, f32, i32, Option<f32>)| {
                             d_rt_cell.borrow_mut().draw_rectangle(
                                 x.round() as i32,
                                 y.round() as i32,
                                 w.round() as i32,
                                 h.round() as i32,
-                                color(c),
+                                shape_color(c, a),
                             );
                             Ok(())
                         },
                     )?;
-                    let circ = scope.create_function(|_, (x, y, r, c): (f32, f32, f32, i32)| {
-                        d_rt_cell.borrow_mut().draw_circle_lines(
-                            x.round() as i32,
-                            y.round() as i32,
-                            r,
-                            color(c),
-                        );
-                        Ok(())
-                    })?;
-                    let circ_fill =
-                        scope.create_function(|_, (x, y, r, c): (f32, f32, f32, i32)| {
+                    let circ = scope.create_function(
+                        |_, (x, y, r, c, a): (f32, f32, f32, i32, Option<f32>)| {
+                            d_rt_cell.borrow_mut().draw_circle_lines(
+                                x.round() as i32,
+                                y.round() as i32,
+                                r,
+                                shape_color(c, a),
+                            );
+                            Ok(())
+                        },
+                    )?;
+                    let circ_fill = scope.create_function(
+                        |_, (x, y, r, c, a): (f32, f32, f32, i32, Option<f32>)| {
                             d_rt_cell.borrow_mut().draw_circle(
                                 x.round() as i32,
                                 y.round() as i32,
                                 r,
-                                color(c),
+                                shape_color(c, a),
                             );
                             Ok(())
-                        })?;
+                        },
+                    )?;
                     let line = scope.create_function(
-                        |_, (x1, y1, x2, y2, c): (f32, f32, f32, f32, i32)| {
+                        |_, (x1, y1, x2, y2, c, a): (f32, f32, f32, f32, i32, Option<f32>)| {
                             d_rt_cell.borrow_mut().draw_line(
                                 x1.round() as i32,
                                 y1.round() as i32,
                                 x2.round() as i32,
                                 y2.round() as i32,
-                                color(c),
+                                shape_color(c, a),
                             );
                             Ok(())
                         },
                     )?;
                     let rect_ex = scope.create_function(
-                        |_, (x, y, w, h, thickness, c): (f32, f32, f32, f32, f32, i32)| {
+                        |_,
+                         (x, y, w, h, thickness, c, a): (
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            i32,
+                            Option<f32>,
+                        )| {
                             d_rt_cell.borrow_mut().draw_rectangle_lines_ex(
                                 Rectangle {
                                     x: x.round(),
@@ -2455,13 +2637,13 @@ impl Session {
                                     height: h.round(),
                                 },
                                 thickness,
-                                color(c),
+                                shape_color(c, a),
                             );
                             Ok(())
                         },
                     )?;
                     let circ_ex = scope.create_function(
-                        |_, (x, y, r, thickness, c): (f32, f32, f32, f32, i32)| {
+                        |_, (x, y, r, thickness, c, a): (f32, f32, f32, f32, i32, Option<f32>)| {
                             // Centered stroke: thickness/2 on either
                             // side of the nominal radius. Inner clamped
                             // to 0 so a fat stroke on a tiny circle
@@ -2475,35 +2657,64 @@ impl Session {
                                 0.0,
                                 360.0,
                                 36,
-                                color(c),
+                                shape_color(c, a),
                             );
                             Ok(())
                         },
                     )?;
                     let line_ex = scope.create_function(
-                        |_, (x1, y1, x2, y2, thickness, c): (f32, f32, f32, f32, f32, i32)| {
+                        |_,
+                         (x1, y1, x2, y2, thickness, c, a): (
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            i32,
+                            Option<f32>,
+                        )| {
                             d_rt_cell.borrow_mut().draw_line_ex(
                                 Vector2::new(x1.round(), y1.round()),
                                 Vector2::new(x2.round(), y2.round()),
                                 thickness,
-                                color(c),
+                                shape_color(c, a),
                             );
                             Ok(())
                         },
                     )?;
                     let tri = scope.create_function(
-                        |_, (x1, y1, x2, y2, x3, y3, c): (f32, f32, f32, f32, f32, f32, i32)| {
+                        |_,
+                         (x1, y1, x2, y2, x3, y3, c, a): (
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            i32,
+                            Option<f32>,
+                        )| {
                             d_rt_cell.borrow_mut().draw_triangle_lines(
                                 Vector2::new(x1.round(), y1.round()),
                                 Vector2::new(x2.round(), y2.round()),
                                 Vector2::new(x3.round(), y3.round()),
-                                color(c),
+                                shape_color(c, a),
                             );
                             Ok(())
                         },
                     )?;
                     let tri_fill = scope.create_function(
-                        |_, (x1, y1, x2, y2, x3, y3, c): (f32, f32, f32, f32, f32, f32, i32)| {
+                        |_,
+                         (x1, y1, x2, y2, x3, y3, c, alpha): (
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            i32,
+                            Option<f32>,
+                        )| {
                             // raylib's backface culling (front = GL_CCW
                             // in clip space, post Y-flip ortho) means a
                             // user-space triangle has to be CCW *as you
@@ -2532,18 +2743,22 @@ impl Session {
                                     Vector2::new(x3r, y3r),
                                 )
                             };
-                            d_rt_cell.borrow_mut().draw_triangle(a, b, cc, color(c));
+                            d_rt_cell
+                                .borrow_mut()
+                                .draw_triangle(a, b, cc, shape_color(c, alpha));
                             Ok(())
                         },
                     )?;
-                    let px = scope.create_function(|_, (x, y, c): (f32, f32, i32)| {
-                        d_rt_cell.borrow_mut().draw_pixel(
-                            x.round() as i32,
-                            y.round() as i32,
-                            color(c),
-                        );
-                        Ok(())
-                    })?;
+                    let px = scope.create_function(
+                        |_, (x, y, c, a): (f32, f32, i32, Option<f32>)| {
+                            d_rt_cell.borrow_mut().draw_pixel(
+                                x.round() as i32,
+                                y.round() as i32,
+                                shape_color(c, a),
+                            );
+                            Ok(())
+                        },
+                    )?;
                     // Resolves a 1-based sprite index into a (col, row,
                     // cell) tuple on the loaded sheet, or None for
                     // out-of-range / no-sheet. Shared between `spr`
@@ -2566,23 +2781,28 @@ impl Session {
                         }
                         Some((col, row, cell))
                     }
-                    let spr = scope.create_function(|_, (idx, x, y): (i32, f32, f32)| {
-                        if let Some(tex) = sprites_ref
-                            && let Some((col, row, cell)) = cell_for(tex, idx, sprite_size)
-                        {
-                            let source = Rectangle {
-                                x: (col * cell) as f32,
-                                y: (row * cell) as f32,
-                                width: cell as f32,
-                                height: cell as f32,
-                            };
-                            let pos = Vector2::new(x.round(), y.round());
-                            d_rt_cell
-                                .borrow_mut()
-                                .draw_texture_rec(tex, source, pos, Color::WHITE);
-                        }
-                        Ok(())
-                    })?;
+                    let spr = scope.create_function(
+                        |_, (idx, x, y, a): (i32, f32, f32, Option<f32>)| {
+                            if let Some(tex) = sprites_ref
+                                && let Some((col, row, cell)) = cell_for(tex, idx, sprite_size)
+                            {
+                                let source = Rectangle {
+                                    x: (col * cell) as f32,
+                                    y: (row * cell) as f32,
+                                    width: cell as f32,
+                                    height: cell as f32,
+                                };
+                                let pos = Vector2::new(x.round(), y.round());
+                                d_rt_cell.borrow_mut().draw_texture_rec(
+                                    tex,
+                                    source,
+                                    pos,
+                                    shape_color(0, a),
+                                );
+                            }
+                            Ok(())
+                        },
+                    )?;
                     let spr_ex = scope.create_function(
                         |_, (idx, x, y, flip_x, flip_y, rotation, tint_idx, alpha): SprExArgs| {
                             if let Some(tex) = sprites_ref
@@ -2624,7 +2844,16 @@ impl Session {
                         },
                     )?;
                     let sspr = scope.create_function(
-                        |_, (sx, sy, sw, sh, dx, dy): (f32, f32, f32, f32, f32, f32)| {
+                        |_,
+                         (sx, sy, sw, sh, dx, dy, a): (
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            Option<f32>,
+                        )| {
                             if let Some(tex) = sprites_ref {
                                 let source = Rectangle {
                                     x: sx,
@@ -2637,7 +2866,7 @@ impl Session {
                                     tex,
                                     source,
                                     pos,
-                                    Color::WHITE,
+                                    shape_color(0, a),
                                 );
                             }
                             Ok(())
@@ -2715,7 +2944,7 @@ impl Session {
                             lua,
                             rect,
                             "gfx.rect",
-                            &["number", "number", "number", "number", "number"],
+                            &["number", "number", "number", "number", "number", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -2724,7 +2953,7 @@ impl Session {
                             lua,
                             rect_fill,
                             "gfx.rect_fill",
-                            &["number", "number", "number", "number", "number"],
+                            &["number", "number", "number", "number", "number", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -2733,7 +2962,7 @@ impl Session {
                             lua,
                             circ,
                             "gfx.circ",
-                            &["number", "number", "number", "number"],
+                            &["number", "number", "number", "number", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -2742,7 +2971,7 @@ impl Session {
                             lua,
                             circ_fill,
                             "gfx.circ_fill",
-                            &["number", "number", "number", "number"],
+                            &["number", "number", "number", "number", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -2751,7 +2980,7 @@ impl Session {
                             lua,
                             line,
                             "gfx.line",
-                            &["number", "number", "number", "number", "number"],
+                            &["number", "number", "number", "number", "number", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -2760,7 +2989,10 @@ impl Session {
                             lua,
                             rect_ex,
                             "gfx.rect_ex",
-                            &["number", "number", "number", "number", "number", "number"],
+                            &[
+                                "number", "number", "number", "number", "number", "number",
+                                "number?",
+                            ],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -2769,7 +3001,7 @@ impl Session {
                             lua,
                             circ_ex,
                             "gfx.circ_ex",
-                            &["number", "number", "number", "number", "number"],
+                            &["number", "number", "number", "number", "number", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -2778,7 +3010,10 @@ impl Session {
                             lua,
                             line_ex,
                             "gfx.line_ex",
-                            &["number", "number", "number", "number", "number", "number"],
+                            &[
+                                "number", "number", "number", "number", "number", "number",
+                                "number?",
+                            ],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -2789,7 +3024,7 @@ impl Session {
                             "gfx.tri",
                             &[
                                 "number", "number", "number", "number", "number", "number",
-                                "number",
+                                "number", "number?",
                             ],
                         )?,
                     )?;
@@ -2801,17 +3036,27 @@ impl Session {
                             "gfx.tri_fill",
                             &[
                                 "number", "number", "number", "number", "number", "number",
-                                "number",
+                                "number", "number?",
                             ],
                         )?,
                     )?;
                     gfx_tbl.set(
                         "px",
-                        wrap(lua, px, "gfx.px", &["number", "number", "number"])?,
+                        wrap(
+                            lua,
+                            px,
+                            "gfx.px",
+                            &["number", "number", "number", "number?"],
+                        )?,
                     )?;
                     gfx_tbl.set(
                         "spr",
-                        wrap(lua, spr, "gfx.spr", &["number", "number", "number"])?,
+                        wrap(
+                            lua,
+                            spr,
+                            "gfx.spr",
+                            &["number", "number", "number", "number?"],
+                        )?,
                     )?;
                     gfx_tbl.set(
                         "spr_ex",
@@ -2831,7 +3076,10 @@ impl Session {
                             lua,
                             sspr,
                             "gfx.sspr",
-                            &["number", "number", "number", "number", "number", "number"],
+                            &[
+                                "number", "number", "number", "number", "number", "number",
+                                "number?",
+                            ],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -2849,6 +3097,7 @@ impl Session {
                     )?;
 
                     let get_px = scope.create_function(|_, (x, y): (f32, f32)| {
+                        screen_px_used_ref.set(true);
                         Ok(crate::pixels::read_screen(screen_pixels_ref, x, y))
                     })?;
                     gfx_tbl.set(
@@ -2873,29 +3122,6 @@ impl Session {
                             &["number", "number", "number"],
                         )?,
                     )?;
-                    let sfx_tbl: LuaTable = lua.globals().get("sfx")?;
-                    let play = scope.create_function(|_, name: LuaString| {
-                        let name = name.to_string_lossy();
-                        sfx_ref.play(&name);
-                        Ok(())
-                    })?;
-                    sfx_tbl.set("play", wrap(lua, play, "sfx.play", &["string"])?)?;
-                    let play_ex = scope.create_function(
-                        |_, (name, volume, pitch, pan): (LuaString, f32, f32, f32)| {
-                            let name = name.to_string_lossy();
-                            sfx_ref.play_with(&name, volume, pitch, pan);
-                            Ok(())
-                        },
-                    )?;
-                    sfx_tbl.set(
-                        "play_ex",
-                        wrap(
-                            lua,
-                            play_ex,
-                            "sfx.play_ex",
-                            &["string", "number", "number", "number"],
-                        )?,
-                    )?;
 
                     draw_fn.call::<()>(dt)?;
                     Ok(())
@@ -2917,6 +3143,7 @@ impl Session {
                 Color::GREEN,
             );
         }
+        end_rt_blend();
     }
 
     /// draw the renter target to the screen, on top of a true black bg
@@ -3305,6 +3532,39 @@ mod tests {
     }
 
     #[test]
+    fn config_pause_on_focus_lost_defaults_on_and_round_trips() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let mut err = None;
+        assert!(read_config(&lua, &mut err).pause_on_focus_lost);
+
+        lua.load("function _config() return { pause_on_focus_lost = false } end")
+            .exec()
+            .unwrap();
+        assert!(!read_config(&lua, &mut err).pause_on_focus_lost);
+
+        lua.load("function _config() return { pause_on_focus_lost = true } end")
+            .exec()
+            .unwrap();
+        assert!(read_config(&lua, &mut err).pause_on_focus_lost);
+        assert!(err.is_none());
+    }
+
+    #[test]
+    fn config_pause_on_focus_lost_bad_type_is_an_error() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        lua.load(r#"function _config() return { pause_on_focus_lost = "no" } end"#)
+            .exec()
+            .unwrap();
+        let mut err = None;
+        let config = read_config(&lua, &mut err);
+        assert!(config.pause_on_focus_lost, "bad type keeps the default");
+        let msg = err.expect("bad type should be recorded");
+        assert!(msg.contains("pause_on_focus_lost"), "{msg}");
+    }
+
+    #[test]
     fn missing_config_pixel_perfect_defaults_to_false() {
         let lua = Lua::new();
         setup_api(&lua, false).unwrap();
@@ -3512,5 +3772,107 @@ mod tests {
         let game = build_game(&vfs, true, headless_link).unwrap();
         let dev: bool = game.lua.load("return neko.IS_DEV").eval().unwrap();
         assert!(dev);
+    }
+
+    #[test]
+    fn sfx_is_callable_inside_init() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init()
+              sfx.play("jump")
+              sfx.play_ex("jump", 0.5, 1.0, 0.0)
+              Playing = sfx.is_playing("jump")
+              sfx.stop("jump")
+              sfx.stop_all()
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        let playing: bool = game.lua.load("return Playing").eval().unwrap();
+        assert!(!playing, "nothing plays without an audio device");
+    }
+
+    /// A game that leaves a trace of every kind of script state a reset
+    /// must wipe: a module global set at load, a global set in `_init`,
+    /// a required module, a menu item and a running effect.
+    fn stateful_project() -> Rc<dyn VirtualFs> {
+        project(&[
+            (
+                "main.lua",
+                r#"
+                Loads = (Loads or 0) + 1
+                Player = require("player")
+                function _init()
+                  Inits = (Inits or 0) + 1
+                  neko.menu_item("Title", function() end)
+                end
+                "#,
+            ),
+            ("player.lua", "return { hp = 3 }"),
+        ])
+    }
+
+    #[test]
+    fn reset_rebuilds_script_state_from_scratch() {
+        let vfs = stateful_project();
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        game.lua
+            .load(r#"Leftover = true; package.loaded["stale"] = {}"#)
+            .exec()
+            .unwrap();
+
+        let game = reset_game_lua(&game.lua, &vfs, false, game.link.clone()).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        let (leftover, stale, loads, inits, hp): (LuaValue, LuaValue, i32, i32, i32) = game
+            .lua
+            .load(r#"return Leftover, package.loaded["stale"], Loads, Inits, Player.hp"#)
+            .eval()
+            .unwrap();
+        assert!(leftover.is_nil(), "globals from the old run survive");
+        assert!(stale.is_nil(), "loaded modules from the old run survive");
+        assert_eq!((loads, inits), (1, 1), "the chunk and _init run once");
+        assert_eq!(hp, 3, "required modules load again");
+    }
+
+    #[test]
+    fn reset_clears_menu_items_and_effects() {
+        let vfs = stateful_project();
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        game.lua.load("effect.hitstop(10)").exec().unwrap();
+        assert!(game.link.effects.borrow().frozen());
+
+        let game = reset_game_lua(&game.lua, &vfs, false, game.link.clone()).unwrap();
+        assert!(!game.link.effects.borrow().frozen(), "effects cleared");
+        assert_eq!(
+            crate::menu_items::snapshot_labels(&game.link.menu_items),
+            vec!["Title"],
+            "only the new _init's menu item is registered"
+        );
+    }
+
+    #[test]
+    fn reset_registers_every_api_again() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init()
+              sfx.play("jump")
+              Apis = {}
+              for _, t in ipairs({
+                "gfx", "input", "sfx", "music", "synth", "pattern", "effect",
+                "neko", "util",
+              }) do
+                if type(_G[t]) == "table" then table.insert(Apis, t) end
+              end
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = reset_game_lua(&game.lua, &vfs, false, game.link.clone()).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        let apis: Vec<String> = game.lua.load("return Apis").eval().unwrap();
+        assert_eq!(apis.len(), 9, "missing after reset: {apis:?}");
     }
 }

@@ -39,7 +39,8 @@ function gfx.clear(color) end
 ---@param x     number  left edge in game-space pixels
 ---@param y     number  top edge in game-space pixels
 ---@param color integer  a gfx.COLOR_* constant
-function gfx.text(text, x, y, color) end
+---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
+function gfx.text(text, x, y, color, alpha) end
 
 ---Extended `text`: scale, rotation, and alpha. Rotation pivots around
 ---the center of the text's unrotated bounding box; (x, y) stays the
@@ -62,7 +63,8 @@ function gfx.text_ex(text, x, y, scale, rotation, color, alpha) end
 ---@param w     number  width in pixels
 ---@param h     number  height in pixels
 ---@param color integer  a gfx.COLOR_* constant
-function gfx.rect(x, y, w, h, color) end
+---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
+function gfx.rect(x, y, w, h, color, alpha) end
 
 ---Draws a filled rectangle.
 ---@param x     number  left edge in game-space pixels
@@ -70,21 +72,24 @@ function gfx.rect(x, y, w, h, color) end
 ---@param w     number  width in pixels
 ---@param h     number  height in pixels
 ---@param color integer  a gfx.COLOR_* constant
-function gfx.rect_fill(x, y, w, h, color) end
+---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
+function gfx.rect_fill(x, y, w, h, color, alpha) end
 
 ---Draws a circle outline centered at (x, y).
 ---@param x     number  center x in game-space pixels
 ---@param y     number  center y in game-space pixels
 ---@param r     number  radius in pixels
 ---@param color integer  a gfx.COLOR_* constant
-function gfx.circ(x, y, r, color) end
+---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
+function gfx.circ(x, y, r, color, alpha) end
 
 ---Draws a filled circle centered at (x, y).
 ---@param x     number  center x in game-space pixels
 ---@param y     number  center y in game-space pixels
 ---@param r     number  radius in pixels
 ---@param color integer  a gfx.COLOR_* constant
-function gfx.circ_fill(x, y, r, color) end
+---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
+function gfx.circ_fill(x, y, r, color, alpha) end
 
 ---Draws a line from (x1, y1) to (x2, y2).
 ---@param x1    number  start x in game-space pixels
@@ -92,7 +97,8 @@ function gfx.circ_fill(x, y, r, color) end
 ---@param x2    number  end x in game-space pixels
 ---@param y2    number  end y in game-space pixels
 ---@param color integer  a gfx.COLOR_* constant
-function gfx.line(x1, y1, x2, y2, color) end
+---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
+function gfx.line(x1, y1, x2, y2, color, alpha) end
 
 ---Extended `rect`: rectangle outline with a thickness param.
 ---@param x         number   left edge in game-space pixels
@@ -101,7 +107,8 @@ function gfx.line(x1, y1, x2, y2, color) end
 ---@param h         number   height in pixels
 ---@param thickness number   stroke thickness in pixels
 ---@param color     integer  a gfx.COLOR_* constant
-function gfx.rect_ex(x, y, w, h, thickness, color) end
+---@param alpha?    number   opacity in `0..1`; omit or `1.0` for opaque
+function gfx.rect_ex(x, y, w, h, thickness, color, alpha) end
 
 ---Extended `circ`: circle outline with a thickness param. Stroke is
 ---centered on the nominal radius so concentric `circ_ex` calls at
@@ -111,7 +118,8 @@ function gfx.rect_ex(x, y, w, h, thickness, color) end
 ---@param r         number   radius in pixels
 ---@param thickness number   stroke thickness in pixels
 ---@param color     integer  a gfx.COLOR_* constant
-function gfx.circ_ex(x, y, r, thickness, color) end
+---@param alpha?    number   opacity in `0..1`; omit or `1.0` for opaque
+function gfx.circ_ex(x, y, r, thickness, color, alpha) end
 
 ---Extended `line`: line with a thickness param.
 ---@param x1        number   start x in game-space pixels
@@ -120,7 +128,8 @@ function gfx.circ_ex(x, y, r, thickness, color) end
 ---@param y2        number   end y in game-space pixels
 ---@param thickness number   stroke thickness in pixels
 ---@param color     integer  a gfx.COLOR_* constant
-function gfx.line_ex(x1, y1, x2, y2, thickness, color) end
+---@param alpha?    number   opacity in `0..1`; omit or `1.0` for opaque
+function gfx.line_ex(x1, y1, x2, y2, thickness, color, alpha) end
 
 ---Draws a triangle outline from three points.
 ---@param x1    number   first vertex x in game-space pixels
@@ -130,7 +139,8 @@ function gfx.line_ex(x1, y1, x2, y2, thickness, color) end
 ---@param x3    number   third vertex x in game-space pixels
 ---@param y3    number   third vertex y in game-space pixels
 ---@param color integer  a gfx.COLOR_* constant
-function gfx.tri(x1, y1, x2, y2, x3, y3, color) end
+---@param alpha? number   opacity in `0..1`; omit or `1.0` for opaque
+function gfx.tri(x1, y1, x2, y2, x3, y3, color, alpha) end
 
 ---Draws a filled triangle from three points. Vertex order doesn't
 ---matter; winding is corrected internally.
@@ -141,25 +151,32 @@ function gfx.tri(x1, y1, x2, y2, x3, y3, color) end
 ---@param x3    number   third vertex x in game-space pixels
 ---@param y3    number   third vertex y in game-space pixels
 ---@param color integer  a gfx.COLOR_* constant
-function gfx.tri_fill(x1, y1, x2, y2, x3, y3, color) end
+---@param alpha? number   opacity in `0..1`; omit or `1.0` for opaque
+function gfx.tri_fill(x1, y1, x2, y2, x3, y3, color, alpha) end
 
 ---Sets a single pixel.
 ---@param x     number  x in game-space pixels
 ---@param y     number  y in game-space pixels
 ---@param color integer  a gfx.COLOR_* constant
-function gfx.px(x, y, color) end
+---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
+function gfx.px(x, y, color, alpha) end
 
 ---Reads a pixel from the most recently rendered frame. Returns the
 ---RGB channels of the color at `(x, y)` plus the 1-based palette
 ---slot when the color is an exact match for an active palette entry
 ---(e.g. anything drawn with a `gfx.COLOR_*` constant). Returns four
----`nil`s for off-screen coordinates, or on the very first frame
----before any drawing has happened.
+---`nil`s for off-screen coordinates, on the very first frame
+---before any drawing has happened, and for a game's first-ever call
+---when it comes from `_draw` (capture starts on first use).
 ---
 ---Reads reflect the previous frame's finished image, so in-progress
 ---draws inside the current `_draw` aren't visible. Common uses:
 ---collision-by-color, fog-of-war reveals, water reflections, palette
 ---swap effects.
+---
+---PERFORMANCE: expensive, especially on web. Once a game calls this,
+---the engine copies every frame back from the GPU. If you only need
+---to sample your own sprite art, use `gfx.get_spr_px`, which is cheap.
 ---@param x number  x in game-space pixels (0 = left edge)
 ---@param y number  y in game-space pixels (0 = top edge)
 ---@return integer? r              red channel, 0..255
@@ -174,7 +191,8 @@ function gfx.get_px(x, y) end
 ---@param index integer  one-based sprite index (1 = top-left cell)
 ---@param x     number   destination left edge in game-space pixels
 ---@param y     number   destination top edge in game-space pixels
-function gfx.spr(index, x, y) end
+---@param alpha? number   opacity in `0..1`; omit or `1.0` for opaque
+function gfx.spr(index, x, y, alpha) end
 
 ---Extended `spr`: draws a sprite with required flip flags, rotation,
 ---tint, and alpha. Rotation pivots around the center of the sprite;
@@ -220,7 +238,8 @@ function gfx.get_spr_px(index, x, y) end
 ---@param sh number  source rect height in pixels
 ---@param dx number  destination left edge in game-space pixels
 ---@param dy number  destination top edge in game-space pixels
-function gfx.sspr(sx, sy, sw, sh, dx, dy) end
+---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
+function gfx.sspr(sx, sy, sw, sh, dx, dy, alpha) end
 
 ---Extended `sspr`: source rect stretched to (dw, dh) at the destination
 ---with required flip flags, rotation, tint, and alpha. Rotation pivots
@@ -267,6 +286,7 @@ sfx = {}
 ---directory next to the game's main .lua (e.g. `sfx/jump.wav` → "jump").
 ---Unknown names silently no-op. Each sfx has a pool of 8 voices that
 ---overlap; the 9th simultaneous play steals the oldest.
+---Callable from any callback, `_init` included.
 ---@param name string  file stem of a `.wav` under `sfx/`
 function sfx.play(name) end
 
@@ -279,6 +299,22 @@ function sfx.play(name) end
 ---@param pitch  number  pitch multiplier; `1.0` = identity, `0.5` = octave down, `2.0` = octave up
 ---@param pan    number  stereo pan; `-1` left, `0` center, `1` right
 function sfx.play_ex(name, volume, pitch, pan) end
+
+---Stops every playing voice of a sound effect. Unknown or idle names
+---silently no-op. Only touches `.wav` sound effects, never synth voices or
+---music.
+---@param name string  file stem of a `.wav` under `sfx/`
+function sfx.stop(name) end
+
+---Stops every playing voice of every loaded sound effect. Synth voices
+---and music keep playing.
+function sfx.stop_all() end
+
+---Returns true if any voice of the named sound effect is currently
+---playing. False for unknown or idle names.
+---@param name string  file stem of a `.wav` under `sfx/`
+---@return boolean
+function sfx.is_playing(name) end
 
 ---Synthesized-sound API, generated and mixed on the audio thread
 ---(low-latency, immune to frame stalls). A voice can fire a one-shot effect
@@ -706,6 +742,7 @@ function input.mouse_visible() end
 ---@field SPRITE_SIZE integer  side length, in pixels, of one cell in `sprites.png` (drives `gfx.spr` indexing)
 ---@field PLATFORM    string   build target: "web" | "macos" | "linux" | "windows" | "unknown"
 ---@field IS_DEV      boolean  true under `nekomata dev`; false for `nekomata run` and compiled binaries
+---@field IS_RELEASE  boolean  inverse of IS_DEV; true for `nekomata run` and compiled binaries
 ---@field elapsed     number   wall-clock seconds since session start; updated once per frame before _update
 neko = {}
 
@@ -822,6 +859,7 @@ function neko.quit() end
 ---@field sprite_size? integer  side length, in pixels, of one cell in sprites.png (default 16). Drives gfx.spr indexing, the tilepicker tool's grid, and the window-icon slicer. sprites.png must be a multiple of this value on both axes. Keep sprites.png within 8192px on each axis: GPUs cap texture size (often 8192 on web and older hardware), and sprites past the limit render as black squares. Lay many frames out as a grid of rows, not one very wide row; the engine warns at load when a sheet is too large.
 ---@field pause_menu? boolean  true (default) = engine handles Esc/P/Enter/Start to open the built-in pause overlay; false = those keys flow through to user code so games can roll their own menu. With it off you also give up keyboard remap UI, the Input Tester, and gamepad-driven menu nav. `neko.menu_item` registrations no longer render. Suitable for keyboard-driven prototypes.
 ---@field initial_fullscreen? boolean  false (default) = launch windowed; true = launch fullscreen on a player's first run. Only the default: once the player toggles fullscreen, their saved choice wins.
+---@field pause_on_focus_lost? boolean  true (default) = `_update` stops (and the gamepad is ignored) while the window is unfocused, resuming on refocus; `_draw` keeps running and audio keeps playing. false = keep updating in the background (e.g. idle games).
 
 ---Optional. Returns engine config read once before the window opens.
 ---Omit if the defaults are fine.

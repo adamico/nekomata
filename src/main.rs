@@ -3,7 +3,9 @@
 //! The binary has two modes of operation:
 //!
 //! 1. **Normal mode** parses the CLI and dispatches to a subcommand
-//!    (`run` / `dev` / `tools` / `templates` / `export` / `init`).
+//!    (`run` / `dev` / `tools` / `templates` / `export` / `init`). With
+//!    no subcommand it opens a drop window (`launcher.rs`) that runs a
+//!    dropped project folder or `.lua` file.
 //! 2. **Fused mode** (when a `nekomata export` output has appended a bundle)
 //!    detects the bundle at startup and runs the embedded game directly,
 //!    skipping the CLI entirely. This is how shipped game binaries work.
@@ -91,6 +93,8 @@ mod export;
 #[cfg(not(target_os = "emscripten"))]
 mod init;
 #[cfg(not(target_os = "emscripten"))]
+mod launcher;
+#[cfg(not(target_os = "emscripten"))]
 mod macos_app;
 #[cfg(not(target_os = "emscripten"))]
 mod refresh;
@@ -116,11 +120,12 @@ use export::ExportTarget;
 #[command(
     name = "nekomata",
     version,
-    about = "Rapid 2D game prototyping with Lua"
+    about = "Rapid 2D game prototyping with Lua",
+    after_help = "Run with no command to open a drop window: drop a project folder or a .lua file onto it to run it."
 )]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[cfg(not(target_os = "emscripten"))]
@@ -257,8 +262,11 @@ enum FontCmd {
         /// Which scripts to include, comma-separated. Use `all`
         /// (default) for every supported script, `none` to start
         /// empty, or any combination of: latin, latin-ext, greek,
-        /// cyrillic, punct, cjk-punct, hiragana, katakana, hangul
-        /// (alias: korean), cjk (alias: han), halfwidth. Prefix a
+        /// cyrillic, punct, arrows, math (alias: math-ops),
+        /// box-drawing (alias: box), geometric (alias: shapes),
+        /// symbols (alias: misc-symbols), cjk-punct, hiragana,
+        /// katakana, hangul (alias: korean), cjk (alias: han),
+        /// halfwidth. Prefix a
         /// name with `-` to subtract, e.g. `--scripts all,-cjk` to
         /// drop the Han ideographs. The cmap filter drops codepoints
         /// the font doesn't cover, so unused scripts cost nothing.
@@ -297,21 +305,23 @@ fn main() -> ExitCode {
         if let Some(bundle) = Bundle::load_from_current_exe() {
             // A fused game has no CLI; `mygame --fullscreen` is the one flag
             // it honors, so launchers can force fullscreen.
-            let force_fullscreen = std::env::args().skip(1).any(|a| a == "--fullscreen");
-            return finish(run_bundled(bundle, force_fullscreen));
+            return finish(run_bundled(bundle, fused_fullscreen_flag(std::env::args())));
         }
         let cli = Cli::parse();
         let result = match cli.command {
-            Command::Run { path, fullscreen } => {
+            // No subcommand (double-click / `.desktop` launch): open the
+            // drop-a-project window.
+            None => launcher::run(),
+            Some(Command::Run { path, fullscreen }) => {
                 start_session(path.as_deref().unwrap_or("."), false, fullscreen)
             }
-            Command::Dev { path, fullscreen } => {
+            Some(Command::Dev { path, fullscreen }) => {
                 start_session(path.as_deref().unwrap_or("."), true, fullscreen)
             }
-            Command::Init { path } => init::run(path.as_deref().unwrap_or(".")),
-            Command::Tools { path } => tools::run(Some(path.as_deref().unwrap_or("."))),
-            Command::Templates { cmd } => run_templates_cmd(cmd),
-            Command::Export {
+            Some(Command::Init { path }) => init::run(path.as_deref().unwrap_or(".")),
+            Some(Command::Tools { path }) => tools::run(Some(path.as_deref().unwrap_or("."))),
+            Some(Command::Templates { cmd }) => run_templates_cmd(cmd),
+            Some(Command::Export {
                 path,
                 output,
                 target,
@@ -319,7 +329,7 @@ fn main() -> ExitCode {
                 template_url,
                 no_cache,
                 web_shell,
-            } => export::run(
+            }) => export::run(
                 path.as_deref().unwrap_or("."),
                 output.as_deref(),
                 target,
@@ -328,15 +338,30 @@ fn main() -> ExitCode {
                 no_cache,
                 web_shell.as_deref(),
             ),
-            Command::Update => update::run(),
-            Command::Refresh { path, yes, dry_run } => {
+            Some(Command::Update) => update::run(),
+            Some(Command::Refresh { path, yes, dry_run }) => {
                 refresh::run(path.as_deref().unwrap_or("."), yes, dry_run)
             }
-            Command::Font { cmd } => run_font_cmd(cmd),
-            Command::Loveify { src, dst } => loveify::run(&src, &dst).map_err(crate::Error::Cli),
+            Some(Command::Font { cmd }) => run_font_cmd(cmd),
+            Some(Command::Loveify { src, dst }) => {
+                loveify::run(&src, &dst).map_err(crate::Error::Cli)
+            }
         };
         finish(result)
     }
+}
+
+/// Whether a fused game was launched with `--fullscreen`. `args` includes
+/// the program name, as `std::env::args()` yields it.
+#[cfg(not(target_os = "emscripten"))]
+fn fused_fullscreen_flag<I, S>(args: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    args.into_iter()
+        .skip(1)
+        .any(|a| a.as_ref() == "--fullscreen")
 }
 
 fn finish(result: Result<()>) -> ExitCode {
@@ -413,5 +438,64 @@ fn run_templates_cmd(cmd: TemplatesCmd) -> Result<()> {
     match cmd {
         TemplatesCmd::List => templates::list_cache(&root),
         TemplatesCmd::Clear => templates::clear_cache(&root),
+    }
+}
+
+#[cfg(all(test, not(target_os = "emscripten")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_arguments_parses_to_no_command() {
+        let cli = Cli::try_parse_from(["nekomata"]).unwrap();
+        assert!(cli.command.is_none());
+    }
+
+    #[test]
+    fn subcommands_still_parse() {
+        let cli = Cli::try_parse_from(["nekomata", "run", "game"]).unwrap();
+        assert!(
+            matches!(cli.command, Some(Command::Run { path: Some(p), fullscreen: false }) if p == "game")
+        );
+    }
+
+    #[test]
+    fn run_and_dev_take_a_fullscreen_flag() {
+        let cli = Cli::try_parse_from(["nekomata", "run", "game", "--fullscreen"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Command::Run {
+                fullscreen: true,
+                ..
+            })
+        ));
+        let cli = Cli::try_parse_from(["nekomata", "dev", "--fullscreen"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Command::Dev {
+                path: None,
+                fullscreen: true
+            })
+        ));
+    }
+
+    #[test]
+    fn fused_game_reads_fullscreen_from_its_arguments() {
+        assert!(fused_fullscreen_flag(["my_game", "--fullscreen"]));
+        assert!(!fused_fullscreen_flag(["my_game"]));
+        // The program name is never a flag, even if it looks like one.
+        assert!(!fused_fullscreen_flag(["--fullscreen"]));
+    }
+
+    #[test]
+    fn help_still_prints_usage_and_mentions_drop_window() {
+        let err = match Cli::try_parse_from(["nekomata", "--help"]) {
+            Err(e) => e,
+            Ok(_) => panic!("--help should exit with usage"),
+        };
+        assert_eq!(err.kind(), clap::error::ErrorKind::DisplayHelp);
+        let help = err.to_string();
+        assert!(help.contains("Usage: nekomata"), "got: {help}");
+        assert!(help.contains("drop window"), "got: {help}");
     }
 }

@@ -97,6 +97,12 @@ pub struct Config {
     /// saved settings exist, the player's choice wins. Set via
     /// `_config().initial_fullscreen`.
     pub initial_fullscreen: bool,
+    /// When `true` (default) the session stops calling `_update` while
+    /// the game window is unfocused, and resumes when focus returns.
+    /// `_draw` keeps running (the last frame stays on screen) and audio
+    /// keeps playing. Set via `_config().pause_on_focus_lost = false` for
+    /// games that should keep running in the background, e.g. idle games.
+    pub pause_on_focus_lost: bool,
 }
 
 impl Default for Config {
@@ -110,6 +116,7 @@ impl Default for Config {
             sprite_size: DEFAULT_SPRITE_SIZE,
             pause_menu: true,
             initial_fullscreen: false,
+            pause_on_focus_lost: true,
         }
     }
 }
@@ -121,7 +128,7 @@ impl Config {
     /// also returns defaults. Per-field misses silently keep the
     /// default for that field, matching the runtime overlay's
     /// "broken config doesn't tear the session down" stance.
-    pub fn read_from_lua(lua: &Lua, error_sink: Option<&mut Option<String>>) -> Self {
+    pub fn read_from_lua(lua: &Lua, mut error_sink: Option<&mut Option<String>>) -> Self {
         let mut config = Self::default();
         let Ok(config_fn) = lua.globals().get::<LuaFunction>("_config") else {
             return config;
@@ -164,6 +171,23 @@ impl Config {
                 }
                 if let Ok(Some(b)) = tbl.get::<Option<bool>>("initial_fullscreen") {
                     config.initial_fullscreen = b;
+                }
+                // Read the raw value: mlua's `bool` conversion takes any
+                // value by truthiness, so a string would silently read as
+                // `true` instead of surfacing as a mistake.
+                match tbl.get::<LuaValue>("pause_on_focus_lost") {
+                    Ok(LuaValue::Boolean(b)) => config.pause_on_focus_lost = b,
+                    Ok(LuaValue::Nil) | Err(_) => {}
+                    Ok(other) => {
+                        let msg = format!(
+                            "_config: pause_on_focus_lost must be a boolean, got {}",
+                            other.type_name()
+                        );
+                        crate::msg::err!("{}", msg);
+                        if let Some(sink) = error_sink.as_deref_mut() {
+                            *sink = Some(msg);
+                        }
+                    }
                 }
             }
             Err(e) => {
