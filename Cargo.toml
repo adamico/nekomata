@@ -46,7 +46,7 @@ enable-ansi-support = "0.3"
 # scratch dir.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 tar = "0.4"
-zip = { version = "8", default-features = false, features = ["deflate", "time"] }
+zip = { version = "9", default-features = false, features = ["deflate", "time"] }
 # `time` for converting std SystemTime mtimes into zip's DateTime when
 # stamping zip entries. The zip crate exposes its own DateTime type but
 # it only takes time::OffsetDateTime for std-compatible conversions.

@@ -39,3 +39,7 @@ releases through 1.1.0-dev) lives in `git log` and the upstream repository.
   Install scripts moved `website/` → `scripts/` (install URLs are now
   `…/raw/main/scripts/install.{sh,ps1}`); README images moved to
   `docs/images/`.
+- Security: bumped `zip` 8 → 9 (path traversal and symlink escape in
+  `ZipArchive::extract`, used for export templates) and patched `rustls`,
+  `rustls-webpki`, `webpki-roots`, `serde_json` and `libz-sys` for RustSec
+  advisories. `cargo audit` is clean.
