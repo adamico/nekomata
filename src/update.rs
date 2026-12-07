@@ -82,7 +82,7 @@ pub fn run() -> Result<()> {
 
     let archive = scratch.path().join(format!(
         "nekomata-{latest}-{}.{}",
-        target.platform_str(),
+        target.platform_str(&latest),
         target.archive_ext()
     ));
     let url = templates::template_url(&templates::template_base(), &latest, target);

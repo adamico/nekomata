@@ -626,6 +626,15 @@ function input.mouse()
   return cx, cy
 end
 
+-- True when the cursor is inside the window (hasMouseFocus mirrors
+-- Nekomata's is_cursor_on_screen check) and over the game-space rect
+-- at x, y sized w x h. Left/top edges inside, right/bottom outside.
+function input.mouse_over(x, y, w, h)
+  if not love.window.hasMouseFocus() then return false end
+  local cx, cy = input.mouse()
+  return cx >= x and cy >= y and cx < x + w and cy < y + h
+end
+
 local last_mouse_state = {}
 
 function input.mouse_held(button)

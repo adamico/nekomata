@@ -31,7 +31,7 @@ pub enum ExportTarget {
     Web,
     /// Fuse against the running binary regardless of host platform.
     /// Lets devs on platforms outside the published-template set
-    /// (macOS Intel, FreeBSD, aarch64 Linux without a published template)
+    /// (FreeBSD, Windows on ARM, other unpublished OS/arch pairs)
     /// produce a runnable export for themselves. Output is named
     /// `<name>-<os>-<arch>.zip`.
     Host,
@@ -197,8 +197,8 @@ fn export_all(
             }
         }
     }
-    // On hosts outside the published set (macOS Intel, FreeBSD, aarch64
-    // Linux), also fuse a host-only zip so the dev gets a runnable
+    // On hosts outside the published set (FreeBSD, Windows on ARM, ...),
+    // also fuse a host-only zip so the dev gets a runnable
     // export for their own machine without having to know about
     // `--target host`.
     if templates::Target::host().is_none() {
@@ -348,7 +348,12 @@ fn export_from_runtime_dir(
         }
         templates::Runtime::Web { js, wasm, html } => {
             let html_src = opts.web_shell_override.unwrap_or(&html);
-            stage_web_shell(html_src, &stage.path().join("index.html"), opts.resolution)?;
+            stage_web_shell(
+                html_src,
+                &stage.path().join("index.html"),
+                opts.resolution,
+                project_name.display(),
+            )?;
             stage_file(&js, &stage.path().join("nekomata.js"))?;
             stage_file(&wasm, &stage.path().join("nekomata.wasm"))?;
             bundle
@@ -465,25 +470,43 @@ fn stage_file(src: &Path, dst: &Path) -> Result<()> {
 }
 
 /// Reads the web shell HTML, substitutes the canvas backing-store
-/// dims to match `_config().game_width / game_height`, and writes the
-/// result to `dst`. The aspect-ratio CSS in the bundled shell reads
-/// the canvas attrs at load time, so a single replacement of
-/// `width="640" height="360"` (the engine default's 2x backing store)
-/// is enough to specialize layout for any resolution. Custom shells
-/// that don't include the default attrs pass through unchanged;
+/// dims to match `_config().game_width / game_height`, puts the
+/// game's display name in `<title>`, and writes the result to `dst`.
+/// The aspect-ratio CSS in the bundled shell reads the canvas attrs at
+/// load time, so a single replacement of `width="640" height="360"`
+/// (the engine default's 2x backing store) is enough to specialize
+/// layout for any resolution. Custom shells that don't include the
+/// default attrs or `<title>Nekomata</title>` pass through unchanged;
 /// users running their own HTML are expected to manage their own
-/// dims.
-fn stage_web_shell(src: &Path, dst: &Path, res: crate::config::Resolution) -> Result<()> {
+/// markup.
+fn stage_web_shell(
+    src: &Path,
+    dst: &Path,
+    res: crate::config::Resolution,
+    display_name: &str,
+) -> Result<()> {
     let html = std::fs::read_to_string(src)
         .map_err(|e| Error::Cli(format!("reading {}: {e}", src.display())))?;
     let (cw, ch) = web_canvas_dims(res);
-    let rendered = html.replace(
-        r#"width="640" height="360""#,
-        &format!(r#"width="{cw}" height="{ch}""#),
-    );
+    let rendered = html
+        .replace(
+            r#"width="640" height="360""#,
+            &format!(r#"width="{cw}" height="{ch}""#),
+        )
+        .replace(
+            "<title>Nekomata</title>",
+            &format!("<title>{}</title>", escape_html_text(display_name)),
+        );
     std::fs::write(dst, rendered)
         .map_err(|e| Error::Cli(format!("writing {}: {e}", dst.display())))?;
     Ok(())
+}
+
+/// Escapes `&`, `<` and `>` so a game name is safe as HTML text.
+fn escape_html_text(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 /// Canvas backing-store dimensions for a given game resolution. Mirrors
@@ -904,7 +927,7 @@ mod tests {
         )
         .unwrap();
         let r = crate::config::Resolution { w: 480.0, h: 270.0 };
-        stage_web_shell(&src, &dst, r).unwrap();
+        stage_web_shell(&src, &dst, r, "My Game").unwrap();
         let written = std::fs::read_to_string(&dst).unwrap();
         assert!(
             written.contains(r#"width="960" height="540""#),
@@ -917,17 +940,57 @@ mod tests {
     }
 
     #[test]
-    fn stage_web_shell_passes_through_custom_shell_without_default_dims() {
-        // A user shell that doesn't include the literal `width="640"
-        // height="360"` substring should be written verbatim. Users
-        // running their own HTML are responsible for their canvas dims.
+    fn stage_web_shell_substitutes_title_with_game_name() {
         let dir = tempdir().unwrap();
         let src = dir.path().join("shell.html");
         let dst = dir.path().join("index.html");
-        let original = r#"<canvas id="canvas" width="800" height="450"></canvas>"#;
+        std::fs::write(
+            &src,
+            r#"<!doctype html><html><head><title>Nekomata</title></head></html>"#,
+        )
+        .unwrap();
+        stage_web_shell(&src, &dst, crate::config::Resolution::DEFAULT, "Snake").unwrap();
+        let written = std::fs::read_to_string(&dst).unwrap();
+        assert!(written.contains("<title>Snake</title>"), "got: {written}");
+        assert!(
+            !written.contains("<title>Nekomata</title>"),
+            "got: {written}"
+        );
+    }
+
+    #[test]
+    fn stage_web_shell_escapes_html_in_game_name() {
+        let dir = tempdir().unwrap();
+        let src = dir.path().join("shell.html");
+        let dst = dir.path().join("index.html");
+        std::fs::write(&src, "<title>Nekomata</title>").unwrap();
+        stage_web_shell(
+            &src,
+            &dst,
+            crate::config::Resolution::DEFAULT,
+            "Cats & Dogs </title><script>",
+        )
+        .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&dst).unwrap(),
+            "<title>Cats &amp; Dogs &lt;/title&gt;&lt;script&gt;</title>"
+        );
+    }
+
+    #[test]
+    fn stage_web_shell_passes_through_custom_shell_without_default_dims_or_title() {
+        // A user shell that doesn't include the default canvas dims or
+        // the default `<title>Nekomata</title>` should be written
+        // verbatim. Users running their own HTML are responsible for
+        // their markup.
+        let dir = tempdir().unwrap();
+        let src = dir.path().join("shell.html");
+        let dst = dir.path().join("index.html");
+        let original =
+            r#"<canvas id="canvas" width="800" height="450"></canvas><title>Custom</title>"#;
         std::fs::write(&src, original).unwrap();
         let r = crate::config::Resolution::DEFAULT;
-        stage_web_shell(&src, &dst, r).unwrap();
+        stage_web_shell(&src, &dst, r, "My Game").unwrap();
         assert_eq!(std::fs::read_to_string(&dst).unwrap(), original);
     }
 

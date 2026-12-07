@@ -44,8 +44,12 @@ arch="$(uname -m)"
 case "$os" in
   Darwin)
     case "$arch" in
+      # `macos-aarch64` is kept as an alias of the universal binary, and is
+      # the only macOS asset in releases before v1.3.0.
       arm64|aarch64) target="macos-aarch64" ;;
-      *) err "unsupported macOS architecture: $arch (only Apple Silicon is published)" ;;
+      # Universal binary (arm64 + x86_64), published from v1.3.0.
+      x86_64) target="macos" ;;
+      *) err "unsupported macOS architecture: $arch" ;;
     esac
     ;;
   Linux)

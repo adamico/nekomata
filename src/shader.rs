@@ -227,19 +227,22 @@ fn file_mtime(vfs: &dyn VirtualFs, key: &str) -> Option<SystemTime> {
     vfs.file_mtime(key)
 }
 
-#[cfg(target_os = "emscripten")]
+// GLES contexts (web, and the `gles` feature for Linux ARM builds) want the
+// v100 `_es` shaders; desktop GL 3.3 wants the v330 `.fs`. Prefer the
+// matching variant, fall back to the other.
+#[cfg(any(target_os = "emscripten", feature = "gles"))]
 fn primary_key(name: &str, ext: &str) -> String {
     format!("shaders/{name}_es.{ext}")
 }
-#[cfg(target_os = "emscripten")]
+#[cfg(any(target_os = "emscripten", feature = "gles"))]
 fn alt_key(name: &str, ext: &str) -> String {
     format!("shaders/{name}.{ext}")
 }
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(any(target_os = "emscripten", feature = "gles")))]
 fn primary_key(name: &str, ext: &str) -> String {
     format!("shaders/{name}.{ext}")
 }
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(any(target_os = "emscripten", feature = "gles")))]
 fn alt_key(name: &str, ext: &str) -> String {
     format!("shaders/{name}_es.{ext}")
 }
@@ -255,6 +258,40 @@ mod tests {
         assert!(p == "shaders/crt.fs" || p == "shaders/crt_es.fs");
         assert!(a == "shaders/crt.fs" || a == "shaders/crt_es.fs");
         assert_ne!(p, a);
+    }
+
+    fn project_with_both_crt_variants() -> crate::vfs::BundleBacked {
+        let mut b = crate::bundle::Bundle::new();
+        b.insert("shaders/crt.fs", b"desktop".to_vec());
+        b.insert("shaders/crt_es.fs", b"gles".to_vec());
+        crate::vfs::BundleBacked::new(b)
+    }
+
+    #[test]
+    #[cfg(not(any(target_os = "emscripten", feature = "gles")))]
+    fn desktop_gl_build_prefers_the_330_variant() {
+        let vfs = project_with_both_crt_variants();
+        let (key, bytes) = read_with_fallback(&vfs, "crt", "fs").unwrap();
+        assert_eq!(key, "shaders/crt.fs");
+        assert_eq!(bytes, b"desktop");
+    }
+
+    #[test]
+    #[cfg(any(target_os = "emscripten", feature = "gles"))]
+    fn gles_build_prefers_the_es_variant() {
+        let vfs = project_with_both_crt_variants();
+        let (key, bytes) = read_with_fallback(&vfs, "crt", "fs").unwrap();
+        assert_eq!(key, "shaders/crt_es.fs");
+        assert_eq!(bytes, b"gles");
+    }
+
+    #[test]
+    fn falls_back_to_the_only_variant_shipped() {
+        let mut b = crate::bundle::Bundle::new();
+        b.insert("shaders/gb_es.fs", b"only".to_vec());
+        let vfs = crate::vfs::BundleBacked::new(b);
+        let (key, _) = read_with_fallback(&vfs, "gb", "fs").unwrap();
+        assert_eq!(key, "shaders/gb_es.fs");
     }
 
     #[test]
