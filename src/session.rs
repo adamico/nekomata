@@ -1580,7 +1580,7 @@ impl Session {
         self.apply_lua_fullscreen_request();
         self.handle_global_shortcuts();
 
-        let dt = self.rl.get_frame_time();
+        let dt = crate::frame_dt::clamp(self.rl.get_frame_time());
         if self.config.pause_menu {
             let menu_labels = crate::menu_items::snapshot_labels(&self.menu_items);
             let pause_action = self.pause.update(
@@ -1690,8 +1690,7 @@ impl Session {
             .apply_pending(&mut self.rl, &self.thread, self.vfs.as_ref());
 
         #[cfg(not(target_os = "emscripten"))]
-        self.recorder
-            .capture(&self.rt, self.rl.get_frame_time(), self.config.resolution);
+        self.recorder.capture(&self.rt, dt, self.config.resolution);
 
         // Snapshot the just-rendered frame for next tick's `gfx.get_px`
         // reads. Pixel reads always reflect the most recently finished
@@ -2236,8 +2235,8 @@ impl Session {
                         Ok(())
                     })?;
                     let text =
-                        scope.create_function(|_, (s, x, y, c): (LuaString, f32, f32, i32)| {
-                            let s = s.to_string_lossy();
+                        scope.create_function(|_, (s, x, y, c): (LuaValue, f32, f32, i32)| {
+                            let s = crate::api::text_arg(&s);
                             d_rt_cell.borrow_mut().draw_text_ex(
                                 font_ref,
                                 &s,
@@ -2251,7 +2250,7 @@ impl Session {
                     let text_ex = scope.create_function(
                         |_,
                          (s, x, y, scale, rotation, c, alpha): (
-                            LuaString,
+                            LuaValue,
                             f32,
                             f32,
                             f32,
@@ -2259,7 +2258,7 @@ impl Session {
                             i32,
                             f32,
                         )| {
-                            let s = s.to_string_lossy();
+                            let s = crate::api::text_arg(&s);
                             let base = font_ref.base_size() as f32;
                             let font_size = base * scale;
                             // Bounds drive the pivot. We center rotation
@@ -2604,24 +2603,11 @@ impl Session {
                     gfx_tbl.set("clear", wrap(lua, clear, "gfx.clear", &["number"])?)?;
                     gfx_tbl.set(
                         "text",
-                        wrap(
-                            lua,
-                            text,
-                            "gfx.text",
-                            &["string", "number", "number", "number"],
-                        )?,
+                        wrap(lua, text, "gfx.text", crate::api::GFX_TEXT_ARGS)?,
                     )?;
                     gfx_tbl.set(
                         "text_ex",
-                        wrap(
-                            lua,
-                            text_ex,
-                            "gfx.text_ex",
-                            &[
-                                "string", "number", "number", "number", "number", "number",
-                                "number",
-                            ],
-                        )?,
+                        wrap(lua, text_ex, "gfx.text_ex", crate::api::GFX_TEXT_EX_ARGS)?,
                     )?;
                     gfx_tbl.set(
                         "rect",
