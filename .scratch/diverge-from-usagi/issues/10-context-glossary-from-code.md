@@ -1,4 +1,4 @@
-# 10 — Extend CONTEXT.md glossary to cover the rest of the engine
+# 10 — Extend the GLOSSARY.md to cover the rest of the engine
 
 Status: ready
 Blocked-by:
@@ -9,7 +9,7 @@ Blocked-by:
 
 ## What to build
 
-`CONTEXT.md` is the canonical domain glossary but only covers two domains
+`GLOSSARY.md` is the canonical domain glossary but only covers two domains
 (**Input**, **Audio**). Large parts of the engine have no entries, so agents and
 docs lack shared vocabulary for them. Mine the codebase and add definition-only
 entries for the missing domains, matching the existing style.
