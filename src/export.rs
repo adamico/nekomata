@@ -31,7 +31,7 @@ pub enum ExportTarget {
     Web,
     /// Fuse against the running binary regardless of host platform.
     /// Lets devs on platforms outside the published-template set
-    /// (macOS Intel, FreeBSD, aarch64 Linux without a published template)
+    /// (FreeBSD, Windows on ARM, other unpublished OS/arch pairs)
     /// produce a runnable export for themselves. Output is named
     /// `<name>-<os>-<arch>.zip`.
     Host,
@@ -197,8 +197,8 @@ fn export_all(
             }
         }
     }
-    // On hosts outside the published set (macOS Intel, FreeBSD, aarch64
-    // Linux), also fuse a host-only zip so the dev gets a runnable
+    // On hosts outside the published set (FreeBSD, Windows on ARM, ...),
+    // also fuse a host-only zip so the dev gets a runnable
     // export for their own machine without having to know about
     // `--target host`.
     if templates::Target::host().is_none() {
