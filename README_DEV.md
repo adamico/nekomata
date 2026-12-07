@@ -29,7 +29,7 @@ Windows), and adds it to `PATH`.
 Manual download:
 [GitHub Releases](https://github.com/adamico/nekomata/releases/latest)
 
-Latest release: **v1.0.0**.
+Latest release: **v1.1.0**.
 
 [View the changelog.](https://github.com/adamico/nekomata/blob/main/CHANGELOG.md)
 
