@@ -611,7 +611,8 @@ fn staged_exe_name(slug: &str, target: templates::Target) -> String {
 /// Where in `stage` the fused binary should land. macOS gets the
 /// `<display>.app/Contents/MacOS/<slug>` layout (with Info.plist +
 /// PkgInfo + optional `Resources/AppIcon.icns` written as side
-/// effects); other native targets stay flat at the stage root.
+/// effects, plus `Resources/LICENSES/`); other native targets stay flat
+/// at the stage root.
 fn staged_binary_path(
     stage: &Path,
     project_name: &crate::project_name::ProjectName,
@@ -620,13 +621,25 @@ fn staged_binary_path(
     icns_bytes: Option<&[u8]>,
 ) -> Result<PathBuf> {
     match target {
-        templates::Target::Macos => macos_app::stage_app_layout(
-            stage,
-            project_name.display(),
-            project_name.slug(),
-            bundle_id,
-            icns_bytes,
-        ),
+        templates::Target::Macos => {
+            let exe = macos_app::stage_app_layout(
+                stage,
+                project_name.display(),
+                project_name.slug(),
+                bundle_id,
+                icns_bytes,
+            )?;
+            // A `.app` is often shipped on its own (dmg, store upload),
+            // leaving the zip-root `LICENSES/` behind, so the notices
+            // also travel inside the bundle. `Resources/` is the only
+            // spot that keeps a later `codesign` happy.
+            let contents = exe
+                .parent()
+                .and_then(Path::parent)
+                .expect("stage_app_layout returns <app>/Contents/MacOS/<exe>");
+            write_license_notices(&contents.join("Resources"))?;
+            Ok(exe)
+        }
         _ => Ok(stage.join(staged_exe_name(project_name.slug(), target))),
     }
 }
@@ -668,8 +681,9 @@ fn package_stage(stage: &Path, out_path: &Path) -> Result<()> {
     zip_dir(stage, out_path)
 }
 
-fn write_license_notices(stage: &Path) -> Result<()> {
-    let dir = stage.join("LICENSES");
+/// Writes the license notices into `parent/LICENSES/`.
+fn write_license_notices(parent: &Path) -> Result<()> {
+    let dir = parent.join("LICENSES");
     std::fs::create_dir_all(&dir)
         .map_err(|e| Error::Cli(format!("creating {}: {e}", dir.display())))?;
     for (name, text) in LICENSE_NOTICES {
@@ -991,11 +1005,16 @@ mod tests {
     }
 
     fn assert_licenses_in(zip_path: &Path) {
-        let mit = zip_entry(zip_path, "LICENSES/LICENSE-MIT").expect("LICENSE-MIT in zip");
+        assert_licenses_under(zip_path, "LICENSES");
+    }
+
+    fn assert_licenses_under(zip_path: &Path, dir: &str) {
+        let mit = zip_entry(zip_path, &format!("{dir}/LICENSE-MIT")).expect("LICENSE-MIT in zip");
         assert!(mit.contains("MIT License"), "{mit}");
-        let apache = zip_entry(zip_path, "LICENSES/LICENSE-APACHE").expect("LICENSE-APACHE in zip");
+        let apache =
+            zip_entry(zip_path, &format!("{dir}/LICENSE-APACHE")).expect("LICENSE-APACHE in zip");
         assert!(apache.contains("Apache License"), "{apache}");
-        let third = zip_entry(zip_path, "LICENSES/THIRD_PARTY_LICENSES.md")
+        let third = zip_entry(zip_path, &format!("{dir}/THIRD_PARTY_LICENSES.md"))
             .expect("THIRD_PARTY_LICENSES.md in zip");
         assert!(
             third.contains("mlua"),
@@ -1031,5 +1050,13 @@ mod tests {
             &["nekomata.js", "nekomata.wasm", "shell.html"],
         );
         assert_licenses_in(&dir.path().join("out.zip"));
+    }
+
+    #[test]
+    fn macos_export_ships_license_notices_inside_the_app_bundle() {
+        let dir = export_with_fake_runtime(templates::Target::Macos, &["nekomata"]);
+        let out = dir.path().join("out.zip");
+        assert_licenses_in(&out);
+        assert_licenses_under(&out, "License Test.app/Contents/Resources/LICENSES");
     }
 }

@@ -1918,5 +1918,7 @@ appended, so it contains the engine and its third-party dependencies. When you
 distribute it, their notices have to ship with it: the Nekomata copyright and
 license text (`LICENSE-MIT` and `LICENSE-APACHE`) and `THIRD_PARTY_LICENSES.md`.
 `nekomata export` puts all three in a `LICENSES/` folder at the root of every
-game zip it writes, for every target. If you repackage the game (an installer,
-a store depot, a macOS `.app` shipped on its own), carry that folder over.
+game zip it writes, for every target. The macOS `.app` also carries a copy in
+`Contents/Resources/LICENSES/`, so it stays covered when shipped on its own (a
+dmg, a store upload). If you repackage another target (an installer, a store
+depot), carry the zip-root folder over.
