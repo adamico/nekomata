@@ -24,6 +24,7 @@ mod error;
 mod font;
 #[cfg(not(target_os = "emscripten"))]
 mod font_bake;
+mod frame_dt;
 mod icon;
 mod input;
 #[cfg(not(target_os = "emscripten"))]
@@ -248,8 +249,11 @@ enum FontCmd {
         /// Which scripts to include, comma-separated. Use `all`
         /// (default) for every supported script, `none` to start
         /// empty, or any combination of: latin, latin-ext, greek,
-        /// cyrillic, punct, cjk-punct, hiragana, katakana, hangul
-        /// (alias: korean), cjk (alias: han), halfwidth. Prefix a
+        /// cyrillic, punct, arrows, math (alias: math-ops),
+        /// box-drawing (alias: box), geometric (alias: shapes),
+        /// symbols (alias: misc-symbols), cjk-punct, hiragana,
+        /// katakana, hangul (alias: korean), cjk (alias: han),
+        /// halfwidth. Prefix a
         /// name with `-` to subtract, e.g. `--scripts all,-cjk` to
         /// drop the Han ideographs. The cmap filter drops codepoints
         /// the font doesn't cover, so unused scripts cost nothing.
@@ -351,8 +355,11 @@ fn start_session(path_arg: &str, dev: bool) -> Result<()> {
     }
 
     let script_path = cli::resolve_script_path(path_arg)?;
-    let vfs = std::rc::Rc::new(FsBacked::from_script_path(Path::new(&script_path)));
-    session::run(vfs, dev)
+    let mut vfs = FsBacked::from_script_path(Path::new(&script_path));
+    if dev {
+        vfs = vfs.with_case_check();
+    }
+    session::run(std::rc::Rc::new(vfs), dev)
 }
 
 fn run_bundled(bundle: Bundle) -> Result<()> {

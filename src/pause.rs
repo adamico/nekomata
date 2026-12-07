@@ -213,6 +213,13 @@ impl PauseMenu {
             menu_items,
         } = frame;
         let CaptureInputs { kc, pc } = cap;
+        // Backspace acts as a toggle (back out one level), except in
+        // capture views where it undoes the last binding.
+        let capturing = matches!(self.view, View::KeyConfig | View::PadConfig);
+        let inputs = MenuInputs {
+            toggle: inputs.toggle || (inputs.backspace && !capturing),
+            ..inputs
+        };
         self.last_open = self.open;
         self.time += dt;
 
@@ -246,9 +253,7 @@ impl PauseMenu {
         if inputs.toggle {
             return match self.view {
                 View::Top => {
-                    self.open = false;
-                    self.key_config = None;
-                    self.pad_config = None;
+                    self.close();
                     Some(PauseAction::Resume)
                 }
                 View::SettingsMenu => {
@@ -291,6 +296,14 @@ impl PauseMenu {
         }
     }
 
+    /// Closes the menu and resets it to a fresh top-view state.
+    pub fn close(&mut self) {
+        self.open = false;
+        self.view = View::Top;
+        self.key_config = None;
+        self.pad_config = None;
+    }
+
     pub fn just_opened(&self) -> bool {
         self.open && !self.last_open
     }
@@ -305,6 +318,7 @@ impl PauseMenu {
         font: &Font,
         frame: PauseFrame<'_>,
         gamepad_family: GamepadFamily,
+        last_source: crate::input::InputSource,
         res: crate::config::Resolution,
     ) {
         let PauseFrame {
@@ -319,12 +333,15 @@ impl PauseMenu {
             res.h as i32,
             palette::engine_color(Pal::Black).alpha(0.8),
         );
-        let border_padding = 4;
-        d.draw_rectangle_lines(
-            border_padding,
-            border_padding,
-            res.w as i32 - border_padding * 2,
-            res.h as i32 - border_padding * 2,
+        let border_padding = 4.0;
+        d.draw_rectangle_lines_ex(
+            Rectangle {
+                x: border_padding,
+                y: border_padding,
+                width: res.w - border_padding * 2.0,
+                height: res.h - border_padding * 2.0,
+            },
+            1.0,
             palette::engine_color(Pal::White),
         );
 
@@ -360,6 +377,13 @@ impl PauseMenu {
             View::PadConfig => self.draw_pad_config(d, font, gamepad_family, body_y, res),
             View::ConfirmClearSave => self.draw_confirm_clear(d, font, body_y, res),
         }
+
+        // Top view only, and only when the game is at least as tall as
+        // the default resolution: on shorter games (e.g. 128x128) the
+        // footer crowds the menu, so hide it.
+        if self.view == View::Top && res.h >= crate::config::Resolution::DEFAULT.h {
+            draw_hint_footer(d, font, maps, gamepad_family, last_source, res);
+        }
     }
 }
 
@@ -374,6 +398,44 @@ impl Default for PauseMenu {
 /// vertical games) without clipping into the indicator on the left or
 /// running into the right edge with long labels. Clamped to a floor
 /// so it doesn't crowd the indicator at extreme widths.
+/// Text for the Top view's confirm/back hint footer, labeled for the
+/// player's current confirm (BTN1) and back (BTN2) bindings on `source`.
+fn hint_text(
+    maps: Maps<'_>,
+    family: GamepadFamily,
+    source: crate::input::InputSource,
+) -> Option<String> {
+    use crate::input::{ACTION_BTN1, ACTION_BTN2, mapping_for};
+    let confirm = mapping_for(ACTION_BTN1, maps.keymap, maps.pad_map, source, family)?;
+    let back = mapping_for(ACTION_BTN2, maps.keymap, maps.pad_map, source, family)?;
+    Some(format!("Confirm: {confirm} • Back: {back}"))
+}
+
+/// Bottom-left footer showing the current confirm / back bindings.
+fn draw_hint_footer<D: RaylibDraw>(
+    d: &mut D,
+    font: &Font,
+    maps: Maps<'_>,
+    family: GamepadFamily,
+    source: crate::input::InputSource,
+    res: crate::config::Resolution,
+) {
+    let Some(hint) = hint_text(maps, family, source) else {
+        return;
+    };
+    let size = crate::font::MONOGRAM_SIZE as f32;
+    let x = item_x_for(res);
+    let y = res.h - size - 10.0;
+    d.draw_text_ex(
+        font,
+        &hint,
+        Vector2::new(x, y),
+        size,
+        0.0,
+        palette::engine_color(Pal::LightGray),
+    );
+}
+
 fn item_x_for(res: crate::config::Resolution) -> f32 {
     (res.w * 0.1).max(8.0).round()
 }
@@ -469,6 +531,14 @@ mod tests {
     fn right() -> MenuInputs {
         MenuInputs {
             right: true,
+            ..Default::default()
+        }
+    }
+
+    /// Raw Backspace press.
+    fn backspace_press() -> MenuInputs {
+        MenuInputs {
+            backspace: true,
             ..Default::default()
         }
     }
@@ -1335,5 +1405,113 @@ mod tests {
         // down() wraps back to Continue.
         step_with_menu_items(&mut m, &s, &k, &items, down());
         assert_eq!(m.top_selected, 0);
+    }
+
+    #[test]
+    fn hint_footer_labels_follow_remapped_confirm_and_back() {
+        use crate::input::InputSource;
+        let mut k = Keymap::default();
+        let mut p = PadMap::default();
+        let xbox = GamepadFamily::Xbox;
+        let maps = Maps {
+            keymap: &k,
+            pad_map: &p,
+        };
+        assert_eq!(
+            hint_text(maps, xbox, InputSource::Gamepad).as_deref(),
+            Some("Confirm: A • Back: B"),
+        );
+
+        k.overrides[crate::input::ACTION_BTN1 as usize - 1] = Some(KeyboardKey::KEY_U);
+        k.overrides[crate::input::ACTION_BTN2 as usize - 1] = Some(KeyboardKey::KEY_I);
+        p.overrides[0] = Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_UP);
+        p.overrides[1] = Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_LEFT);
+        let maps = Maps {
+            keymap: &k,
+            pad_map: &p,
+        };
+        assert_eq!(
+            hint_text(maps, xbox, InputSource::Keyboard).as_deref(),
+            Some("Confirm: U • Back: I"),
+        );
+        assert_eq!(
+            hint_text(maps, xbox, InputSource::Gamepad).as_deref(),
+            Some("Confirm: Y • Back: X"),
+        );
+        assert_eq!(
+            hint_text(maps, GamepadFamily::PlayStation, InputSource::Gamepad).as_deref(),
+            Some("Confirm: Triangle • Back: Square"),
+        );
+    }
+
+    #[test]
+    fn backspace_backs_out_one_level_like_esc() {
+        let mut m = PauseMenu::new();
+        let s = Settings::default();
+        let k = Keymap::default();
+        enter_settings_at(&mut m, &s, &k, 0);
+        assert_eq!(step(&mut m, &s, &k, backspace_press()), None);
+        assert_eq!(m.view, View::Top);
+        assert!(m.open);
+        assert_eq!(
+            step(&mut m, &s, &k, backspace_press()),
+            Some(PauseAction::Resume)
+        );
+        assert!(!m.open);
+    }
+
+    #[test]
+    fn backspace_in_key_config_undoes_instead_of_backing_out() {
+        let mut m = PauseMenu::new();
+        let s = Settings::default();
+        let k = Keymap::default();
+        open_to_key_config(&mut m, &s, &k);
+        capture(&mut m, &s, &k, KeyboardKey::KEY_A);
+        assert_eq!(m.key_config.as_ref().unwrap().action_index, 1);
+
+        let p = PadMap::default();
+        let cap = CaptureInputs {
+            kc: KeyConfigInputs {
+                backspace: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        m.update_with(backspace_press(), frame(&s, &k, &p, &[]), cap, 0.016);
+        assert_eq!(m.view, View::KeyConfig);
+        assert_eq!(m.key_config.as_ref().unwrap().action_index, 0);
+    }
+
+    #[test]
+    fn backspace_in_pad_config_does_not_back_out() {
+        let mut m = PauseMenu::new();
+        let s = Settings::default();
+        let k = Keymap::default();
+        let p = PadMap::default();
+        open_to_pad_config(&mut m, &s, &k, &p);
+        assert_eq!(m.view, View::PadConfig);
+        step_with_pad(&mut m, &s, &k, &p, backspace_press());
+        assert_eq!(m.view, View::PadConfig);
+    }
+
+    /// The session calls `close()` when F5 / Ctrl+R resets the game, so
+    /// the menu must come down and forget any sub-view it was in.
+    #[test]
+    fn close_resets_open_and_view() {
+        let mut m = PauseMenu::new();
+        let s = Settings::default();
+        let k = Keymap::default();
+        // Open and dive into a sub-view so we can prove close() resets both.
+        step(&mut m, &s, &k, toggle());
+        for _ in 0..item_clear_0() {
+            step(&mut m, &s, &k, down());
+        }
+        step(&mut m, &s, &k, btn1());
+        assert!(m.open);
+        assert_eq!(m.view, View::ConfirmClearSave);
+
+        m.close();
+        assert!(!m.open);
+        assert_eq!(m.view, View::Top);
     }
 }

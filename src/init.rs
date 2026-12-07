@@ -58,6 +58,10 @@ pub(crate) fn template_files() -> Vec<TemplateFile> {
     ]
 }
 
+/// Asset dirs created empty at init so new users know where sound and
+/// save files go. Harmless if unused; users can delete them.
+const ASSET_DIRS: &[&str] = &["sfx", "music", "data"];
+
 /// Writes the bootstrap files into `path`. Skips files that already
 /// exist so re-running on an in-progress project never clobbers user
 /// edits.
@@ -66,6 +70,14 @@ pub fn run(path: &str) -> Result<()> {
     fs::create_dir_all(dir).map_err(|e| Error::Cli(format!("creating {}: {e}", dir.display())))?;
     fs::create_dir_all(dir.join("meta"))
         .map_err(|e| Error::Cli(format!("creating {}: {e}", dir.join("meta").display())))?;
+    for d in ASSET_DIRS {
+        let target = dir.join(d);
+        if !target.exists() {
+            crate::msg::info!("created {d}/");
+        }
+        fs::create_dir_all(&target)
+            .map_err(|e| Error::Cli(format!("creating {}: {e}", target.display())))?;
+    }
 
     let mut created = 0usize;
     let mut skipped = 0usize;
@@ -145,6 +157,15 @@ mod tests {
         fs::write(&main, b"-- user content").unwrap();
         run(dir.path().to_str().unwrap()).unwrap();
         assert_eq!(fs::read(&main).unwrap(), b"-- user content");
+    }
+
+    #[test]
+    fn creates_sfx_music_and_data_dirs() {
+        let dir = tempdir().unwrap();
+        run(dir.path().to_str().unwrap()).unwrap();
+        for d in ["sfx", "music", "data"] {
+            assert!(dir.path().join(d).is_dir(), "{d}/ should exist");
+        }
     }
 
     #[test]
