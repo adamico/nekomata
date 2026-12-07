@@ -2,11 +2,11 @@
 # Nekomata Engine installer (Linux, macOS)
 #
 # Usage:
-#   curl -fsSL https://github.com/adamico/nekomata/raw/main/website/install.sh | sh
-#   curl -fsSL https://github.com/adamico/nekomata/raw/main/website/install.sh | sh -s -- v0.7.0
-#   NEKO_INSTALL=$HOME/tools curl -fsSL https://github.com/adamico/nekomata/raw/main/website/install.sh | sh
+#   curl -fsSL https://github.com/adamico/nekomata/raw/main/scripts/install.sh | sh
+#   curl -fsSL https://github.com/adamico/nekomata/raw/main/scripts/install.sh | sh -s -- v0.7.0
+#   NEKO_INSTALL=$HOME/tools curl -fsSL https://github.com/adamico/nekomata/raw/main/scripts/install.sh | sh
 #
-# Source: https://github.com/adamico/nekomata/blob/main/website/install.sh
+# Source: https://github.com/adamico/nekomata/blob/main/scripts/install.sh
 
 set -eu
 
