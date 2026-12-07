@@ -140,7 +140,8 @@ multi-file projects ship as a single binary or `.neko` with no extra config.
 Run with:
 
 - `nekomata init path/to/new_game` bootstraps a project (main.lua stub,
-  `.luarc.json`, `.gitignore`, LSP stubs, `NEKOMATA.md` docs).
+  `.luarc.json`, `.gitignore`, LSP stubs, `NEKOMATA.md` docs, and empty
+  `sfx/`, `music/`, `data/` folders).
 - `nekomata dev path/to/my_game` for live-reload development (script, sprites, and
   sfx reload on save; [Reset](#reset) re-runs `_init`).
 - `nekomata run path/to/my_game` to run without live-reload.
@@ -185,6 +186,7 @@ neko.GAME_H
 neko.SPRITE_SIZE
 neko.PLATFORM -- "web" | "macos" | "linux" | "windows" | "unknown"
 neko.IS_DEV
+neko.IS_RELEASE
 neko.elapsed
 neko.measure_text(text)
 neko.save(t)
@@ -208,24 +210,24 @@ _draw(dt)
 -- Graphics
 
 gfx.clear(color)
-gfx.text(text, x, y, color)
+gfx.text(text, x, y, color, alpha?)
 gfx.text_ex(text, x, y, scale, rotation, color, alpha)
-gfx.rect(x, y, w, h, color)
-gfx.rect_fill(x, y, w, h, color)
-gfx.rect_ex(x, y, w, h, thickness, color)
-gfx.circ(x, y, r, color)
-gfx.circ_fill(x, y, r, color)
-gfx.circ_ex(x, y, r, thickness, color)
-gfx.line(x1, y1, x2, y2, color)
-gfx.line_ex(x1, y1, x2, y2, thickness, color)
-gfx.tri(x1, y1, x2, y2, x3, y3, color)
-gfx.tri_fill(x1, y1, x2, y2, x3, y3, color)
-gfx.px(x, y, color)
-gfx.get_px(x, y) -- read screen pixel: r, g, b, palette_index
-gfx.spr(index, x, y)
+gfx.rect(x, y, w, h, color, alpha?)
+gfx.rect_fill(x, y, w, h, color, alpha?)
+gfx.rect_ex(x, y, w, h, thickness, color, alpha?)
+gfx.circ(x, y, r, color, alpha?)
+gfx.circ_fill(x, y, r, color, alpha?)
+gfx.circ_ex(x, y, r, thickness, color, alpha?)
+gfx.line(x1, y1, x2, y2, color, alpha?)
+gfx.line_ex(x1, y1, x2, y2, thickness, color, alpha?)
+gfx.tri(x1, y1, x2, y2, x3, y3, color, alpha?)
+gfx.tri_fill(x1, y1, x2, y2, x3, y3, color, alpha?)
+gfx.px(x, y, color, alpha?)
+gfx.get_px(x, y) -- read screen pixel: r, g, b, palette_index; expensive on web
+gfx.spr(index, x, y, alpha?)
 gfx.spr_ex(index, x, y, flip_x, flip_y, rotation, tint, alpha)
 gfx.get_spr_px(index, x, y) -- read sprite-sheet pixel: r, g, b, palette_index
-gfx.sspr(sx, sy, sw, sh, dx, dy)
+gfx.sspr(sx, sy, sw, sh, dx, dy, alpha?)
 gfx.sspr_ex(sx, sy, sw, sh, dx, dy, dw, dh, flip_x, flip_y, rotation, tint, alpha)
 gfx.shader_set(name)
 gfx.shader_uniform(name, value)
@@ -244,6 +246,9 @@ gfx.COLOR_TRUE_WHITE
 
 sfx.play(name)
 sfx.play_ex(name, volume, pitch, pan)
+sfx.stop(name)
+sfx.stop_all()
+sfx.is_playing(name)
 music.play(name)
 music.loop(name)
 music.stop()
@@ -439,6 +444,15 @@ Supported fields:
   Tester, and gamepad-driven menu nav (sub-views of the same overlay), and
   `neko.menu_item` registrations no longer render. Suitable for keyboard-driven
   prototypes. Optional.
+- `pause_on_focus_lost` (default `true`): when `true`, the game pauses while
+  its window is unfocused and resumes when focus returns. The pause is silent
+  (no pause menu): `_update` stops and the gamepad is ignored, `_draw` keeps
+  running so the last frame stays on screen, and desktop audio keeps playing.
+  Set to `false` for games that should keep running in the background, such as
+  idle games. Must be a boolean; any other type is reported as an error and the
+  default is kept. On the web, audio is also suspended while the browser tab is
+  hidden and resumes when the player returns, whatever this field says.
+  Optional.
 
 ```lua
 function _config()
@@ -451,6 +465,7 @@ function _config()
     -- game_height = 270,  -- optional; default 180
     -- sprite_size = 32,   -- optional; default 16
     -- pause_menu = false, -- optional; default true
+    -- pause_on_focus_lost = false, -- optional; default true
   }
 end
 ```
@@ -471,43 +486,53 @@ config field on save; restart the session to pick up changes.
 Draws to the screen. Positions are in game-space pixels (320×180). Colors are
 palette slot indices `1..16`; use the named constants.
 
+Every `gfx` drawing call below takes an optional trailing `alpha` (opacity in
+`0..1`); omit it or pass `1.0` for a fully opaque draw. This includes `text`,
+`spr`, and `sspr` as well as the shape primitives.
+
 - `gfx.clear(color)` — fill the screen.
-- `gfx.rect(x, y, w, h, color)` — 1-pixel rectangle outline.
-- `gfx.rect_fill(x, y, w, h, color)` — filled rectangle.
-- `gfx.rect_ex(x, y, w, h, thickness, color)` — rectangle outline with a custom
-  stroke thickness in pixels.
-- `gfx.circ(x, y, r, color)` — 1-pixel circle outline centered at `(x, y)`.
-- `gfx.circ_fill(x, y, r, color)` — filled circle centered at `(x, y)`.
-- `gfx.circ_ex(x, y, r, thickness, color)` — circle outline with a custom stroke
-  thickness. Stroke is centered on the nominal radius, so stacking three
-  `circ_ex(x, y, r, 1, c)` / `circ_ex(x, y, r-1, 1, c)` /
+- `gfx.rect(x, y, w, h, color, alpha?)` — 1-pixel rectangle outline.
+- `gfx.rect_fill(x, y, w, h, color, alpha?)` — filled rectangle.
+- `gfx.rect_ex(x, y, w, h, thickness, color, alpha?)` — rectangle outline with a
+  custom stroke thickness in pixels.
+- `gfx.circ(x, y, r, color, alpha?)` — 1-pixel circle outline centered at
+  `(x, y)`.
+- `gfx.circ_fill(x, y, r, color, alpha?)` — filled circle centered at `(x, y)`.
+- `gfx.circ_ex(x, y, r, thickness, color, alpha?)` — circle outline with a
+  custom stroke thickness. Stroke is centered on the nominal radius, so stacking
+  three `circ_ex(x, y, r, 1, c)` / `circ_ex(x, y, r-1, 1, c)` /
   `circ_ex(x, y, r-2, 1, c)` calls produces flush concentric rings with no gaps
   — fixes the rounding-gap issue you get layering plain `gfx.circ` calls at
   adjacent radii.
-- `gfx.line(x1, y1, x2, y2, color)` — 1-pixel line from `(x1, y1)` to
+- `gfx.line(x1, y1, x2, y2, color, alpha?)` — 1-pixel line from `(x1, y1)` to
   `(x2, y2)`.
-- `gfx.line_ex(x1, y1, x2, y2, thickness, color)` — line with a custom thickness
-  in pixels.
-- `gfx.tri(x1, y1, x2, y2, x3, y3, color)` — 1-pixel triangle outline from three
-  points. For a thicker outline, draw three `gfx.line_ex` calls.
-- `gfx.tri_fill(x1, y1, x2, y2, x3, y3, color)` — filled triangle from three
-  points. Vertex order doesn't matter; the winding is corrected for you so
+- `gfx.line_ex(x1, y1, x2, y2, thickness, color, alpha?)` — line with a custom
+  thickness in pixels.
+- `gfx.tri(x1, y1, x2, y2, x3, y3, color, alpha?)` — 1-pixel triangle outline
+  from three points. For a thicker outline, draw three `gfx.line_ex` calls.
+- `gfx.tri_fill(x1, y1, x2, y2, x3, y3, color, alpha?)` — filled triangle from
+  three points. Vertex order doesn't matter; the winding is corrected for you so
   arrows, spaceship nosecones, and the like just draw regardless of how you laid
   out the points.
-- `gfx.px(x, y, color)` — set a single pixel.
+- `gfx.px(x, y, color, alpha?)` — set a single pixel.
 - `gfx.get_px(x, y)` returns `(r, g, b, palette_index)` for the pixel at
   `(x, y)` on the most recently rendered frame. `palette_index` is the 1-based
   slot for an exact RGB match or `nil` for off-palette colors. All four returns
-  are `nil` for off-screen coordinates and on the very first frame (before
-  anything has been drawn). Reads reflect the previous frame's finished image,
+  are `nil` for off-screen coordinates, on the very first frame (before
+  anything has been drawn), and for a game's first-ever call when it comes from
+  `_draw` (capture starts on first use; calls from `_update` always see the
+  previous frame). Reads reflect the previous frame's finished image,
   so they don't see in-progress draws inside the current `_draw`. The classic
   use is collision-by-color: paint walls into the framebuffer with a known
   color, then consult `gfx.get_px` on the proposed destination in `_update`.
-- `gfx.text(text, x, y, color)` — bundled monogram font (5×7 pixel font, 12 px
-  line height; see Credits below). Renders the engine's default Latin/Cyrillic/
-  Greek glyph set, or your custom font if a `font.png` is present at the project
-  root (see "Custom fonts" below). To measure text dimensions, use
-  `neko.measure_text` — it lives on `neko` rather than `gfx` because
+  **Performance**: this is expensive, especially on web. Once a game calls it,
+  the engine copies every frame back from the GPU (games that never call it
+  skip that copy). Use it with care.
+- `gfx.text(text, x, y, color, alpha?)` — bundled monogram font (5×7 pixel font,
+  12 px line height; see Credits below). Renders the engine's default
+  Latin/Cyrillic/Greek glyph set, or your custom font if a `font.png` is present
+  at the project root (see "Custom fonts" below). To measure text dimensions,
+  use `neko.measure_text` — it lives on `neko` rather than `gfx` because
   measurement is a pure utility (no render side-effect) and is callable from any
   callback, including `_init`.
 - `gfx.text_ex(text, x, y, scale, rotation, color, alpha)` — extended `text`:
@@ -520,8 +545,9 @@ palette slot indices `1..16`; use the named constants.
     Useful for juice: wiggling subtitles, tilted labels, score popups.
   - `alpha` (number) — opacity in `0..1`. `1.0` is opaque, `0.0` is invisible.
     Use for fade-in/out, dimmed UI, ghosted previews.
-- `gfx.spr(index, x, y)` — draw the 16×16 sprite at `index` (1 = top-left) from
-  `sprites.png`. Native size, no flips, no rotation, no tint, full opacity.
+- `gfx.spr(index, x, y, alpha?)` — draw the 16×16 sprite at `index` (1 =
+  top-left) from `sprites.png`. Native size, no flips, no rotation, no tint;
+  opaque unless you pass `alpha`.
 - `gfx.spr_ex(index, x, y, flip_x, flip_y, rotation, tint, alpha)` — extended
   `spr`. All eight args required:
   - `flip_x` / `flip_y` (boolean) — mirror left/right or top/bottom.
@@ -547,8 +573,9 @@ palette slot indices `1..16`; use the named constants.
   sprite reads are deterministic and unaffected by draw order: useful for
   pixel-perfect sprite collision and for levels where you paint the layout into
   the sheet and scan it at startup to spawn entities.
-- `gfx.sspr(sx, sy, sw, sh, dx, dy)` — draw an arbitrary `(sx, sy, sw, sh)`
-  rectangle from `sprites.png` at `(dx, dy)` at original size.
+- `gfx.sspr(sx, sy, sw, sh, dx, dy, alpha?)` — draw an arbitrary
+  `(sx, sy, sw, sh)` rectangle from `sprites.png` at `(dx, dy)` at original
+  size; opaque unless you pass `alpha`.
 - `gfx.sspr_ex(sx, sy, sw, sh, dx, dy, dw, dh, flip_x, flip_y, rotation, tint, alpha)`
   — extended `sspr`: stretches to `(dw, dh)`, flips per the booleans, then
   rotates / tints / sets alpha. Same semantics as `spr_ex`. All thirteen args
@@ -675,15 +702,20 @@ Behavior:
   sizes: monogram at `15`, Silver at `18`, Misaki Gothic at `8`, Geist Pixel at
   `16`.
 - By default every supported script is included (Latin, Latin-ext, Greek,
-  Cyrillic, punctuation, CJK punctuation, Hiragana, Katakana, Hangul,
+  Cyrillic, punctuation, arrows, math operators, box drawing, geometric shapes,
+  miscellaneous symbols, CJK punctuation, Hiragana, Katakana, Hangul,
   Halfwidth/Fullwidth Forms, and CJK Unified Ideographs). Codepoints the font
   doesn't cover are skipped via the font's cmap, so unused scripts cost nothing.
 - Use `--scripts` to narrow or expand the set. Pass a comma-separated list of
   names; `all` (default) and `none` are special values, and a `-` prefix
   subtracts. Known names: `latin`, `latin-ext`, `greek`, `cyrillic`, `punct`,
-  `cjk-punct`, `hiragana`, `katakana`, `hangul` (alias: `korean`), `cjk` (alias:
-  `han`), `halfwidth`. Examples: `--scripts all,-cjk` to drop the Han ideographs
-  (~21k codepoints), or `--scripts latin,korean` for a focused atlas.
+  `arrows`, `math` (alias: `math-ops`), `box-drawing` (alias: `box`),
+  `geometric` (alias: `shapes`), `symbols` (alias: `misc-symbols`), `cjk-punct`,
+  `hiragana`, `katakana`, `hangul` (alias: `korean`), `cjk` (alias: `han`),
+  `halfwidth`. Examples: `--scripts all,-cjk` to drop the Han ideographs (~21k
+  codepoints), or `--scripts latin,korean` for a focused atlas. The
+  arrows/math/box-drawing/geometric/symbols blocks add only a few KB when the
+  font covers them; subtract any you don't need (e.g. `--scripts all,-symbols`).
 - `--no-cjk` is a deprecated alias for `--scripts all,-cjk`. It still works but
   prints a warning and will be removed in a future major release.
 - Output is a single `font.png` with metadata in a zTXt chunk. Drop it next to
@@ -902,6 +934,15 @@ outgrown Nekomata. Fork the engine or use Love2D!
     / coin pickups from a single .wav.
   - `pan` (number) — stereo pan, `-1..1`. `-1` left, `0` center, `1` right.
     Clamped.
+- `sfx.stop(name)` — stop every playing voice of `name`. Unknown or idle names
+  silently no-op.
+- `sfx.stop_all()` — stop every voice of every loaded sfx.
+- `sfx.is_playing(name)` — `true` if any voice of `name` is currently playing,
+  `false` for unknown or idle names.
+
+  These only act on `.wav` sound effects. Synth voices (`synth.sfx`,
+  `synth.music`) and music tracks keep playing; stop those with `synth.stop` /
+  `synth.stop_all` and `music.stop`.
 
 ### `synth`
 
@@ -1108,6 +1149,8 @@ Engine-level info.
   end
   ```
 
+- `neko.IS_RELEASE` — the inverse of `neko.IS_DEV`. Reads nicer than
+  `not neko.IS_DEV` when gating release-only code.
 - `neko.elapsed` — wall-clock seconds since the session started, updated once
   per frame before `_update`. Frame-stable (every read in one frame returns the
   same value). Survives [Reset](#reset); track your own counter from `_init` if
@@ -1403,7 +1446,8 @@ spr(0, 20, 30)
   runs each frame, with the pause overlay rendered on top. Music pauses on menu
   open and resumes on close.
 - Press **Shift+Esc** in dev mode to quit the game.
-- The engine keeps the last ~5 seconds of gameplay in memory at all times. Press
+- In dev mode (`nekomata dev`), the engine keeps the last ~5 seconds of gameplay
+  in memory at all times. Press
   **F9** or **Cmd/Ctrl + G** to write that buffer out as a GIF in your user
   Downloads dir, named `<game>-YYYYMMDD-HHMMSS.gif` (where `<game>` is the short
   form of your `_config().game_id`, e.g.
@@ -1412,6 +1456,8 @@ spr(0, 20, 30)
   moment, not before. Per-frame timing reflects real frame dt clamped to a 30fps
   floor, so a game that stutters produces a GIF that plays at the same pace as
   the game ran.
+  `nekomata run` and exported games don't run the recorder, so players never
+  pay its per-frame cost; there F9 / Cmd+G do nothing.
 - Press **F8** or **Cmd/Ctrl + F** to save a PNG screenshot to the same
   Downloads bucket. Same 2x upscale as the gif recorder, lossless,
   palette-exact.

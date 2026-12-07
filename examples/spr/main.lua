@@ -99,6 +99,9 @@ function _draw(_dt)
   -- gfx.spr is the simple 3-arg form. Use it for static, native-size,
   -- never-rotated, never-tinted sprites.
   gfx.spr(SPR.BULLET_SM, 20, 40)
+  -- Plain spr / sspr take an optional trailing alpha (0..1) too: a
+  -- half-transparent ghost of the cat, no _ex signature needed.
+  gfx.spr(SPR.CAT, 36, 20, 0.5)
 
   -- gfx.spr_ex: full power. Required params: flip_x, flip_y, rotation
   -- (radians; use math.rad(deg) for literal-degree values), tint
@@ -128,6 +131,7 @@ function _draw(_dt)
   -- gfx.sspr is the simple 1:1 form for repeated tile draws.
   gfx.sspr(0, 32, 32, 32, 200, 100)
   gfx.sspr(0, 32, 32, 32, 240, 100)
+  gfx.sspr(0, 32, 32, 32, 280, 100, 0.5)
 
   -- Ship exhaust particle emitter: each spark is one pixel via
   -- gfx.px, the engine's single-pixel draw.

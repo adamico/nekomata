@@ -55,6 +55,9 @@ function _draw(dt)
   if neko.IS_DEV then
     gfx.text("DEV mode!", neko.GAME_W - neko.measure_text("DEV mode!") - padding, padding, gfx.COLOR_PINK)
   end
+  if neko.IS_RELEASE then
+    gfx.text("RELEASE mode!", neko.GAME_W - neko.measure_text("RELEASE mode!") - padding, padding, gfx.COLOR_PINK)
+  end
 
   gfx.spr(1, State.x, State.y)
   gfx.spr(2, State.sx, State.sy)
