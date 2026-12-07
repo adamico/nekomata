@@ -592,6 +592,18 @@ pub fn mapping_for(
     }
 }
 
+/// Gamepad slots to poll this frame. Empty while the window is
+/// unfocused, so a controller used in another app can't drive the game
+/// (raylib keeps reading pads regardless of focus); every slot again
+/// once the window regains focus.
+pub fn polled_gamepad_slots(window_focused: bool) -> std::ops::Range<i32> {
+    if window_focused {
+        0..MAX_GAMEPADS
+    } else {
+        0..0
+    }
+}
+
 /// Returns the input source that fired any bound action this frame
 /// and, for gamepad sources, the specific pad slot that fired. Gamepad
 /// wins ties since gamepads only emit deliberate input. If neither
@@ -608,9 +620,10 @@ pub fn detect_source(
     pad_map: &PadMap,
     prior: InputSource,
 ) -> (InputSource, Option<i32>) {
+    let focused = rl.is_window_focused();
     for (i, b) in BINDINGS.iter().enumerate() {
         let action = (i + 1) as u32;
-        for pad in 0..MAX_GAMEPADS {
+        for pad in polled_gamepad_slots(focused) {
             if !rl.is_gamepad_available(pad) {
                 continue;
             }
@@ -690,7 +703,7 @@ pub fn action_down(rl: &RaylibHandle, keymap: &Keymap, pad_map: &PadMap, action:
             }
         }
     }
-    for pad in 0..MAX_GAMEPADS {
+    for pad in polled_gamepad_slots(rl.is_window_focused()) {
         if !rl.is_gamepad_available(pad) {
             continue;
         }
@@ -749,7 +762,7 @@ pub fn action_pressed(
             }
         }
     }
-    for pad in 0..MAX_GAMEPADS {
+    for pad in polled_gamepad_slots(rl.is_window_focused()) {
         if !rl.is_gamepad_available(pad) {
             continue;
         }
@@ -809,7 +822,7 @@ pub fn action_released(
             }
         }
     }
-    for pad in 0..MAX_GAMEPADS {
+    for pad in polled_gamepad_slots(rl.is_window_focused()) {
         if !rl.is_gamepad_available(pad) {
             continue;
         }
@@ -1738,6 +1751,17 @@ mod tests {
         let (sw, sh) = (1920, 1080);
         let res = crate::config::Resolution { w: 480.0, h: 270.0 };
         assert_eq!(screen_to_game(960.0, 540.0, sw, sh, res, false), (240, 135));
+    }
+
+    /// Unfocused, no gamepad slot is polled, so every pad reads as
+    /// idle; on refocus every slot is polled again.
+    #[test]
+    fn gamepad_slots_are_idle_while_unfocused_and_resume_on_focus() {
+        assert_eq!(polled_gamepad_slots(false).count(), 0);
+        assert_eq!(
+            polled_gamepad_slots(true).collect::<Vec<_>>(),
+            vec![0, 1, 2, 3]
+        );
     }
 
     fn sampled_with(actions_down: u32, keys_held: u128) -> InputState {
