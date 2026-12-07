@@ -23,7 +23,8 @@ pub enum ExportTarget {
     /// For Raspberry Pi, ARM SBCs, ARM Linux handhelds, ARM cloud VMs.
     #[value(name = "linux-aarch64")]
     LinuxAarch64,
-    /// macOS aarch64 fused exe, packaged as `<name>-macos.zip`.
+    /// macOS universal (Apple Silicon + Intel) fused exe, packaged as
+    /// `<name>-macos.zip`.
     Macos,
     /// Windows x86_64 fused exe, packaged as `<name>-windows.zip`.
     Windows,
