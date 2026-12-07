@@ -1686,6 +1686,7 @@ impl Session {
     /// stick. That way a long `effect.hitstop(100)` from the previous
     /// run doesn't freeze the new one.
     fn reset_game(&mut self) {
+        self.pause.close();
         self.effects.borrow_mut().reset();
         // Release held synth voices so a sustained tone doesn't survive the wipe.
         crate::audio_engine::engine().post(crate::audio_engine::Event::StopAll);
@@ -1745,7 +1746,7 @@ impl Session {
             }
         };
         if !stay_open {
-            self.pause.open = false;
+            self.pause.close();
         }
     }
 
