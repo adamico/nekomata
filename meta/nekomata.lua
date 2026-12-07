@@ -286,6 +286,7 @@ sfx = {}
 ---directory next to the game's main .lua (e.g. `sfx/jump.wav` → "jump").
 ---Unknown names silently no-op. Each sfx has a pool of 8 voices that
 ---overlap; the 9th simultaneous play steals the oldest.
+---Callable from any callback, `_init` included.
 ---@param name string  file stem of a `.wav` under `sfx/`
 function sfx.play(name) end
 
