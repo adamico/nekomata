@@ -88,7 +88,7 @@ Five canonical roles recorded as a `Status:` line in each issue file: `needs-tri
 
 ### Domain docs
 
-Single-context: one `CONTEXT.md` + `docs/adr/` at the repo root. `CONTEXT.md`,
+Single-context: one `GLOSSARY.md` + `docs/adr/` at the repo root. `GLOSSARY.md`,
 `docs/adr/`, and `.scratch/` are tracked directly in this repo. See
 `docs/agents/domain.md`.
 

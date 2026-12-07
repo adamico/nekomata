@@ -1,4 +1,4 @@
-# Context glossary
+# Glossary
 
 Canonical domain language for nekomata. Definitions only — no implementation
 details, no specs.
