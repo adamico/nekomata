@@ -1505,9 +1505,17 @@ impl Session {
 
         let _ = crate::pattern_registry::advance(dt);
 
+        // Focus pause: silent (no menu overlay), so the game freezes on
+        // its last frame while the window is unfocused and picks up
+        // where it left off on refocus. Audio keeps playing, and the
+        // gamepad is already ignored while unfocused (`input.rs`).
+        let focus_paused = self.config.pause_on_focus_lost && !self.rl.is_window_focused();
+
         if self.pause.open {
             self.run_draw(dt, fps);
             self.draw_paused();
+        } else if focus_paused {
+            self.run_draw(dt, fps);
         } else {
             // Decay juice timers with real wall-clock dt before
             // anything reads them, so hitstop/shake/flash/slow_mo
@@ -2991,6 +2999,39 @@ mod tests {
             .exec()
             .unwrap();
         assert!(!read_config(&lua, &mut err).pause_menu);
+    }
+
+    #[test]
+    fn config_pause_on_focus_lost_defaults_on_and_round_trips() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let mut err = None;
+        assert!(read_config(&lua, &mut err).pause_on_focus_lost);
+
+        lua.load("function _config() return { pause_on_focus_lost = false } end")
+            .exec()
+            .unwrap();
+        assert!(!read_config(&lua, &mut err).pause_on_focus_lost);
+
+        lua.load("function _config() return { pause_on_focus_lost = true } end")
+            .exec()
+            .unwrap();
+        assert!(read_config(&lua, &mut err).pause_on_focus_lost);
+        assert!(err.is_none());
+    }
+
+    #[test]
+    fn config_pause_on_focus_lost_bad_type_is_an_error() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        lua.load(r#"function _config() return { pause_on_focus_lost = "no" } end"#)
+            .exec()
+            .unwrap();
+        let mut err = None;
+        let config = read_config(&lua, &mut err);
+        assert!(config.pause_on_focus_lost, "bad type keeps the default");
+        let msg = err.expect("bad type should be recorded");
+        assert!(msg.contains("pause_on_focus_lost"), "{msg}");
     }
 
     #[test]

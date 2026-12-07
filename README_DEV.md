@@ -428,6 +428,13 @@ Supported fields:
   Tester, and gamepad-driven menu nav (sub-views of the same overlay), and
   `neko.menu_item` registrations no longer render. Suitable for keyboard-driven
   prototypes. Optional.
+- `pause_on_focus_lost` (default `true`): when `true`, the game pauses while
+  its window is unfocused and resumes when focus returns. The pause is silent
+  (no pause menu): `_update` stops and the gamepad is ignored, `_draw` keeps
+  running so the last frame stays on screen, and desktop audio keeps playing.
+  Set to `false` for games that should keep running in the background, such as
+  idle games. Must be a boolean; any other type is reported as an error and the
+  default is kept. Optional.
 
 ```lua
 function _config()
@@ -440,6 +447,7 @@ function _config()
     -- game_height = 270,  -- optional; default 180
     -- sprite_size = 32,   -- optional; default 16
     -- pause_menu = false, -- optional; default true
+    -- pause_on_focus_lost = false, -- optional; default true
   }
 end
 ```
