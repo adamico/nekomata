@@ -414,7 +414,7 @@ function music.play_ex(name, volume, pitch, pan, looping) end
 function music.mutate(volume, pitch, pan) end
 
 ---Synth **sequences**: synth patterns played on a shared clock, notes
----fired as synth voices over time (see CONTEXT.md). Its own trigger
+---fired as synth voices over time (see GLOSSARY.md). Its own trigger
 ---namespace, distinct from one-shot `sfx` and streamed `music`. Always
 ---rides the music bus (pause-menu Music slider). Two-phase: `compile` a
 ---pattern once, then `play` the returned handle. `examples/jumper.lua`
@@ -441,7 +441,7 @@ pattern = {}
 ---@param tracks table<string, string|table>  track name -> step string or token array
 ---@param opts { bpm: number, steps_per_beat?: number, loop?: boolean, patches: table<string, table> }
 ---  `bpm` beats per minute; `steps_per_beat` steps per beat (default 4);
----  `loop` repeat forever (default false); `patches` a synth patch per
+---  `loop` repeat forever (default true); `patches` a synth patch per
 ---  track name (`synth.sfx` opts fields).
 ---@return integer handle  pass to `pattern.play` / `pattern.stop` / `pattern.step`
 function pattern.compile(tracks, opts) end
