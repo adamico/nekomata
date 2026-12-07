@@ -128,6 +128,29 @@ pub fn clear_user_modules(lua: &Lua, vfs: &dyn VirtualFs) -> LuaResult<()> {
     Ok(())
 }
 
+/// Conservative cross-platform ceiling for either sprite-sheet
+/// dimension. Desktop GPUs usually allow `GL_MAX_TEXTURE_SIZE` = 16384,
+/// but WebGL and older/mobile GPUs commonly cap at 8192 (or less). A
+/// sheet past the GPU limit uploads clamped, so any sprite sourced
+/// beyond it samples black with no error.
+///
+/// This is a static guess. Replace it with the real
+/// `GL_MAX_TEXTURE_SIZE` once sola-raylib exposes a getter, then warn
+/// against the actual per-GPU limit.
+const MAX_SAFE_SPRITE_DIM: i32 = 8192;
+
+/// Warning for a sprite sheet too large for some GPUs to upload whole,
+/// or None when both sides are within [`MAX_SAFE_SPRITE_DIM`].
+fn sprite_sheet_size_warning(width: i32, height: i32) -> Option<String> {
+    (width > MAX_SAFE_SPRITE_DIM || height > MAX_SAFE_SPRITE_DIM).then(|| {
+        format!(
+            "sprites.png is {width}x{height}; dimensions over {MAX_SAFE_SPRITE_DIM}px can exceed the GPU \
+             texture limit and render as black past that point (worse on web). \
+             Reshape a very wide/tall sheet into a grid of rows."
+        )
+    })
+}
+
 /// Decodes the sprite PNG, uploads it as a GPU texture, and keeps a
 /// CPU-side pixel snapshot for `gfx.get_spr_px` reads. Both halves come
 /// from the same decode pass, so the CPU mirror is guaranteed to
@@ -140,6 +163,9 @@ fn load_texture_and_pixels(
     let image = Image::load_image_from_mem(".png", bytes)
         .map_err(|e| crate::msg::err!("failed to decode sprites.png: {e}"))
         .ok()?;
+    if let Some(warning) = sprite_sheet_size_warning(image.width, image.height) {
+        crate::msg::warn!("{warning}");
+    }
     let pixels = crate::pixels::Pixels::from_image(&image);
     let texture = rl
         .load_texture_from_image(thread, &image)
@@ -644,6 +670,19 @@ mod tests {
     use crate::vfs::FsBacked;
     use std::fs;
     use tempfile::TempDir;
+
+    #[test]
+    fn oversized_sprite_sheet_gets_a_warning() {
+        let wide = sprite_sheet_size_warning(16384, 16).expect("too wide");
+        assert!(wide.contains("16384x16"), "{wide}");
+        assert!(sprite_sheet_size_warning(16, 9000).is_some());
+    }
+
+    #[test]
+    fn sprite_sheet_within_the_safe_limit_is_silent() {
+        assert_eq!(sprite_sheet_size_warning(8192, 8192), None);
+        assert_eq!(sprite_sheet_size_warning(256, 256), None);
+    }
 
     #[test]
     fn load_script_executes_and_sets_globals() {

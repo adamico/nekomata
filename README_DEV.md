@@ -129,7 +129,7 @@ my_game/
     boss.ogg
   shaders/           -- optional: post-process GLSL shaders (advanced; see Shaders)
     crt.fs           -- desktop GLSL 330
-    crt_es.fs        -- web GLSL ES 100
+    crt_es.fs        -- web + Linux ARM GLSL ES 100
 ```
 
 `require "name"` resolves to `name.lua` in the project root, falling back to
@@ -283,6 +283,7 @@ input.SOURCE_KEYBOARD, input.SOURCE_GAMEPAD
 -- Input -- mouse
 
 input.mouse()
+input.mouse_over(x, y, w, h)
 input.mouse_held(button)
 input.mouse_pressed(button)
 input.mouse_released(button)
@@ -408,6 +409,13 @@ Supported fields:
   both axes; the window icon falls back to the default when the layout doesn't
   fit. The value also flows into `neko.SPRITE_SIZE` so Lua code can read the
   active cell size. Optional.
+
+  Keep `sprites.png` within **8192px on each axis**. GPUs cap texture dimensions
+  (usually 16384 on desktop, but often 8192 or less on web and older hardware);
+  a sheet past the limit uploads clamped, so any sprite sourced beyond it
+  renders as a black square with no error. If you have hundreds of frames, lay
+  them out as a grid of rows rather than one very wide row. Nekomata logs a
+  warning at load when a sheet is too large.
 - `game_width` (default `320`) and `game_height` (default `180`): override the
   game's render resolution. The internal render target is sized to these
   dimensions; the window upscales to fit, preserving aspect ratio. Tested range
@@ -822,6 +830,12 @@ gfx.text("Press " .. btn .. " to jump", 10, 10, gfx.COLOR_WHITE)
   `0..neko.GAME_W` / `0..neko.GAME_H`, so a bounds check is the idiomatic way
   to detect "cursor is off the play area." See
   [`examples/mouse`](https://github.com/nekomata-engine/nekomata/blob/main/examples/mouse/main.lua).
+- `input.mouse_over(x, y, w, h)` — true when the cursor is inside the window and
+  over the rectangle at `x, y` sized `w` x `h`, in game-space pixels. The
+  left/top edges are inside and the right/bottom edges (`x + w`, `y + h`) are
+  outside. `input.mouse_over(0, 0, neko.GAME_W, neko.GAME_H)` is true only when
+  the cursor is over the play area (not the letterbox bars or outside the
+  window). Handy for hover checks on buttons.
 - `input.mouse_held(button)` — true while `button` is held.
 - `input.mouse_pressed(button)` — true the frame `button` first went down.
 - `input.mouse_released(button)` — true the frame `button` first went up.
@@ -1301,17 +1315,19 @@ function _draw(_dt)
 end
 ```
 
-**Cross-platform shader files.** Desktop targets compile GLSL `#version 330`;
-the web target uses GLSL ES `#version 100` (WebGL 1 / GLES 2). Include two files
-alongside each other to support both:
+**Cross-platform shader files.** Desktop GL targets compile GLSL `#version 330`.
+GLES targets, the web build and the Linux ARM (Raspberry Pi) build, use GLSL ES
+`#version 100` (WebGL 1 / GLES 2). Include two files alongside each other to
+support both:
 
 - `shaders/<name>.fs`: desktop, `#version 330`, `in`/`out`, `texture(...)`,
   custom `out vec4 finalColor`.
-- `shaders/<name>_es.fs`: web, `#version 100`, `precision mediump float;`,
+- `shaders/<name>_es.fs`: GLES, `#version 100`, `precision mediump float;`,
   `varying`, `texture2D(...)`, `gl_FragColor` output.
 
-Web prefers `_es.fs` and falls back to `.fs`; desktop is the reverse. If only
-one is included, every platform that loads it runs that one. The `fragTexCoord`,
+GLES targets prefer `_es.fs` and fall back to `.fs`; desktop GL is the reverse.
+If only one is included, every platform that loads it runs that one, so ship the
+`_es.fs` variant if you want Raspberry Pi and web support. The `fragTexCoord`,
 `fragColor`, and `texture0` inputs are provided by raylib on both targets. See
 `examples/shader/` for a runnable CRT effect plus a Game Boy palette swap with
 both variants of each.
@@ -1584,7 +1600,7 @@ $ tree export
 export
 ├── snake-linux.zip          # Linux x86_64 fused exe
 ├── snake-linux-aarch64.zip  # Linux arm64 fused exe (Pi, ARM SBCs, ARM handhelds)
-├── snake-macos.zip          # macOS arm64 fused exe
+├── snake-macos.zip          # macOS universal (arm64 + x86_64) fused exe
 ├── snake-windows.zip        # Windows x86_64 fused exe
 ├── snake-web.zip            # web export: index.html + nekomata.{js,wasm} + game.neko
 └── snake.neko              # portable bundle (nekomata run snake.neko)
@@ -1626,9 +1642,9 @@ Override the template source explicitly:
 
 ### Building for Unsupported Platforms
 
-Nekomata publishes binaries for Linux x86_64, Linux aarch64, macOS aarch64, Windows
-x86_64, and web (wasm). If you're on a platform outside that set (macOS Intel,
-FreeBSD, etc.) the official downloads won't work, but you can build the engine
+Nekomata publishes binaries for Linux x86_64, Linux aarch64, macOS (universal:
+Apple Silicon + Intel), Windows x86_64, and web (wasm). If you're on a platform
+outside that set (FreeBSD, etc.) the official downloads won't work, but you can build the engine
 from source and export games for yourself:
 
 1. Grab the source for the release you want. Either clone the repo and

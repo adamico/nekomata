@@ -10,6 +10,11 @@ keywords = ["gamedev", "lua"]
 categories = ["game-engines"]
 exclude = ["examples", ".zed", "docs", "justfile", "*.sh"]
 
+[features]
+# Build against OpenGL ES 2.0 (GLSL 100) instead of desktop GL 3.3. Used by
+# the linux-aarch64 release for better compat (e.g. Raspberry Pi).
+gles = ["sola-raylib/opengl_es_20"]
+
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 lazy_static = "1"
@@ -18,7 +23,7 @@ serde_json = "1"
 # Used for SHA-256 verification of downloaded templates against published
 # sidecars and game_id hash fallback.
 sha2 = "0.11"
-sola-raylib = { version = "6.2", features = ["noscreenshot"] }
+sola-raylib = { version = "6.4.1", features = ["noscreenshot"] }
 # Runtime PNG chunk parser. The engine reads the embedded zTXt glyph
 # metadata from `font.png` at startup, so `png` has to compile on every
 # target (including wasm). The bake-side encode path is only used by

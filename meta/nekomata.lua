@@ -33,7 +33,9 @@ function gfx.clear(color) end
 
 ---Draws text at (x, y) in the given color. Uses the bundled monogram
 ---font at its 16px design size (a 5×7 pixel font with 16px line height).
----@param text  string  string to render
+---`text` can be any value: numbers, booleans and nil render as `tostring`
+---would, so debug values need no conversion.
+---@param text  any     value to render
 ---@param x     number  left edge in game-space pixels
 ---@param y     number  top edge in game-space pixels
 ---@param color integer  a gfx.COLOR_* constant
@@ -45,7 +47,7 @@ function gfx.text(text, x, y, color, alpha) end
 ---top-left at `rotation = 0`. Integer scale values render crisp
 ---(monogram is a bitmap font with POINT filter); fractional values
 ---blur, so use integers unless you specifically want a smooth tween.
----@param text     string   string to render
+---@param text     any      value to render (any type, as in `gfx.text`)
 ---@param x        number   left edge in game-space pixels (unrotated bounding box)
 ---@param y        number   top edge in game-space pixels (unrotated bounding box)
 ---@param scale    number   font-size multiplier; integer recommended for crisp text
@@ -201,7 +203,7 @@ function gfx.spr(index, x, y, alpha) end
 ---@param flip_x   boolean  flip horizontally (mirror left/right) when true
 ---@param flip_y   boolean  flip vertically (mirror top/bottom) when true
 ---@param rotation number   rotation in radians; use `math.rad(deg)` for literal-degree values, `0` for none
----@param tint     integer  palette color to multiply over the sprite; `gfx.COLOR_WHITE` for none
+---@param tint     integer  palette color to multiply over the sprite; `gfx.COLOR_TRUE_WHITE` for none
 ---@param alpha    number   opacity in `0..1`; `1.0` is opaque
 function gfx.spr_ex(index, x, y, flip_x, flip_y, rotation, tint, alpha) end
 
@@ -256,15 +258,15 @@ function gfx.sspr(sx, sy, sw, sh, dx, dy, alpha) end
 ---@param flip_x   boolean  flip horizontally (mirror left/right) when true
 ---@param flip_y   boolean  flip vertically (mirror top/bottom) when true
 ---@param rotation number   rotation in radians; use `math.rad(deg)` for literal-degree values, `0` for none
----@param tint     integer  palette color to multiply over the sprite; `gfx.COLOR_WHITE` for none
+---@param tint     integer  palette color to multiply over the sprite; `gfx.COLOR_TRUE_WHITE` for none
 ---@param alpha    number   opacity in `0..1`; `1.0` is opaque
 function gfx.sspr_ex(sx, sy, sw, sh, dx, dy, dw, dh, flip_x, flip_y, rotation, tint, alpha) end
 
 ---Activates a post-process fragment shader. Loads `shaders/<name>.fs`
 ---(and optional `<name>.vs`) and runs it as the final pass when the
 ---game render target is blitted to the window. Pass nil to clear.
----On web the loader prefers `<name>_es.fs` (GLSL ES 100); on desktop
----it prefers `<name>.fs` (GLSL 330). Shader source live-reloads on
+---On GLES targets (web, Linux ARM) the loader prefers `<name>_es.fs`
+---(GLSL ES 100); on desktop GL it prefers `<name>.fs` (GLSL 330). Shader source live-reloads on
 ---save in `nekomata dev`.
 ---@param name string|nil  shader name (file stem under `shaders/`), or nil to clear
 function gfx.shader_set(name) end
@@ -647,6 +649,19 @@ function input.mouse() end
 ---@return boolean
 function input.mouse_held(button) end
 
+---True when the cursor is inside the window and over the rectangle at
+---`x, y` sized `w` x `h`, in game-space pixels (the same coords as
+---`input.mouse` and `gfx.*`). Left/top edges are inside, right/bottom
+---edges (`x + w`, `y + h`) are outside. Pass the whole game area,
+---`0, 0, neko.GAME_W, neko.GAME_H`, to check the cursor is over the
+---play area rather than the letterbox bars.
+---@param x number  left edge, game-space pixels
+---@param y number  top edge, game-space pixels
+---@param w number  width in game-space pixels
+---@param h number  height in game-space pixels
+---@return boolean
+function input.mouse_over(x, y, w, h) end
+
 ---Returns true the frame the given mouse button first went down.
 ---@param button integer  one of input.MOUSE_LEFT / input.MOUSE_RIGHT / input.MOUSE_MIDDLE
 ---@return boolean
@@ -823,7 +838,7 @@ function neko.quit() end
 ---@field icon? integer  1-based tile index into sprites.png to use as the window icon (same indexing as gfx.spr); omit for the default Nekomata cat icon
 ---@field game_width? number  game render width in pixels (default 320). Tested range 160..640
 ---@field game_height? number  game render height in pixels (default 180). Tested range 90..360
----@field sprite_size? integer  side length, in pixels, of one cell in sprites.png (default 16). Drives gfx.spr indexing, the tilepicker tool's grid, and the window-icon slicer. sprites.png must be a multiple of this value on both axes.
+---@field sprite_size? integer  side length, in pixels, of one cell in sprites.png (default 16). Drives gfx.spr indexing, the tilepicker tool's grid, and the window-icon slicer. sprites.png must be a multiple of this value on both axes. Keep sprites.png within 8192px on each axis: GPUs cap texture size (often 8192 on web and older hardware), and sprites past the limit render as black squares. Lay many frames out as a grid of rows, not one very wide row; the engine warns at load when a sheet is too large.
 ---@field pause_menu? boolean  true (default) = engine handles Esc/P/Enter/Start to open the built-in pause overlay; false = those keys flow through to user code so games can roll their own menu. With it off you also give up keyboard remap UI, the Input Tester, and gamepad-driven menu nav. `neko.menu_item` registrations no longer render. Suitable for keyboard-driven prototypes.
 
 ---Optional. Returns engine config read once before the window opens.
@@ -913,6 +928,21 @@ function util.wrap(v, lo, hi) end
 ---@param hz number  toggles per second
 ---@return boolean
 function util.flash(t, hz) end
+
+---Remaps the value `v` from the range [start_a, end_a] into the
+---range [start_b, end_b]
+---Useful for converting between different value ranges, like
+---from [-1; 1] to [0; 1] or from [0; 1] to [0; 255]
+---Example: `util.remap(128, 0,256, 0,100)` will return 50,
+---because 128 is exactly at half of the range 0 - 256 and the
+---half of the second range (0 - 100) is 50
+---@param v number  value
+---@param start_a number
+---@param end_a number
+---@param start_b number
+---@param end_b number
+---@return number
+function util.remap(v, start_a, end_a, start_b, end_b) end
 
 ---Normalizes a `{x, y}` vector to unit length. Returns a new table;
 ---the input is unchanged. A zero vector returns `{x = 0, y = 0}`.
