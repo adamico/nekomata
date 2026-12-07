@@ -126,9 +126,10 @@ See `justfile` for the full list of recipes.
 - `just ok` - run all checks
 - `just fmt` - format Rust code
 - `just serve-web` - build and serve the web build at <http://localhost:3535>
-  (requires `emcc` on PATH; see [docs/web-build.md](docs/web-build.md))
+  (requires `emcc` on PATH; see
+  [Web Build Notes](#web-build-wasm32-unknown-emscripten-notes))
 
-### Testing the loveify commandRegenerating the loveify reference port
+### Testing the loveify command
 
 Generate the gitignored notetris to test out that `nekomata loveify` is working as
 expected:
