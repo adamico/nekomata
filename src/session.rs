@@ -70,6 +70,49 @@ fn tinted(tint_idx: i32, alpha: f32) -> Color {
     c
 }
 
+/// Resolves a plain `gfx` draw call's optional trailing alpha (0..1,
+/// `nil` = fully opaque) into a palette color. Shared by every shape,
+/// text, and sprite draw so opacity is a uniform trailing param.
+fn shape_color(idx: i32, alpha: Option<f32>) -> Color {
+    match alpha {
+        Some(a) => tinted(idx, a),
+        None => color(idx),
+    }
+}
+
+/// Draw semi-transparent things into the render target correctly.
+///
+/// By default raylib blends the destination alpha channel the same way
+/// it blends color, so a semi-transparent draw makes the render target
+/// itself partly transparent there. Blitted over the window's black
+/// background, those areas then look darker than they should.
+///
+/// This blends color normally but keeps the render target's alpha
+/// opaque. Uses FFI because sola-raylib doesn't expose these functions
+/// and constants (yet).
+fn begin_rt_blend() {
+    use sola_raylib::ffi;
+    // SAFETY: plain rlgl state calls on the main thread, inside an
+    // active texture mode; paired with `end_rt_blend`.
+    unsafe {
+        ffi::rlSetBlendFactorsSeparate(
+            ffi::RL_SRC_ALPHA as i32,
+            ffi::RL_ONE_MINUS_SRC_ALPHA as i32,
+            ffi::RL_ONE as i32,
+            ffi::RL_ONE_MINUS_SRC_ALPHA as i32,
+            ffi::RL_FUNC_ADD as i32,
+            ffi::RL_FUNC_ADD as i32,
+        );
+        ffi::BeginBlendMode(ffi::BlendMode::BLEND_CUSTOM_SEPARATE as i32);
+    }
+}
+
+/// Restores the default `BLEND_ALPHA` after [`begin_rt_blend`].
+fn end_rt_blend() {
+    // SAFETY: plain rlgl state call on the main thread.
+    unsafe { sola_raylib::ffi::EndBlendMode() }
+}
+
 /// Reads the project's optional `palette.png` and installs it as the
 /// active palette. Missing file keeps the Pico-8 default. A malformed
 /// or oversized image (e.g. anything taller than 1px) logs a warning
@@ -1036,6 +1079,12 @@ struct Session {
     /// `gfx.get_px` returns `nil` until the first snapshot exists.
     screen_pixels: Option<crate::pixels::Pixels>,
 
+    /// Latched true the first time a game calls `gfx.get_px`. The
+    /// per-frame screen snapshot reads the render target back from the
+    /// GPU, which is slow (notably on web), so only games that use
+    /// `gfx.get_px` pay for it.
+    screen_px_used: std::cell::Cell<bool>,
+
     /// `audio` is leaked to give it a `'static` lifetime so `Sound<'static>`
     /// can be stored alongside it in the same struct without self-reference
     /// pain. The audio device lives for program lifetime anyway; this is
@@ -1250,6 +1299,7 @@ impl Session {
             update,
             draw,
             screen_pixels: None,
+            screen_px_used: std::cell::Cell::new(false),
             audio,
             sfx,
             music,
@@ -1706,8 +1756,11 @@ impl Session {
         // Snapshot the just-rendered frame for next tick's `gfx.get_px`
         // reads. Pixel reads always reflect the most recently finished
         // frame, so in-progress draws in the same `_draw` are not
-        // visible to `gfx.get_px`.
-        self.screen_pixels = crate::pixels::Pixels::from_render_texture(&self.rt);
+        // visible to `gfx.get_px`. Skipped until a game first calls
+        // `gfx.get_px`, since the GPU readback is expensive on web.
+        if self.screen_px_used.get() {
+            self.screen_pixels = crate::pixels::Pixels::from_render_texture(&self.rt);
+        }
 
         self.blit_and_overlay(screen_w, screen_h);
         // Cheap when NEKOMATA_VERBOSE is off: the sampler short-circuits
@@ -2140,14 +2193,24 @@ impl Session {
             update,
             last_error,
             screen_pixels,
+            screen_px_used,
             sprites,
+            rt,
             ..
         } = self;
         let Some(update_fn) = update.as_ref() else {
             return;
         };
+        // The very first `gfx.get_px` call has no snapshot yet (capture
+        // only starts once a game uses it). During `_update` the render
+        // target still holds the previous frame, so read it back once,
+        // lazily, so that first call sees the previous frame too.
+        let rt_ref: &RenderTexture2D = rt;
+        let first_snapshot: std::cell::OnceCell<Option<crate::pixels::Pixels>> =
+            std::cell::OnceCell::new();
         let sfx_ref: &SfxLibrary<'static> = sfx;
         let screen_pixels_ref: Option<&crate::pixels::Pixels> = screen_pixels.as_ref();
+        let screen_px_used_ref: &std::cell::Cell<bool> = screen_px_used;
         let sprite_pixels_ref: Option<&crate::pixels::Pixels> = sprites.pixels();
         record_err(
             last_error,
@@ -2195,7 +2258,14 @@ impl Session {
                 )?;
                 let gfx_tbl: LuaTable = lua.globals().get("gfx")?;
                 let get_px = scope.create_function(|_, (x, y): (f32, f32)| {
-                    Ok(crate::pixels::read_screen(screen_pixels_ref, x, y))
+                    // Latch the readback on for subsequent frames.
+                    screen_px_used_ref.set(true);
+                    let snapshot = screen_pixels_ref.or_else(|| {
+                        first_snapshot
+                            .get_or_init(|| crate::pixels::Pixels::from_render_texture(rt_ref))
+                            .as_ref()
+                    });
+                    Ok(crate::pixels::read_screen(snapshot, x, y))
                 })?;
                 gfx_tbl.set(
                     "get_px",
@@ -2224,6 +2294,9 @@ impl Session {
                 Ok(())
             }),
         );
+        if let Some(Some(pixels)) = first_snapshot.into_inner() {
+            *screen_pixels = Some(pixels);
+        }
     }
 
     fn run_draw(&mut self, dt: f32, fps: u32) {
@@ -2244,14 +2317,19 @@ impl Session {
             last_error,
             show_fps,
             last_clear,
+            screen_px_used,
             ..
         } = self;
         let mut d_rt = rl.begin_texture_mode(thread, rt);
+        // Keep the RT's alpha opaque while drawing into it so alpha
+        // values blend the way they do in an art tool.
+        begin_rt_blend();
         if let Some(draw_fn) = draw.as_ref() {
             let d_rt_cell = std::cell::RefCell::new(&mut d_rt);
             let sprites_ref = sprites.texture();
             let sprite_pixels_ref: Option<&crate::pixels::Pixels> = sprites.pixels();
             let screen_pixels_ref: Option<&crate::pixels::Pixels> = screen_pixels.as_ref();
+            let screen_px_used_ref: &std::cell::Cell<bool> = screen_px_used;
             let font_ref: &Font = user_font;
             let sfx_ref: &SfxLibrary<'static> = sfx;
             record_err(
@@ -2264,8 +2342,8 @@ impl Session {
                         d_rt_cell.borrow_mut().clear_background(color(c));
                         Ok(())
                     })?;
-                    let text =
-                        scope.create_function(|_, (s, x, y, c): (LuaValue, f32, f32, i32)| {
+                    let text = scope.create_function(
+                        |_, (s, x, y, c, a): (LuaValue, f32, f32, i32, Option<f32>)| {
                             let s = crate::api::text_arg(&s);
                             d_rt_cell.borrow_mut().draw_text_ex(
                                 font_ref,
@@ -2273,10 +2351,11 @@ impl Session {
                                 Vector2::new(x.round(), y.round()),
                                 font_ref.base_size() as f32,
                                 0.0,
-                                color(c),
+                                shape_color(c, a),
                             );
                             Ok(())
-                        })?;
+                        },
+                    )?;
                     let text_ex = scope.create_function(
                         |_,
                          (s, x, y, scale, rotation, c, alpha): (
@@ -2313,7 +2392,7 @@ impl Session {
                         },
                     )?;
                     let rect = scope.create_function(
-                        |_, (x, y, w, h, c): (f32, f32, f32, f32, i32)| {
+                        |_, (x, y, w, h, c, a): (f32, f32, f32, f32, i32, Option<f32>)| {
                             // thickness=1 routes through filled rects,
                             // avoiding the GL_LINES corner rule that
                             // drops the top-right pixel on some Linux
@@ -2327,56 +2406,68 @@ impl Session {
                                     height: h.round(),
                                 },
                                 1.0,
-                                color(c),
+                                shape_color(c, a),
                             );
                             Ok(())
                         },
                     )?;
                     let rect_fill = scope.create_function(
-                        |_, (x, y, w, h, c): (f32, f32, f32, f32, i32)| {
+                        |_, (x, y, w, h, c, a): (f32, f32, f32, f32, i32, Option<f32>)| {
                             d_rt_cell.borrow_mut().draw_rectangle(
                                 x.round() as i32,
                                 y.round() as i32,
                                 w.round() as i32,
                                 h.round() as i32,
-                                color(c),
+                                shape_color(c, a),
                             );
                             Ok(())
                         },
                     )?;
-                    let circ = scope.create_function(|_, (x, y, r, c): (f32, f32, f32, i32)| {
-                        d_rt_cell.borrow_mut().draw_circle_lines(
-                            x.round() as i32,
-                            y.round() as i32,
-                            r,
-                            color(c),
-                        );
-                        Ok(())
-                    })?;
-                    let circ_fill =
-                        scope.create_function(|_, (x, y, r, c): (f32, f32, f32, i32)| {
+                    let circ = scope.create_function(
+                        |_, (x, y, r, c, a): (f32, f32, f32, i32, Option<f32>)| {
+                            d_rt_cell.borrow_mut().draw_circle_lines(
+                                x.round() as i32,
+                                y.round() as i32,
+                                r,
+                                shape_color(c, a),
+                            );
+                            Ok(())
+                        },
+                    )?;
+                    let circ_fill = scope.create_function(
+                        |_, (x, y, r, c, a): (f32, f32, f32, i32, Option<f32>)| {
                             d_rt_cell.borrow_mut().draw_circle(
                                 x.round() as i32,
                                 y.round() as i32,
                                 r,
-                                color(c),
+                                shape_color(c, a),
                             );
                             Ok(())
-                        })?;
+                        },
+                    )?;
                     let line = scope.create_function(
-                        |_, (x1, y1, x2, y2, c): (f32, f32, f32, f32, i32)| {
+                        |_, (x1, y1, x2, y2, c, a): (f32, f32, f32, f32, i32, Option<f32>)| {
                             d_rt_cell.borrow_mut().draw_line(
                                 x1.round() as i32,
                                 y1.round() as i32,
                                 x2.round() as i32,
                                 y2.round() as i32,
-                                color(c),
+                                shape_color(c, a),
                             );
                             Ok(())
                         },
                     )?;
                     let rect_ex = scope.create_function(
-                        |_, (x, y, w, h, thickness, c): (f32, f32, f32, f32, f32, i32)| {
+                        |_,
+                         (x, y, w, h, thickness, c, a): (
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            i32,
+                            Option<f32>,
+                        )| {
                             d_rt_cell.borrow_mut().draw_rectangle_lines_ex(
                                 Rectangle {
                                     x: x.round(),
@@ -2385,13 +2476,13 @@ impl Session {
                                     height: h.round(),
                                 },
                                 thickness,
-                                color(c),
+                                shape_color(c, a),
                             );
                             Ok(())
                         },
                     )?;
                     let circ_ex = scope.create_function(
-                        |_, (x, y, r, thickness, c): (f32, f32, f32, f32, i32)| {
+                        |_, (x, y, r, thickness, c, a): (f32, f32, f32, f32, i32, Option<f32>)| {
                             // Centered stroke: thickness/2 on either
                             // side of the nominal radius. Inner clamped
                             // to 0 so a fat stroke on a tiny circle
@@ -2405,35 +2496,64 @@ impl Session {
                                 0.0,
                                 360.0,
                                 36,
-                                color(c),
+                                shape_color(c, a),
                             );
                             Ok(())
                         },
                     )?;
                     let line_ex = scope.create_function(
-                        |_, (x1, y1, x2, y2, thickness, c): (f32, f32, f32, f32, f32, i32)| {
+                        |_,
+                         (x1, y1, x2, y2, thickness, c, a): (
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            i32,
+                            Option<f32>,
+                        )| {
                             d_rt_cell.borrow_mut().draw_line_ex(
                                 Vector2::new(x1.round(), y1.round()),
                                 Vector2::new(x2.round(), y2.round()),
                                 thickness,
-                                color(c),
+                                shape_color(c, a),
                             );
                             Ok(())
                         },
                     )?;
                     let tri = scope.create_function(
-                        |_, (x1, y1, x2, y2, x3, y3, c): (f32, f32, f32, f32, f32, f32, i32)| {
+                        |_,
+                         (x1, y1, x2, y2, x3, y3, c, a): (
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            i32,
+                            Option<f32>,
+                        )| {
                             d_rt_cell.borrow_mut().draw_triangle_lines(
                                 Vector2::new(x1.round(), y1.round()),
                                 Vector2::new(x2.round(), y2.round()),
                                 Vector2::new(x3.round(), y3.round()),
-                                color(c),
+                                shape_color(c, a),
                             );
                             Ok(())
                         },
                     )?;
                     let tri_fill = scope.create_function(
-                        |_, (x1, y1, x2, y2, x3, y3, c): (f32, f32, f32, f32, f32, f32, i32)| {
+                        |_,
+                         (x1, y1, x2, y2, x3, y3, c, alpha): (
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            i32,
+                            Option<f32>,
+                        )| {
                             // raylib's backface culling (front = GL_CCW
                             // in clip space, post Y-flip ortho) means a
                             // user-space triangle has to be CCW *as you
@@ -2462,18 +2582,22 @@ impl Session {
                                     Vector2::new(x3r, y3r),
                                 )
                             };
-                            d_rt_cell.borrow_mut().draw_triangle(a, b, cc, color(c));
+                            d_rt_cell
+                                .borrow_mut()
+                                .draw_triangle(a, b, cc, shape_color(c, alpha));
                             Ok(())
                         },
                     )?;
-                    let px = scope.create_function(|_, (x, y, c): (f32, f32, i32)| {
-                        d_rt_cell.borrow_mut().draw_pixel(
-                            x.round() as i32,
-                            y.round() as i32,
-                            color(c),
-                        );
-                        Ok(())
-                    })?;
+                    let px = scope.create_function(
+                        |_, (x, y, c, a): (f32, f32, i32, Option<f32>)| {
+                            d_rt_cell.borrow_mut().draw_pixel(
+                                x.round() as i32,
+                                y.round() as i32,
+                                shape_color(c, a),
+                            );
+                            Ok(())
+                        },
+                    )?;
                     // Resolves a 1-based sprite index into a (col, row,
                     // cell) tuple on the loaded sheet, or None for
                     // out-of-range / no-sheet. Shared between `spr`
@@ -2496,23 +2620,28 @@ impl Session {
                         }
                         Some((col, row, cell))
                     }
-                    let spr = scope.create_function(|_, (idx, x, y): (i32, f32, f32)| {
-                        if let Some(tex) = sprites_ref
-                            && let Some((col, row, cell)) = cell_for(tex, idx, sprite_size)
-                        {
-                            let source = Rectangle {
-                                x: (col * cell) as f32,
-                                y: (row * cell) as f32,
-                                width: cell as f32,
-                                height: cell as f32,
-                            };
-                            let pos = Vector2::new(x.round(), y.round());
-                            d_rt_cell
-                                .borrow_mut()
-                                .draw_texture_rec(tex, source, pos, Color::WHITE);
-                        }
-                        Ok(())
-                    })?;
+                    let spr = scope.create_function(
+                        |_, (idx, x, y, a): (i32, f32, f32, Option<f32>)| {
+                            if let Some(tex) = sprites_ref
+                                && let Some((col, row, cell)) = cell_for(tex, idx, sprite_size)
+                            {
+                                let source = Rectangle {
+                                    x: (col * cell) as f32,
+                                    y: (row * cell) as f32,
+                                    width: cell as f32,
+                                    height: cell as f32,
+                                };
+                                let pos = Vector2::new(x.round(), y.round());
+                                d_rt_cell.borrow_mut().draw_texture_rec(
+                                    tex,
+                                    source,
+                                    pos,
+                                    shape_color(0, a),
+                                );
+                            }
+                            Ok(())
+                        },
+                    )?;
                     let spr_ex = scope.create_function(
                         |_, (idx, x, y, flip_x, flip_y, rotation, tint_idx, alpha): SprExArgs| {
                             if let Some(tex) = sprites_ref
@@ -2554,7 +2683,16 @@ impl Session {
                         },
                     )?;
                     let sspr = scope.create_function(
-                        |_, (sx, sy, sw, sh, dx, dy): (f32, f32, f32, f32, f32, f32)| {
+                        |_,
+                         (sx, sy, sw, sh, dx, dy, a): (
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            f32,
+                            Option<f32>,
+                        )| {
                             if let Some(tex) = sprites_ref {
                                 let source = Rectangle {
                                     x: sx,
@@ -2567,7 +2705,7 @@ impl Session {
                                     tex,
                                     source,
                                     pos,
-                                    Color::WHITE,
+                                    shape_color(0, a),
                                 );
                             }
                             Ok(())
@@ -2645,7 +2783,7 @@ impl Session {
                             lua,
                             rect,
                             "gfx.rect",
-                            &["number", "number", "number", "number", "number"],
+                            &["number", "number", "number", "number", "number", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -2654,7 +2792,7 @@ impl Session {
                             lua,
                             rect_fill,
                             "gfx.rect_fill",
-                            &["number", "number", "number", "number", "number"],
+                            &["number", "number", "number", "number", "number", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -2663,7 +2801,7 @@ impl Session {
                             lua,
                             circ,
                             "gfx.circ",
-                            &["number", "number", "number", "number"],
+                            &["number", "number", "number", "number", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -2672,7 +2810,7 @@ impl Session {
                             lua,
                             circ_fill,
                             "gfx.circ_fill",
-                            &["number", "number", "number", "number"],
+                            &["number", "number", "number", "number", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -2681,7 +2819,7 @@ impl Session {
                             lua,
                             line,
                             "gfx.line",
-                            &["number", "number", "number", "number", "number"],
+                            &["number", "number", "number", "number", "number", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -2690,7 +2828,10 @@ impl Session {
                             lua,
                             rect_ex,
                             "gfx.rect_ex",
-                            &["number", "number", "number", "number", "number", "number"],
+                            &[
+                                "number", "number", "number", "number", "number", "number",
+                                "number?",
+                            ],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -2699,7 +2840,7 @@ impl Session {
                             lua,
                             circ_ex,
                             "gfx.circ_ex",
-                            &["number", "number", "number", "number", "number"],
+                            &["number", "number", "number", "number", "number", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -2708,7 +2849,10 @@ impl Session {
                             lua,
                             line_ex,
                             "gfx.line_ex",
-                            &["number", "number", "number", "number", "number", "number"],
+                            &[
+                                "number", "number", "number", "number", "number", "number",
+                                "number?",
+                            ],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -2719,7 +2863,7 @@ impl Session {
                             "gfx.tri",
                             &[
                                 "number", "number", "number", "number", "number", "number",
-                                "number",
+                                "number", "number?",
                             ],
                         )?,
                     )?;
@@ -2731,17 +2875,27 @@ impl Session {
                             "gfx.tri_fill",
                             &[
                                 "number", "number", "number", "number", "number", "number",
-                                "number",
+                                "number", "number?",
                             ],
                         )?,
                     )?;
                     gfx_tbl.set(
                         "px",
-                        wrap(lua, px, "gfx.px", &["number", "number", "number"])?,
+                        wrap(
+                            lua,
+                            px,
+                            "gfx.px",
+                            &["number", "number", "number", "number?"],
+                        )?,
                     )?;
                     gfx_tbl.set(
                         "spr",
-                        wrap(lua, spr, "gfx.spr", &["number", "number", "number"])?,
+                        wrap(
+                            lua,
+                            spr,
+                            "gfx.spr",
+                            &["number", "number", "number", "number?"],
+                        )?,
                     )?;
                     gfx_tbl.set(
                         "spr_ex",
@@ -2761,7 +2915,10 @@ impl Session {
                             lua,
                             sspr,
                             "gfx.sspr",
-                            &["number", "number", "number", "number", "number", "number"],
+                            &[
+                                "number", "number", "number", "number", "number", "number",
+                                "number?",
+                            ],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -2779,6 +2936,7 @@ impl Session {
                     )?;
 
                     let get_px = scope.create_function(|_, (x, y): (f32, f32)| {
+                        screen_px_used_ref.set(true);
                         Ok(crate::pixels::read_screen(screen_pixels_ref, x, y))
                     })?;
                     gfx_tbl.set(
@@ -2864,6 +3022,7 @@ impl Session {
                 Color::GREEN,
             );
         }
+        end_rt_blend();
     }
 
     /// draw the renter target to the screen, on top of a true black bg

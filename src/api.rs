@@ -32,9 +32,13 @@ return function(raw, name, ...)
     local got_n = select("#", ...)
     for i = 1, n do
       local expected = types[i]
+      -- A trailing `?` marks an optional arg: nil or absent is fine.
+      local optional = expected:sub(-1) == "?"
+      if optional then expected = expected:sub(1, -2) end
       -- Short-arg check before `type()` so the error names the missing
       -- index instead of complaining about `type()`'s own contract.
       if i > got_n then
+        if optional then break end
         error(string.format(
           "bad argument #%d to '%s' (%s expected, got nil)",
           i, name, expected
@@ -42,7 +46,7 @@ return function(raw, name, ...)
       end
       if expected ~= "any" then
         local got = type(select(i, ...))
-        if got ~= expected then
+        if got ~= expected and not (optional and got == "nil") then
           error(string.format(
             "bad argument #%d to '%s' (%s expected, got %s)",
             i, name, expected, got
@@ -94,7 +98,9 @@ fn fallible(lua: &Lua, raw: LuaFunction) -> LuaResult<LuaFunction> {
 
 /// Wraps `raw` with Lua-side argument validation. `types` lists the expected
 /// `type()` of each positional arg (`"number"`, `"string"`, `"boolean"`,
-/// `"function"`, `"table"`, `"nil"`, or `"any"` to skip the check). The
+/// `"function"`, `"table"`, `"nil"`, or `"any"` to skip the check). A
+/// trailing `?` (`"number?"`) makes that arg optional: nil or absent is
+/// accepted and reaches `raw` as `None` for an `Option<T>` param. The
 /// returned function lives in Lua, so when validation fails it raises a
 /// Lua error that unwinds through Lua/C frames only — see
 /// [`WRAP_HELPER_LUA`] for the rationale.
@@ -113,9 +119,10 @@ pub fn wrap(lua: &Lua, raw: LuaFunction, name: &str, types: &[&str]) -> LuaResul
     wrap_fn.call(LuaMultiValue::from_vec(args))
 }
 
-/// `wrap` argument types for `gfx.text(text, x, y, color)`. `text` is
-/// `any`: numbers, booleans and nil print without a `tostring`.
-pub const GFX_TEXT_ARGS: &[&str] = &["any", "number", "number", "number"];
+/// `wrap` argument types for `gfx.text(text, x, y, color, alpha?)`.
+/// `text` is `any`: numbers, booleans and nil print without a
+/// `tostring`. `alpha` is optional, as on every plain draw call.
+pub const GFX_TEXT_ARGS: &[&str] = &["any", "number", "number", "number", "number?"];
 
 /// `wrap` argument types for `gfx.text_ex(text, x, y, scale, rotation,
 /// color, alpha)`. `text` is `any`, as for [`GFX_TEXT_ARGS`].
@@ -679,6 +686,42 @@ mod tests {
         );
     }
 
+    /// Plain draw calls take an optional trailing alpha (`"number?"`).
+    /// Omitted or nil reaches the raw fn as `None`; a number arrives as
+    /// `Some`; a wrong type is still rejected Lua-side by the wrapper.
+    #[test]
+    fn wrap_accepts_optional_trailing_alpha() {
+        let lua = Lua::new();
+        install_wrap_helper(&lua).unwrap();
+
+        let raw = lua
+            .create_function(|_, (_x, _c, a): (f32, i32, Option<f32>)| Ok(a.unwrap_or(-1.0)))
+            .unwrap();
+        let wrapped = wrap(&lua, raw, "test.px", &["number", "number", "number?"]).unwrap();
+        lua.globals().set("px", wrapped).unwrap();
+
+        let omitted: f32 = lua.load("return px(1, 2)").eval().unwrap();
+        assert_eq!(omitted, -1.0);
+        let nil: f32 = lua.load("return px(1, 2, nil)").eval().unwrap();
+        assert_eq!(nil, -1.0);
+        let half: f32 = lua.load("return px(1, 2, 0.5)").eval().unwrap();
+        assert_eq!(half, 0.5);
+
+        let err = lua
+            .load("px(1, 2, 'opaque')")
+            .exec()
+            .expect_err("a non-number alpha must be rejected");
+        let s = err.to_string();
+        assert!(
+            s.contains("test.px") && s.contains("argument #3") && s.contains("number expected"),
+            "expected wrap-style rejection of a bad alpha, got: {s}"
+        );
+
+        // Required args stay required.
+        let err = lua.load("px(1)").exec().expect_err("short call rejected");
+        assert!(err.to_string().contains("argument #2"));
+    }
+
     #[test]
     fn lua_string_param_accepts_non_utf8_without_error() {
         // Regression: `string.char(127+)` passed to a Rust callback used
@@ -725,10 +768,12 @@ mod tests {
         let gfx: LuaTable = lua.globals().get("gfx").unwrap();
         let sink = drawn.clone();
         let text = lua
-            .create_function(move |_, (s, _x, _y, _c): (LuaValue, f32, f32, i32)| {
-                sink.borrow_mut().push(text_arg(&s));
-                Ok(())
-            })
+            .create_function(
+                move |_, (s, _x, _y, _c, _a): (LuaValue, f32, f32, i32, Option<f32>)| {
+                    sink.borrow_mut().push(text_arg(&s));
+                    Ok(())
+                },
+            )
             .unwrap();
         gfx.set("text", wrap(&lua, text, "gfx.text", GFX_TEXT_ARGS).unwrap())
             .unwrap();
@@ -753,6 +798,7 @@ mod tests {
             gfx.text(false, 4, 4, gfx.COLOR_WHITE)
             gfx.text(nil, 4, 4, gfx.COLOR_WHITE)
             gfx.text("hi", 4, 4, gfx.COLOR_WHITE)
+            gfx.text("faded", 4, 4, gfx.COLOR_WHITE, 0.5)
             gfx.text_ex(1.5, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0)
             gfx.text_ex(true, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0)
             gfx.text_ex(nil, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0)
@@ -763,7 +809,7 @@ mod tests {
 
         assert_eq!(
             *drawn.borrow(),
-            ["10", "false", "nil", "hi", "1.5", "true", "nil"]
+            ["10", "false", "nil", "hi", "faded", "1.5", "true", "nil"]
         );
     }
 
@@ -939,47 +985,53 @@ mod tests {
             gfx.set("clear", scope.create_function(|_, _c: i32| Ok(()))?)?;
             gfx.set(
                 "rect",
-                scope.create_function(|_, _a: (f32, f32, f32, f32, i32)| Ok(()))?,
+                scope.create_function(|_, _a: (f32, f32, f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "rect_fill",
-                scope.create_function(|_, _a: (f32, f32, f32, f32, i32)| Ok(()))?,
+                scope.create_function(|_, _a: (f32, f32, f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "circ",
-                scope.create_function(|_, _a: (f32, f32, f32, i32)| Ok(()))?,
+                scope.create_function(|_, _a: (f32, f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "circ_fill",
-                scope.create_function(|_, _a: (f32, f32, f32, i32)| Ok(()))?,
+                scope.create_function(|_, _a: (f32, f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "line",
-                scope.create_function(|_, _a: (f32, f32, f32, f32, i32)| Ok(()))?,
+                scope.create_function(|_, _a: (f32, f32, f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "rect_ex",
-                scope.create_function(|_, _a: (f32, f32, f32, f32, f32, i32)| Ok(()))?,
+                scope
+                    .create_function(|_, _a: (f32, f32, f32, f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "circ_ex",
-                scope.create_function(|_, _a: (f32, f32, f32, f32, i32)| Ok(()))?,
+                scope.create_function(|_, _a: (f32, f32, f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "line_ex",
-                scope.create_function(|_, _a: (f32, f32, f32, f32, f32, i32)| Ok(()))?,
+                scope
+                    .create_function(|_, _a: (f32, f32, f32, f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "tri",
-                scope.create_function(|_, _a: (f32, f32, f32, f32, f32, f32, i32)| Ok(()))?,
+                scope.create_function(
+                    |_, _a: (f32, f32, f32, f32, f32, f32, i32, Option<f32>)| Ok(()),
+                )?,
             )?;
             gfx.set(
                 "tri_fill",
-                scope.create_function(|_, _a: (f32, f32, f32, f32, f32, f32, i32)| Ok(()))?,
+                scope.create_function(
+                    |_, _a: (f32, f32, f32, f32, f32, f32, i32, Option<f32>)| Ok(()),
+                )?,
             )?;
             gfx.set(
                 "text",
-                scope.create_function(|_, _a: (LuaString, f32, f32, i32)| Ok(()))?,
+                scope.create_function(|_, _a: (LuaString, f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "text_ex",
@@ -987,7 +1039,7 @@ mod tests {
             )?;
             gfx.set(
                 "spr",
-                scope.create_function(|_, _a: (i32, f32, f32)| Ok(()))?,
+                scope.create_function(|_, _a: (i32, f32, f32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "spr_ex",
@@ -996,7 +1048,8 @@ mod tests {
             )?;
             gfx.set(
                 "sspr",
-                scope.create_function(|_, _a: (f32, f32, f32, f32, f32, f32)| Ok(()))?,
+                scope
+                    .create_function(|_, _a: (f32, f32, f32, f32, f32, f32, Option<f32>)| Ok(()))?,
             )?;
             type SsprExArgs = (
                 f32,
@@ -1019,7 +1072,7 @@ mod tests {
             )?;
             gfx.set(
                 "px",
-                scope.create_function(|_, _a: (f32, f32, i32)| Ok(()))?,
+                scope.create_function(|_, _a: (f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
 
             let input: LuaTable = lua.globals().get("input")?;
@@ -1106,6 +1159,21 @@ mod tests {
                 gfx.sspr(0, 0, 16, 16, 10, 10)
                 gfx.sspr_ex(0, 0, 16, 16, 10, 10, 32, 32, true, false, 0, gfx.COLOR_RED, 0.5)
                 gfx.px(5, 5, gfx.COLOR_WHITE)
+                -- every plain draw call takes an optional trailing alpha
+                gfx.rect(10, 20, 30, 40, gfx.COLOR_RED, 0.5)
+                gfx.rect_fill(10, 20, 30, 40, gfx.COLOR_BLUE, 0.5)
+                gfx.circ(50, 50, 8, gfx.COLOR_GREEN, 0.5)
+                gfx.circ_fill(60, 60, 4, gfx.COLOR_YELLOW, 0.5)
+                gfx.line(0, 0, 100, 100, gfx.COLOR_WHITE, 0.5)
+                gfx.rect_ex(10, 20, 30, 40, 2, gfx.COLOR_RED, 0.5)
+                gfx.circ_ex(50, 50, 8, 2, gfx.COLOR_GREEN, 0.5)
+                gfx.line_ex(0, 0, 100, 100, 3, gfx.COLOR_WHITE, 0.5)
+                gfx.tri(10, 10, 30, 10, 20, 30, gfx.COLOR_RED, 0.5)
+                gfx.tri_fill(10, 10, 30, 10, 20, 30, gfx.COLOR_BLUE, 0.5)
+                gfx.text("hi", 0, 0, gfx.COLOR_WHITE, 0.5)
+                gfx.spr(1, 0, 0, 0.5)
+                gfx.sspr(0, 0, 16, 16, 10, 10, 0.5)
+                gfx.px(5, 5, gfx.COLOR_WHITE, 0.5)
                 local mw, mh = neko.measure_text("hello")
                 assert(type(mw) == "number" and type(mh) == "number")
                 assert(type(neko.elapsed) == "number")
