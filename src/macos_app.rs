@@ -80,7 +80,7 @@ pub fn stage_app_layout(
 /// - CFBundle{PackageType,Identifier} for identity.
 /// - CFBundlePackageType=APPL + Signature=???? to be recognized as an app.
 /// - CFBundleShortVersionString + CFBundleVersion are required by macOS.
-/// - LSMinimumSystemVersion=11.0 matches the macos-aarch64 release target.
+/// - LSMinimumSystemVersion=11.0 matches the universal macOS release target.
 /// - NSHighResolutionCapable so Retina backing-store kicks in (otherwise
 ///   raylib's framebuffer is upscaled by the OS and looks blurry).
 /// - CFBundleIconFile=AppIcon when `with_icon` is true, pointing at

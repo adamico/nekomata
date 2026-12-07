@@ -126,6 +126,7 @@ fn register_nekomata_measure_text(lua: &Lua, font: &'static Font) -> LuaResult<(
 /// sample/apply step. `Cell` is enough because Lua is single-threaded
 /// and the values are `Copy`. Bundled into a struct so the session
 /// only holds one field instead of four.
+#[derive(Clone)]
 struct InputBridge {
     /// Latest input snapshot. Refreshed at the top of every frame so
     /// `_update` and `_draw` see the same values.
@@ -193,6 +194,20 @@ fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
     let s = Rc::clone(&bridge.state);
     let mouse = lua.create_function(move |_, ()| Ok(s.get().mouse_position()))?;
     input.set("mouse", wrap(lua, mouse, "input.mouse", &[])?)?;
+
+    let s = Rc::clone(&bridge.state);
+    let mouse_over = lua.create_function(move |_, (x, y, w, h): (f32, f32, f32, f32)| {
+        Ok(s.get().mouse_over(x, y, w, h))
+    })?;
+    input.set(
+        "mouse_over",
+        wrap(
+            lua,
+            mouse_over,
+            "input.mouse_over",
+            &["number", "number", "number", "number"],
+        )?,
+    )?;
 
     let s = Rc::clone(&bridge.state);
     let mouse_held =
@@ -831,6 +846,158 @@ fn read_config(lua: &Lua, last_error: &mut Option<String>) -> Config {
     Config::read_from_lua(lua, Some(last_error))
 }
 
+/// Engine-owned handles the Lua API closures share with the **session**.
+/// Built once, from the project's `_config`, by whoever drives
+/// `build_game`: the session opens the window and audio device behind
+/// them; tests use `EngineLink::headless`. They outlive any one game Lua
+/// state, so the same link can be handed to a fresh VM.
+#[derive(Clone)]
+struct EngineLink {
+    /// Font behind `neko.measure_text`. `None` keeps the zero-size stub
+    /// `setup_api` installs (no window means no font to measure with).
+    user_font: Option<&'static Font>,
+    input: InputBridge,
+    game_id: crate::game_id::GameId,
+    music: Rc<std::cell::RefCell<MusicLibrary<'static>>>,
+    shader: Rc<std::cell::RefCell<ShaderManager>>,
+    effects: Rc<std::cell::RefCell<Effects>>,
+    menu_items: crate::menu_items::MenuItemStore,
+    fullscreen: Rc<std::cell::Cell<bool>>,
+    quit_requested: Rc<std::cell::Cell<bool>>,
+}
+
+impl EngineLink {
+    /// A link with no window, no font and no audio device behind it.
+    /// Every API still registers; calls that need a device are no-ops.
+    #[cfg(test)]
+    fn headless(game_id: crate::game_id::GameId) -> Self {
+        Self {
+            user_font: None,
+            input: InputBridge::new(),
+            game_id,
+            music: Rc::new(std::cell::RefCell::new(MusicLibrary::empty())),
+            shader: Rc::new(std::cell::RefCell::new(ShaderManager::new())),
+            effects: Rc::new(std::cell::RefCell::new(Effects::new())),
+            menu_items: crate::menu_items::new_store(),
+            fullscreen: Rc::new(std::cell::Cell::new(false)),
+            quit_requested: Rc::new(std::cell::Cell::new(false)),
+        }
+    }
+}
+
+/// A game's Lua state, ready to run: the script is loaded, `_config`
+/// read, every engine API registered, and `_init` called.
+struct GameLua {
+    lua: Lua,
+    config: Config,
+    link: EngineLink,
+    /// First script error from loading, `_config` or `_init`, for the
+    /// on-screen overlay. Script errors never fail the build.
+    last_error: Option<String>,
+}
+
+/// Turns a **project** into a ready game, with no window and no audio
+/// device of its own: creates the Lua VM, installs the runtime Lua,
+/// `require` and the data readers, loads the main script through the
+/// VFS, reads `_config`, asks `link` for the engine handles that config
+/// calls for, registers every remaining engine API against them, and
+/// calls `_init`.
+///
+/// `link` runs between `_config` and `_init`. The session uses it to open
+/// the window sized from the config; it must also have seeded anything
+/// `_init` reads (input snapshot, loaded music).
+///
+/// **Live reload** does not come through here: it re-executes the chunk
+/// in the existing VM so game state survives.
+fn build_game(
+    vfs: &Rc<dyn VirtualFs>,
+    dev: bool,
+    link: impl FnOnce(&Config) -> crate::Result<EngineLink>,
+) -> crate::Result<GameLua> {
+    // Unsafe mode opens the full standard library, including `debug`.
+    // User scripts (logging, traceback rendering, third-party debuggers
+    // like debugger.lua) rely on it. mlua's safe mode refuses to load
+    // `debug` because its setupvalue/setlocal/sethook surface lets Lua
+    // corrupt host state; Nekomata treats game scripts as trusted, so the
+    // tradeoff lands on the dev-ergonomics side.
+    let lua = unsafe { Lua::unsafe_new() };
+    // Use incremental garbage collection. Generational let the heap grow
+    // unbounded under per-frame allocation, so lua_close at exit would have
+    // to sweep multi-GiB of dead objects and stalled for minutes.
+    //
+    // Pass Lua 5.5's own defaults explicitly (`LUAI_GCPAUSE` 250 /
+    // `LUAI_GCMUL` 200 / `LUAI_GCSTEPSIZE` ~11 KB). Earlier Lua versions
+    // treated `0` as "skip this param, keep the default", but Lua 5.5
+    // unconditionally writes each value via `LUA_GCPARAM`, so `(0, 0, 0)`
+    // collapses the pause threshold to 0% and makes the collector
+    // re-scan the whole heap on every allocation, visible as a ~3x
+    // framerate drop in allocation-heavy games.
+    lua.gc_inc(GC_PAUSE, GC_STEPMUL, GC_STEPSIZE);
+    setup_api(&lua, dev)?;
+    install_require(&lua, vfs.clone())
+        .map_err(|e| crate::Error::Cli(format!("installing require: {e}")))?;
+    // Register data readers before `load_script` so the chunk's
+    // top-level code can call `neko.read_json` / `neko.read_text`
+    // (the recommended pattern, since top-level reads re-execute
+    // on hot reload). The save API registers later because it needs
+    // the game_id resolved out of `_config()`, which requires the
+    // script to already be loaded.
+    register_data_api(&lua, vfs.clone()).map_err(|e| {
+        crate::Error::Cli(format!("registering neko.read_json / neko.read_text: {e}"))
+    })?;
+
+    let mut last_error: Option<String> = None;
+    record_err(
+        &mut last_error,
+        "initial load",
+        load_script(&lua, vfs.as_ref()),
+    );
+    let config = read_config(&lua, &mut last_error);
+
+    let link = link(&config)?;
+    register_engine_apis(&lua, &link, &config)?;
+
+    if let Ok(init) = lua.globals().get::<LuaFunction>("_init") {
+        record_err(&mut last_error, "_init", init.call::<()>(()));
+    }
+
+    Ok(GameLua {
+        lua,
+        config,
+        link,
+        last_error,
+    })
+}
+
+/// Registers the engine APIs that close over `link`'s handles, and
+/// mirrors the configured game size into `neko.GAME_W` / `GAME_H` /
+/// `SPRITE_SIZE` (the api setup seeded defaults). Per-frame `gfx.*` /
+/// `sfx.*` closures aren't here; they re-register via `lua.scope`.
+fn register_engine_apis(lua: &Lua, link: &EngineLink, config: &Config) -> crate::Result<()> {
+    fn ctx(what: &'static str) -> impl FnOnce(LuaError) -> crate::Error {
+        move |e| crate::Error::Cli(format!("registering {what}: {e}"))
+    }
+    if let Some(font) = link.user_font {
+        register_nekomata_measure_text(lua, font).map_err(ctx("neko.measure_text"))?;
+    }
+    register_input_api(lua, &link.input).map_err(ctx("input.* API"))?;
+    register_save_api(lua, link.game_id.clone()).map_err(ctx("neko.save / neko.load"))?;
+    register_music_api(lua, &link.music).map_err(ctx("music.* API"))?;
+    register_synth_api(lua).map_err(ctx("synth.* API"))?;
+    register_pattern_api(lua).map_err(ctx("pattern API"))?;
+    register_shader_api(lua, &link.shader).map_err(ctx("gfx.shader_* API"))?;
+    register_effect_api(lua, &link.effects).map_err(ctx("effect.* API"))?;
+    crate::menu_items::register_api(lua, &link.menu_items).map_err(ctx("neko.menu_item"))?;
+    register_fullscreen_api(lua, &link.fullscreen).map_err(ctx("neko.toggle_fullscreen"))?;
+    register_quit_api(lua, &link.quit_requested).map_err(ctx("neko.quit"))?;
+
+    let neko: LuaTable = lua.globals().get("neko")?;
+    neko.set("GAME_W", config.resolution.w)?;
+    neko.set("GAME_H", config.resolution.h)?;
+    neko.set("SPRITE_SIZE", config.sprite_size)?;
+    Ok(())
+}
+
 /// All long-lived session state. Constructed once, frame() called once per
 /// iteration. Owning everything (rather than holding references) lets us
 /// pass a stable pointer to emscripten_set_main_loop_arg.
@@ -1024,48 +1191,134 @@ impl Session {
 
         let reload = dev && vfs.supports_reload();
 
-        // Unsafe mode opens the full standard library, including `debug`.
-        // User scripts (logging, traceback rendering, third-party debuggers
-        // like debugger.lua) rely on it. mlua's safe mode refuses to load
-        // `debug` because its setupvalue/setlocal/sethook surface lets Lua
-        // corrupt host state; Nekomata treats game scripts as trusted, so the
-        // tradeoff lands on the dev-ergonomics side.
-        let lua = unsafe { Lua::unsafe_new() };
-        // Use incremental garbage collection. Generational let the heap grow
-        // unbounded under per-frame allocation, so lua_close at exit would have
-        // to sweep multi-GiB of dead objects and stalled for minutes.
-        //
-        // Pass Lua 5.5's own defaults explicitly (`LUAI_GCPAUSE` 250 /
-        // `LUAI_GCMUL` 200 / `LUAI_GCSTEPSIZE` ~11 KB). Earlier Lua versions
-        // treated `0` as "skip this param, keep the default", but Lua 5.5
-        // unconditionally writes each value via `LUA_GCPARAM`, so `(0, 0, 0)`
-        // collapses the pause threshold to 0% and makes the collector
-        // re-scan the whole heap on every allocation, visible as a ~3x
-        // framerate drop in allocation-heavy games.
-        lua.gc_inc(GC_PAUSE, GC_STEPMUL, GC_STEPSIZE);
-        setup_api(&lua, dev)?;
-        install_require(&lua, vfs.clone())
-            .map_err(|e| crate::Error::Cli(format!("installing require: {e}")))?;
-        // Register data readers before `load_script` so the chunk's
-        // top-level code can call `neko.read_json` / `neko.read_text`
-        // (the recommended pattern, since top-level reads re-execute
-        // on hot reload). `register_save_api` registers later because
-        // it needs the game_id resolved out of `_config()`, which
-        // requires the script to already be loaded.
-        register_data_api(&lua, vfs.clone()).map_err(|e| {
-            crate::Error::Cli(format!("registering neko.read_json / neko.read_text: {e}"))
+        // The window, GPU resources and audio device open inside the link
+        // callback: the window is sized from `_config`, and `_init` needs
+        // them (input snapshot, `neko.measure_text` font, loaded music).
+        let mut boot: Option<Boot> = None;
+        let GameLua {
+            lua,
+            config,
+            link,
+            last_error,
+        } = build_game(&vfs, dev, |config| {
+            let (opened, link) = Boot::open(&vfs, config)?;
+            boot = Some(opened);
+            Ok(link)
         })?;
+        let Boot {
+            rt,
+            sprites,
+            font,
+            palette_mtime,
+            audio,
+            sfx,
+            settings,
+            keymap,
+            pad_map,
+            axis_edges,
+            #[cfg(not(target_os = "emscripten"))]
+            capture_prefix,
+            thread,
+            rl,
+        } = boot.expect("build_game calls the link callback before returning Ok");
+        let EngineLink {
+            user_font,
+            input: input_bridge,
+            game_id,
+            music,
+            shader,
+            effects,
+            menu_items,
+            fullscreen: fullscreen_state,
+            quit_requested: lua_quit_requested,
+        } = link;
 
-        let mut last_error: Option<String> = None;
+        let update: Option<LuaFunction> = lua.globals().get("_update").ok();
+        let draw: Option<LuaFunction> = lua.globals().get("_draw").ok();
+        // Baseline against every project .lua file so the first frame
+        // doesn't spuriously reload just because a sibling module's mtime
+        // is newer than main.lua's.
+        let last_modified = vfs.freshest_lua_mtime();
+        let last_data_mtime = vfs.freshest_data_mtime();
 
-        record_err(
-            &mut last_error,
-            "initial load",
-            load_script(&lua, vfs.as_ref()),
-        );
+        Ok(Self {
+            rt,
+            sprites,
+            font,
+            user_font: user_font.unwrap_or(font),
+            lua,
+            update,
+            draw,
+            screen_pixels: None,
+            audio,
+            sfx,
+            music,
+            last_error,
+            last_modified,
+            last_data_mtime,
+            palette_mtime,
+            show_fps: false,
+            config,
+            elapsed: 0.0,
+            effects,
+            last_clear: std::cell::Cell::new(0),
+            pause: PauseMenu::new(),
+            input_bridge,
+            gamepad_probe: input::GamepadProbe::new(),
+            axis_edges,
+            input_swallow: input::InputSwallow::new(),
+            #[cfg(not(target_os = "emscripten"))]
+            recorder: Recorder::for_mode(dev),
+            // Captures (gifs + screenshots) land in the user's
+            // Downloads dir. Print the absolute path on save so a dev
+            // running from a project dir can still locate the file.
+            #[cfg(not(target_os = "emscripten"))]
+            captures_dir: crate::capture::default_captures_dir(),
+            #[cfg(not(target_os = "emscripten"))]
+            capture_prefix,
+            settings,
+            keymap,
+            pad_map,
+            menu_items,
+            fullscreen_state,
+            lua_quit_requested,
+            game_id,
+            should_quit: false,
+            dev,
+            shader,
+            vfs,
+            reload,
+            diag: crate::diag::Sampler::new(),
+            thread,
+            rl,
+        })
+    }
+}
 
-        let config = read_config(&lua, &mut last_error);
+/// What `Session::new` opens once `_config` is known: the window, its
+/// GPU resources, the audio device, and the per-game settings and input
+/// maps. Handed back to the session after `build_game` returns.
+struct Boot {
+    rt: RenderTexture2D,
+    sprites: SpriteSheet,
+    font: &'static Font,
+    palette_mtime: Option<SystemTime>,
+    audio: Option<&'static RaylibAudio>,
+    sfx: SfxLibrary<'static>,
+    settings: crate::settings::Settings,
+    keymap: crate::keymap::Keymap,
+    pad_map: crate::pad_map::PadMap,
+    axis_edges: input::AxisEdgeTracker,
+    #[cfg(not(target_os = "emscripten"))]
+    capture_prefix: String,
+    thread: RaylibThread,
+    rl: RaylibHandle,
+}
 
+impl Boot {
+    /// Opens everything the game's engine APIs close over, sized from
+    /// `config`, and returns those handles as an `EngineLink`.
+    fn open(vfs: &Rc<dyn VirtualFs>, config: &Config) -> crate::Result<(Self, EngineLink)> {
         // Resolve game_id and load settings before the window opens
         // so the fullscreen state can be applied immediately after
         // `builder.build()`. Doing the toggle later (after audio /
@@ -1193,15 +1446,6 @@ impl Session {
             .load_render_texture(&thread, res.w as u32, res.h as u32)
             .unwrap();
 
-        // Mirror the resolved dims into the Lua side immediately so
-        // `_init` reads the correct `neko.GAME_W` / `GAME_H`. The api
-        // setup seeded defaults; this writes the active values.
-        if let Ok(nekomata_tbl) = lua.globals().get::<LuaTable>("nekomata") {
-            let _ = nekomata_tbl.set("GAME_W", res.w);
-            let _ = nekomata_tbl.set("GAME_H", res.h);
-            let _ = nekomata_tbl.set("SPRITE_SIZE", config.sprite_size);
-        }
-
         // Load the font before `_init` runs so we can register
         // `neko.measure_text` against a leaked `&'static Font`. That
         // makes the function callable from any callback (including
@@ -1220,9 +1464,6 @@ impl Session {
             Some(f) => &*Box::leak(Box::new(f)),
             None => font,
         };
-
-        register_nekomata_measure_text(&lua, user_font)
-            .map_err(|e| crate::Error::Cli(format!("registering neko.measure_text: {e}")))?;
 
         let input_bridge = InputBridge::new();
         let mut axis_edges = input::AxisEdgeTracker::new();
@@ -1247,17 +1488,10 @@ impl Session {
         // stick already past the deadzone at boot would fire a spurious
         // press on frame 1).
         axis_edges.snapshot(&rl);
-        register_input_api(&lua, &input_bridge)
-            .map_err(|e| crate::Error::Cli(format!("registering input.* API: {e}")))?;
 
-        // Clone for session retain (mute toggle and fullscreen
-        // toggle write settings back under this id) before handing
-        // ownership to `register_save_api`. Capture filename prefix
-        // is derived from the same id so saves and captures share a
-        // name (e.g. `snake-...gif`).
-        let game_id = resolved_game_id.clone();
-        register_save_api(&lua, resolved_game_id)
-            .map_err(|e| crate::Error::Cli(format!("registering neko.save / neko.load: {e}")))?;
+        // Save data, settings and captures all key off this one id
+        // (e.g. `snake-...gif`).
+        let game_id = resolved_game_id;
 
         // Audio and the music library load before `_init` so games can
         // call `music.play` / `music.loop` from `_init` (e.g. start a
@@ -1283,8 +1517,6 @@ impl Session {
         sfx.set_volume(settings.sfx_volume);
         music.set_volume(settings.music_volume);
         let music = Rc::new(std::cell::RefCell::new(music));
-        register_music_api(&lua, &music)
-            .map_err(|e| crate::Error::Cli(format!("registering music.* API: {e}")))?;
 
         // Attach the synth mixer's master processor once the device is up
         // (on web the same callback fires on the Web-Audio backend).
@@ -1295,95 +1527,41 @@ impl Session {
         }
         crate::audio_engine::engine().set_sfx_volume(settings.sfx_volume);
         crate::audio_engine::engine().set_music_volume(settings.music_volume);
-        register_synth_api(&lua)
-            .map_err(|e| crate::Error::Cli(format!("registering synth.* API: {e}")))?;
-        register_pattern_api(&lua)
-            .map_err(|e| crate::Error::Cli(format!("registering pattern API: {e}")))?;
 
-        let shader = Rc::new(std::cell::RefCell::new(ShaderManager::new()));
-        register_shader_api(&lua, &shader)
-            .map_err(|e| crate::Error::Cli(format!("registering gfx.shader_* API: {e}")))?;
-
-        let effects = Rc::new(std::cell::RefCell::new(Effects::new()));
-        register_effect_api(&lua, &effects)
-            .map_err(|e| crate::Error::Cli(format!("registering effect.* API: {e}")))?;
-
-        let menu_items = crate::menu_items::new_store();
-        crate::menu_items::register_api(&lua, &menu_items)
-            .map_err(|e| crate::Error::Cli(format!("registering neko.menu_item: {e}")))?;
-
-        let fullscreen_state = Rc::new(std::cell::Cell::new(settings.fullscreen));
-        register_fullscreen_api(&lua, &fullscreen_state)
-            .map_err(|e| crate::Error::Cli(format!("registering neko.toggle_fullscreen: {e}")))?;
-
-        let lua_quit_requested = Rc::new(std::cell::Cell::new(false));
-        register_quit_api(&lua, &lua_quit_requested)
-            .map_err(|e| crate::Error::Cli(format!("registering neko.quit: {e}")))?;
-
-        if let Ok(init) = lua.globals().get::<LuaFunction>("_init") {
-            record_err(&mut last_error, "_init", init.call::<()>(()));
-        }
-        let update: Option<LuaFunction> = lua.globals().get("_update").ok();
-        let draw: Option<LuaFunction> = lua.globals().get("_draw").ok();
-        // Baseline against every project .lua file so the first frame
-        // doesn't spuriously reload just because a sibling module's mtime
-        // is newer than main.lua's.
-        let last_modified = vfs.freshest_lua_mtime();
-        let last_data_mtime = vfs.freshest_data_mtime();
-
-        Ok(Self {
-            rt,
-            sprites,
-            font,
-            user_font,
-            lua,
-            update,
-            draw,
-            screen_pixels: None,
-            audio,
-            sfx,
-            music,
-            last_error,
-            last_modified,
-            last_data_mtime,
-            palette_mtime,
-            show_fps: false,
-            config,
-            elapsed: 0.0,
-            effects,
-            last_clear: std::cell::Cell::new(0),
-            pause: PauseMenu::new(),
-            input_bridge,
-            gamepad_probe: input::GamepadProbe::new(),
-            axis_edges,
-            input_swallow: input::InputSwallow::new(),
-            #[cfg(not(target_os = "emscripten"))]
-            recorder: Recorder::for_mode(dev),
-            // Captures (gifs + screenshots) land in the user's
-            // Downloads dir. Print the absolute path on save so a dev
-            // running from a project dir can still locate the file.
-            #[cfg(not(target_os = "emscripten"))]
-            captures_dir: crate::capture::default_captures_dir(),
-            #[cfg(not(target_os = "emscripten"))]
-            capture_prefix,
-            settings,
-            keymap,
-            pad_map,
-            menu_items,
-            fullscreen_state,
-            lua_quit_requested,
+        let link = EngineLink {
+            user_font: Some(user_font),
+            input: input_bridge,
             game_id,
-            should_quit: false,
-            dev,
-            shader,
-            vfs,
-            reload,
-            diag: crate::diag::Sampler::new(),
-            thread,
-            rl,
-        })
+            music,
+            shader: Rc::new(std::cell::RefCell::new(ShaderManager::new())),
+            effects: Rc::new(std::cell::RefCell::new(Effects::new())),
+            menu_items: crate::menu_items::new_store(),
+            fullscreen: Rc::new(std::cell::Cell::new(settings.fullscreen)),
+            quit_requested: Rc::new(std::cell::Cell::new(false)),
+        };
+        Ok((
+            Self {
+                rt,
+                sprites,
+                font,
+                palette_mtime,
+                audio,
+                sfx,
+                settings,
+                keymap,
+                pad_map,
+                axis_edges,
+                #[cfg(not(target_os = "emscripten"))]
+                capture_prefix,
+                thread,
+                rl,
+            },
+            link,
+        ))
     }
+}
 
+impl Session {
     /// Runs a single frame. Returns false when the user has closed the
     /// window (only meaningful on native — browsers handle close themselves).
     fn frame(&mut self) -> bool {
@@ -1471,11 +1649,11 @@ impl Session {
         }
 
         // Bump elapsed and mirror it into Lua before _update sees the
-        // frame. Best-effort: if the Lua side has clobbered `nekomata`
+        // frame. Best-effort: if the Lua side has clobbered `neko`
         // somehow, don't tear down the session over it.
         self.elapsed += dt as f64;
-        if let Ok(nekomata_tbl) = self.lua.globals().get::<LuaTable>("nekomata") {
-            let _ = nekomata_tbl.set("elapsed", self.elapsed);
+        if let Ok(neko) = self.lua.globals().get::<LuaTable>("neko") {
+            let _ = neko.set("elapsed", self.elapsed);
         }
 
         if self.pause.just_opened() {
@@ -2883,6 +3061,57 @@ mod tests {
         assert!(flag.get());
     }
 
+    /// `input.mouse_over(x, y, w, h)` checks a game-space rectangle
+    /// against the sampled mouse position: the left/top edges are
+    /// inside, the right/bottom edges (`x + w`, `y + h`) are outside.
+    #[test]
+    fn input_mouse_over_checks_rect_against_mouse() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let bridge = InputBridge::new();
+        bridge
+            .state
+            .set(input::InputState::with_mouse_for_test(50, 40, true));
+        register_input_api(&lua, &bridge).unwrap();
+        lua.load(
+            r#"
+            -- inside
+            assert(input.mouse_over(40, 30, 20, 20) == true)
+            assert(input.mouse_over(0, 0, 320, 180) == true)
+            -- outside
+            assert(input.mouse_over(0, 0, 10, 10) == false)
+            assert(input.mouse_over(60, 30, 20, 20) == false)
+            -- on the edges: top-left inclusive, bottom-right exclusive
+            assert(input.mouse_over(50, 40, 1, 1) == true)
+            assert(input.mouse_over(30, 20, 20, 20) == false)
+            assert(input.mouse_over(30, 20, 21, 21) == true)
+            -- zero-size rect contains nothing
+            assert(input.mouse_over(50, 40, 0, 0) == false)
+            -- non-number arguments are a Lua error, not a crash
+            assert(not pcall(input.mouse_over, "a", 0, 1, 1))
+            assert(not pcall(input.mouse_over, 0, 0, 1))
+            "#,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    /// With the cursor outside the window raylib keeps reporting the
+    /// last in-window position, so `mouse_over` must say false there.
+    #[test]
+    fn input_mouse_over_is_false_when_cursor_off_window() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let bridge = InputBridge::new();
+        bridge
+            .state
+            .set(input::InputState::with_mouse_for_test(50, 40, false));
+        register_input_api(&lua, &bridge).unwrap();
+        lua.load("assert(input.mouse_over(0, 0, 320, 180) == false)")
+            .exec()
+            .unwrap();
+    }
+
     #[test]
     fn config_returns_title_field() {
         let lua = Lua::new();
@@ -3009,5 +3238,134 @@ mod tests {
         let mut err = None;
         let _ = read_config(&lua, &mut err);
         assert!(err.is_some());
+    }
+
+    /// An in-memory **project**: each `(path, source)` pair becomes a
+    /// bundle file, served through the same VFS a shipped game uses.
+    fn project(files: &[(&str, &str)]) -> Rc<dyn VirtualFs> {
+        let mut bundle = crate::bundle::Bundle::new();
+        for (path, src) in files {
+            bundle.insert(*path, src.as_bytes().to_vec());
+        }
+        Rc::new(crate::vfs::BundleBacked::new(bundle))
+    }
+
+    /// A link with no window and no audio device behind it.
+    fn headless_link(_config: &Config) -> crate::Result<EngineLink> {
+        Ok(EngineLink::headless(crate::game_id::GameId::resolve(
+            Some("com.nekomata.test"),
+            None,
+            None,
+        )))
+    }
+
+    #[test]
+    fn build_game_runs_config_then_init() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            Calls = {}
+            function _config()
+              table.insert(Calls, "config")
+              return { game_width = 200, game_height = 100 }
+            end
+            function _init()
+              table.insert(Calls, "init")
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        let calls: Vec<String> = game.lua.load("return Calls").eval().unwrap();
+        assert_eq!(calls, vec!["config", "init"]);
+    }
+
+    #[test]
+    fn build_game_hands_the_config_to_the_link_before_init() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _config() return { game_width = 200, game_height = 100 } end
+            function _init() Seen = { neko.GAME_W, neko.GAME_H } end
+            "#,
+        )]);
+        let mut linked_width = None;
+        let game = build_game(&vfs, false, |config| {
+            linked_width = Some(config.resolution.w);
+            headless_link(config)
+        })
+        .unwrap();
+        assert_eq!(linked_width, Some(200.0));
+        assert_eq!(game.config.resolution.w, 200.0);
+        let seen: Vec<f32> = game.lua.load("return Seen").eval().unwrap();
+        assert_eq!(seen, vec![200.0, 100.0], "_init reads the configured size");
+    }
+
+    #[test]
+    fn build_game_registers_every_api_before_init() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init()
+              Present = {}
+              local function has(path)
+                local v = _G
+                for part in path:gmatch("[^.]+") do
+                  v = v and v[part]
+                end
+                if v ~= nil then table.insert(Present, path) end
+              end
+              for _, p in ipairs({
+                "gfx", "input", "sfx", "music", "synth", "pattern", "effect",
+                "neko", "util",
+                "input.pressed", "music.play", "synth.sfx", "pattern.play",
+                "effect.flash", "neko.menu_item", "neko.save", "neko.load",
+                "neko.read_json", "neko.measure_text", "neko.toggle_fullscreen",
+                "neko.quit", "util.clamp",
+              }) do has(p) end
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        let present: Vec<String> = game.lua.load("return Present").eval().unwrap();
+        assert_eq!(present.len(), 22, "missing from _init: {present:?}");
+    }
+
+    #[test]
+    fn build_game_loads_main_and_its_modules_through_the_vfs() {
+        let vfs = project(&[
+            ("main.lua", r#"Player = require("player")"#),
+            ("player.lua", "return { hp = 3 }"),
+        ]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        let hp: i32 = game.lua.load("return Player.hp").eval().unwrap();
+        assert_eq!(hp, 3);
+    }
+
+    #[test]
+    fn build_game_records_script_errors_instead_of_failing() {
+        let vfs = project(&[("main.lua", r#"function _init() error("boom") end"#)]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        let err = game.last_error.expect("_init error recorded");
+        assert!(err.starts_with("_init: "), "got: {err}");
+        assert!(err.contains("boom"), "got: {err}");
+    }
+
+    #[test]
+    fn build_game_without_main_records_the_load_error() {
+        let vfs = project(&[]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        let err = game.last_error.expect("load error recorded");
+        assert!(err.starts_with("initial load: "), "got: {err}");
+    }
+
+    #[test]
+    fn build_game_passes_dev_mode_to_the_api() {
+        let vfs = project(&[("main.lua", "")]);
+        let game = build_game(&vfs, true, headless_link).unwrap();
+        let dev: bool = game.lua.load("return neko.IS_DEV").eval().unwrap();
+        assert!(dev);
     }
 }
