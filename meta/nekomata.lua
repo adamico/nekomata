@@ -244,8 +244,8 @@ function gfx.sspr_ex(sx, sy, sw, sh, dx, dy, dw, dh, flip_x, flip_y, rotation, t
 ---Activates a post-process fragment shader. Loads `shaders/<name>.fs`
 ---(and optional `<name>.vs`) and runs it as the final pass when the
 ---game render target is blitted to the window. Pass nil to clear.
----On web the loader prefers `<name>_es.fs` (GLSL ES 100); on desktop
----it prefers `<name>.fs` (GLSL 330). Shader source live-reloads on
+---On GLES targets (web, Linux ARM) the loader prefers `<name>_es.fs`
+---(GLSL ES 100); on desktop GL it prefers `<name>.fs` (GLSL 330). Shader source live-reloads on
 ---save in `nekomata dev`.
 ---@param name string|nil  shader name (file stem under `shaders/`), or nil to clear
 function gfx.shader_set(name) end

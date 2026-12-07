@@ -226,7 +226,8 @@ Runs on every push to `main` and every pull request. Jobs:
   runs.
 - `check`: matrix of Linux (`ubuntu-22.04`, `ubuntu-22.04-arm`), macOS
   (`macos-15`), and Windows (`windows-2022`). Runs fmt, clippy, tests, and a
-  release build. Uploads the binary as an artifact.
+  release build (plus a `--features gles` build on `ubuntu-22.04-arm`).
+  Uploads the binary as an artifact.
 - `web`: builds the emscripten wasm runtime. Uploads `nekomata.js` and
   `nekomata.wasm`.
 - `ci-ok` (check name `ci ok`): passes when every other job succeeded or was
@@ -336,6 +337,13 @@ published version nor the upcoming version (yet).
   Binaries should run on Debian 12+, RHEL 9+, Fedora, Arch, openSUSE Leap 15.4+.
 - The Linux aarch64 runner is `ubuntu-22.04-arm`, GitHub's free arm64 Linux
   runner. Same glibc floor as the x86_64 build.
+- The Linux aarch64 release is built with the `gles` cargo feature
+  (`cargo build --release --features gles`), which builds sola-raylib against
+  OpenGL ES 2.0 instead of desktop GL 3.3 so it runs on boards whose drivers
+  lack GL 3.3 (Raspberry Pi and other ARM SBCs). It needs `libgles-dev`,
+  `libglvnd-dev` and `libegl-dev`. A `gles` build loads `_es.fs` shaders first,
+  like the web build. CI's `ubuntu-22.04-arm` job builds it too; every other
+  target uses desktop GL.
 - `macos-15` is Apple Silicon. No Intel mac binary is produced.
 
 ## Web Build (wasm32-unknown-emscripten) Notes
