@@ -80,16 +80,15 @@ under `examples/` follows them. Full rationale in `DEVELOPING.md`.
 
 ### Issue tracker
 
-Local markdown under `.scratch/<feature>/` (PRDs + issues), tracked in this repo. See `docs/agents/issue-tracker.md`.
+GitHub Issues on `adamico/nekomata`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
-Five canonical roles recorded as a `Status:` line in each issue file: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
-Single-context: one `GLOSSARY.md` + `docs/adr/` at the repo root. `GLOSSARY.md`,
-`docs/adr/`, and `.scratch/` are tracked directly in this repo. See
+Single-context: one `GLOSSARY.md` + `docs/adr/` at the repo root. See
 `docs/agents/domain.md`.
 
 <!-- rtk-instructions v2 -->
