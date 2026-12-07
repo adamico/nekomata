@@ -89,7 +89,8 @@ impl Target {
 
 /// GitHub Releases page for the canonical project. Override at runtime
 /// with `NEKOMATA_TEMPLATE_BASE` for forks, mirrors, or air-gapped registries.
-pub const DEFAULT_TEMPLATE_BASE: &str = "https://github.com/adamico/nekomata/releases/download";
+pub const DEFAULT_TEMPLATE_BASE: &str =
+    "https://github.com/nekomata-engine/nekomata/releases/download";
 
 pub fn template_base() -> String {
     std::env::var("NEKOMATA_TEMPLATE_BASE").unwrap_or_else(|_| DEFAULT_TEMPLATE_BASE.to_string())

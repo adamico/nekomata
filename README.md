@@ -8,7 +8,7 @@ Forked from [usagi](https://github.com/brettchalupa/usagi) (Unlicense).
 
 - **Manual:** [`README_DEV.md`](README_DEV.md) (install, Lua API, export, tools)
 - **Changes:** [`CHANGELOG.md`](CHANGELOG.md)
-- **Releases:** [GitHub Releases](https://github.com/adamico/nekomata/releases/latest)
+- **Releases:** [GitHub Releases](https://github.com/nekomata-engine/nekomata/releases/latest)
 
 ## Build & run
 

@@ -1,4 +1,4 @@
-<img alt="Nekomata Engine logo - Rapid 2D Prototyping" src="https://raw.githubusercontent.com/adamico/nekomata/main/docs/images/card-logo.png" />
+<img alt="Nekomata Engine logo - Rapid 2D Prototyping" src="https://raw.githubusercontent.com/nekomata-engine/nekomata/main/docs/images/card-logo.png" />
 
 # Nekomata - Simple 2D Game Engine for Rapid Prototyping
 
@@ -6,20 +6,20 @@ Nekomata is a 2D game engine for making pixel art games in **Lua** 5.5. It featu
 live reload, single-command cross-platform export, and a pause menu with input
 remapping built in.
 
-**Links:** [GitHub](https://github.com/adamico/nekomata)
+**Links:** [GitHub](https://github.com/nekomata-engine/nekomata)
 
 ## Install
 
 **Linux, macOS:**
 
 ```sh
-curl -fsSL https://github.com/adamico/nekomata/raw/main/scripts/install.sh | sh
+curl -fsSL https://github.com/nekomata-engine/nekomata/raw/main/scripts/install.sh | sh
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-irm https://github.com/adamico/nekomata/raw/main/scripts/install.ps1 | iex
+irm https://github.com/nekomata-engine/nekomata/raw/main/scripts/install.ps1 | iex
 ```
 
 The installer fetches the latest release from GitHub, verifies its SHA-256
@@ -27,13 +27,13 @@ checksum, installs `nekomata` to `~/.neko/bin/` (or `%USERPROFILE%\.neko\bin\` o
 Windows), and adds it to `PATH`.
 
 Manual download:
-[GitHub Releases](https://github.com/adamico/nekomata/releases/latest)
+[GitHub Releases](https://github.com/nekomata-engine/nekomata/releases/latest)
 
 Latest release: **v1.2.0**.
 
-[View the changelog.](https://github.com/adamico/nekomata/blob/main/CHANGELOG.md)
+[View the changelog.](https://github.com/nekomata-engine/nekomata/blob/main/CHANGELOG.md)
 
-![Rotating cube demo](https://raw.githubusercontent.com/adamico/nekomata/main/docs/images/demo.gif)
+![Rotating cube demo](https://raw.githubusercontent.com/nekomata-engine/nekomata/main/docs/images/demo.gif)
 
 ## Features
 
@@ -52,7 +52,7 @@ Latest release: **v1.2.0**.
 
 Bring your own sound effects, sprite editor, and music tools.
 
-![Menu preview showing Continue, Settings, Clear Save Data, Reset Game, and Quit options](https://raw.githubusercontent.com/adamico/nekomata/main/docs/images/menu.png)
+![Menu preview showing Continue, Settings, Clear Save Data, Reset Game, and Quit options](https://raw.githubusercontent.com/nekomata-engine/nekomata/main/docs/images/menu.png)
 
 ## Hello, Nekomata
 
@@ -87,7 +87,7 @@ touch `main.lua`.
 
 ## Feedback and Issues
 
-Open a [GitHub issue](https://github.com/adamico/nekomata/issues/new/choose)
+Open a [GitHub issue](https://github.com/nekomata-engine/nekomata/issues/new/choose)
 for feedback, requests, and bugs. Search first to avoid duplicates.
 
 ## Goals and non-goals
@@ -613,7 +613,7 @@ one click ("Edit → Preferences → Palette → Load"), so the same file drives
 your engine colors and the swatches you paint with.
 
 See
-[`examples/palette_swap`](https://github.com/adamico/nekomata/tree/main/examples/palette_swap)
+[`examples/palette_swap`](https://github.com/nekomata-engine/nekomata/tree/main/examples/palette_swap)
 for a runnable demo (ships sweetie16, uses a `COLOR` table for its named slots).
 
 #### Custom fonts (`font.png`)
@@ -696,7 +696,7 @@ nekomata font bake Silver.ttf 18
 ```
 
 See
-[`examples/custom_font`](https://github.com/adamico/nekomata/tree/main/examples/custom_font)
+[`examples/custom_font`](https://github.com/nekomata-engine/nekomata/tree/main/examples/custom_font)
 for a working Silver-based demo that renders English, Cyrillic, Greek, Japanese,
 and Korean on the same screen.
 
@@ -809,7 +809,7 @@ gfx.text("Press " .. btn .. " to jump", 10, 10, gfx.COLOR_WHITE)
   scaling). When the cursor sits over the letterbox bars the values fall outside
   `0..neko.GAME_W` / `0..neko.GAME_H`, so a bounds check is the idiomatic way
   to detect "cursor is off the play area." See
-  [`examples/mouse`](https://github.com/adamico/nekomata/blob/main/examples/mouse/main.lua).
+  [`examples/mouse`](https://github.com/nekomata-engine/nekomata/blob/main/examples/mouse/main.lua).
 - `input.mouse_held(button)` — true while `button` is held.
 - `input.mouse_pressed(button)` — true the frame `button` first went down.
 - `input.mouse_released(button)` — true the frame `button` first went up.
@@ -861,7 +861,7 @@ function keys `F1`–`F12`, `SPACE`, `ENTER`, `ESCAPE`, `TAB`, `BACKSPACE`,
 `EQUAL`, `LBRACKET`, `RBRACKET`, `BACKSLASH`, `SEMICOLON`, `APOSTROPHE`,
 `COMMA`, `PERIOD`, `SLASH`). Numpad and the navigation cluster
 (Insert/Home/End/PgUp/PgDn) aren't exposed.
-[Open an issue](https://github.com/adamico/nekomata/issues/new) or submit a PR
+[Open an issue](https://github.com/nekomata-engine/nekomata/issues/new) or submit a PR
 if you need them.
 
 Raw gamepad reads (analog sticks, triggers, individual face buttons by index)
@@ -1259,7 +1259,7 @@ shake is suppressed under the "PAUSED" view, so nothing decays or rattles while
 the game is held.
 
 See
-[`examples/effect.lua`](https://github.com/adamico/nekomata/blob/main/examples/effect.lua)
+[`examples/effect.lua`](https://github.com/nekomata-engine/nekomata/blob/main/examples/effect.lua)
 for a runnable demo (one key per primitive plus a combo button).
 
 ### Shaders (advanced)
@@ -1349,13 +1349,13 @@ local f = math.random()         -- float in [0, 1)
 
 If you want a deterministic sequence (replays, tests, repeatable level
 generation) call stock Lua's `math.randomseed(n)` from `_init`. See
-[`examples/rng.lua`](https://github.com/adamico/nekomata/blob/main/examples/rng.lua)
+[`examples/rng.lua`](https://github.com/nekomata-engine/nekomata/blob/main/examples/rng.lua)
 for a small demo.
 
 ### Coming from Pico-8?
 
 Check out
-[`./examples/pico8`](https://github.com/adamico/nekomata/tree/main/examples/pico8)
+[`./examples/pico8`](https://github.com/nekomata-engine/nekomata/tree/main/examples/pico8)
 to see how you can drop in a `pico8.lua`, `require "pico8"`, and have a lot of
 the same functions as Pico-8.
 
@@ -1429,9 +1429,9 @@ global named `score`, `timer`, etc. Capitalize anything you actually mean to
 make global; lowercase top-level assignments will warn.
 
 See
-[`examples/hello_nekomata.lua`](https://github.com/adamico/nekomata/blob/main/examples/hello_nekomata.lua)
+[`examples/hello_nekomata.lua`](https://github.com/nekomata-engine/nekomata/blob/main/examples/hello_nekomata.lua)
 and
-[`examples/input.lua`](https://github.com/adamico/nekomata/blob/main/examples/input.lua)
+[`examples/input.lua`](https://github.com/nekomata-engine/nekomata/blob/main/examples/input.lua)
 for some examples.
 
 ### Reset
@@ -1474,7 +1474,7 @@ keep you within a given scene or setup you want to refine quickly.
 
 ## Examples
 
-[View the examples on GitHub.](https://github.com/adamico/nekomata/tree/main/examples)
+[View the examples on GitHub.](https://github.com/nekomata-engine/nekomata/tree/main/examples)
 
 There are a variety of examples exercising the full Nekomata API that you can
 browse and adapt.
@@ -1482,7 +1482,7 @@ browse and adapt.
 
 ## Tools
 
-![Nekomata tools window showing the TilePicker selected with monster sprites by Hexany Ives](https://raw.githubusercontent.com/adamico/nekomata/main/docs/images/tools.png)
+![Nekomata tools window showing the TilePicker selected with monster sprites by Hexany Ives](https://raw.githubusercontent.com/nekomata-engine/nekomata/main/docs/images/tools.png)
 
 `nekomata tools [path]` opens a 1280×720 window with a tab bar for the available
 tools. The path is optional; pass a project directory (or a `.lua` file) to load
@@ -1621,9 +1621,9 @@ from source and export games for yourself:
 
 1. Grab the source for the release you want. Either clone the repo and
    `git checkout v<version>` or download the source archive from the
-   [release page](https://github.com/adamico/nekomata/releases).
+   [release page](https://github.com/nekomata-engine/nekomata/releases).
 2. Build with `cargo build --release`. See
-   [DEVELOPING.md](https://github.com/adamico/nekomata/blob/main/DEVELOPING.md#dependencies) for platform prerequisites
+   [DEVELOPING.md](https://github.com/nekomata-engine/nekomata/blob/main/DEVELOPING.md#dependencies) for platform prerequisites
    (Windows in particular needs vcpkg + zlib).
 3. Use the resulting binary at `target/release/nekomata` to develop and export:
 
@@ -1728,7 +1728,7 @@ been tested. Use `nekomata export --target web` if web is the primary need.
 The shim source is well-commented pure Lua at `<your-project>/nekomata_shim.lua`.
 When you `nekomata loveify`, it's now your code! Open it, read it, edit it. The
 original canonical copy lives in
-[`examples/loveify/`](https://github.com/adamico/nekomata/tree/main/examples/loveify)
+[`examples/loveify/`](https://github.com/nekomata-engine/nekomata/tree/main/examples/loveify)
 in the Nekomata repo. Updates to the shim ship with new Nekomata releases; once you've
 ported, you're on your own copy and that's the intended outcome. You can keep
 using the Nekomata API if you want, extend it, or move away from it. It's totally
@@ -1842,7 +1842,7 @@ the current session with `$env:NO_COLOR = "1"`, or persistently via
 - `just ok` - run all checks
 - `just fmt` - format Rust code
 - `just build-web` - build the wasm runtime into `target/web/` (requires `emcc`
-  on PATH; see [DEVELOPING.md](https://github.com/adamico/nekomata/blob/main/DEVELOPING.md))
+  on PATH; see [DEVELOPING.md](https://github.com/nekomata-engine/nekomata/blob/main/DEVELOPING.md))
 - `just serve-web` - serve the web build at <http://localhost:3535>
 
 ## Reference and Inspiration
@@ -1894,7 +1894,7 @@ Nekomata is built with [Rust](https://rust-lang.org/).
 
 The full list of every transitive Rust crate Nekomata depends on, with each
 license's text, lives at
-[GitHub third-parties](https://github.com/adamico/nekomata/blob/main/THIRD_PARTY_LICENSES.md) (also
+[GitHub third-parties](https://github.com/nekomata-engine/nekomata/blob/main/THIRD_PARTY_LICENSES.md) (also
 bundled in every engine release archive as `THIRD_PARTY_LICENSES.md` next to
 the binary, and in every exported game zip under `LICENSES/`). It is regenerated with `just licenses` as part of release prep; CI does
 not check it.
@@ -1903,8 +1903,8 @@ not check it.
 
 Nekomata is dual-licensed under either of
 
-- [MIT license](https://github.com/adamico/nekomata/blob/main/LICENSE-MIT)
-- [Apache License, Version 2.0](https://github.com/adamico/nekomata/blob/main/LICENSE-APACHE)
+- [MIT license](https://github.com/nekomata-engine/nekomata/blob/main/LICENSE-MIT)
+- [Apache License, Version 2.0](https://github.com/nekomata-engine/nekomata/blob/main/LICENSE-APACHE)
 
 at your option. Unless you explicitly state otherwise, any contribution you
 submit for inclusion in Nekomata is dual-licensed as above, without any

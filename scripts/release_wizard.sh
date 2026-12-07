@@ -207,7 +207,7 @@ finish() {
 # it is already done (version bumped, release commit made, tag pushed, release
 # published) and skips itself if so.
 
-REPO="adamico/nekomata"
+REPO="nekomata-engine/nekomata"
 
 # run CMD...: echo the command, then run it. On failure, stop the wizard with
 # a hint; re-running resumes because finished stages skip themselves.

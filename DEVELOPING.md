@@ -62,7 +62,7 @@ cargo build
 Linux and macOS find a usable zlib path automatically and don't need this step.
 The canonical reference for the Windows setup is the
 `Install Windows zlib for freetype-sys` step in
-[ci.yml](https://github.com/adamico/nekomata/blob/main/.github/workflows/ci.yml).
+[ci.yml](https://github.com/nekomata-engine/nekomata/blob/main/.github/workflows/ci.yml).
 
 ### Third-party licenses
 
@@ -163,7 +163,7 @@ callback returns `Err`, mlua re-raises via `lua_error`, and the longjmp has to
 unwind back to the nearest `lua_pcall`, crossing every Rust frame on the way. On
 Windows MSVC that trips the GS stack-cookie check and aborts the process with
 `STATUS_STACK_BUFFER_OVERRUN`. See
-[#103](https://github.com/adamico/nekomata/issues/103).
+[#103](https://github.com/nekomata-engine/nekomata/issues/103).
 
 The wrapper sidesteps this by validating in Lua-land first. When a user calls
 `gfx.clear(nil)`, the validator's `error(...)` originates from Lua's `error`
@@ -229,6 +229,12 @@ them for spot-checking a PR. For distribution, cut a release.
 
 ## Releases (`.github/workflows/release.yml`)
 
+The repo lives at `nekomata-engine/nekomata`. Releases up to v1.2.0 have the
+old `adamico/nekomata` address built in (template downloads and
+`nekomata update`) and reach the new repo only through GitHub's redirect.
+**Never create a new repository named `adamico/nekomata`**: doing so breaks
+that redirect for every shipped binary. See ADR 0007.
+
 ### Release Prep
 
 `scripts/release_wizard.sh <version>` (e.g. `scripts/release_wizard.sh 1.2.0`)
@@ -241,7 +247,7 @@ finished stages skip themselves.
 3. Test syntax error recovery in a `require` to ensure it works
 4. Test `nekomata tools`
 5. Verify web builds work with `just push-web-test notetris` and test at
-   [https://github.com/adamico/nekomata](https://github.com/adamico/nekomata)
+   [https://github.com/nekomata-engine/nekomata](https://github.com/nekomata-engine/nekomata)
 6. Verify gamepads work
 7. Bump `version` in `Cargo.toml` and run `cargo update -p nekomata` to refresh
    `Cargo.lock` before tagging. The tag should match the manifest version

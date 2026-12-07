@@ -1,14 +1,14 @@
 # Nekomata Engine installer (Windows)
 #
 # Usage:
-#   irm https://github.com/adamico/nekomata/raw/main/scripts/install.ps1 | iex
+#   irm https://github.com/nekomata-engine/nekomata/raw/main/scripts/install.ps1 | iex
 #
 # To pin a version or change the install dir, set environment variables
 # before piping into iex:
-#   $env:NekoVersion = 'v0.7.0'; irm https://github.com/adamico/nekomata/raw/main/scripts/install.ps1 | iex
-#   $env:NekoInstall = 'C:\tools\nekomata'; irm https://github.com/adamico/nekomata/raw/main/scripts/install.ps1 | iex
+#   $env:NekoVersion = 'v0.7.0'; irm https://github.com/nekomata-engine/nekomata/raw/main/scripts/install.ps1 | iex
+#   $env:NekoInstall = 'C:\tools\nekomata'; irm https://github.com/nekomata-engine/nekomata/raw/main/scripts/install.ps1 | iex
 #
-# Source: https://github.com/adamico/nekomata/blob/main/scripts/install.ps1
+# Source: https://github.com/nekomata-engine/nekomata/blob/main/scripts/install.ps1
 
 #Requires -Version 5
 
@@ -19,7 +19,7 @@ $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol =
     [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-$GithubRepo = 'adamico/nekomata'
+$GithubRepo = 'nekomata-engine/nekomata'
 $UserAgent = 'nekomata-installer'
 
 if (-not [Environment]::Is64BitOperatingSystem) {

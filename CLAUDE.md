@@ -83,7 +83,7 @@ under `examples/` follows them. Full rationale in `DEVELOPING.md`.
 
 ### Issue tracker
 
-GitHub Issues on `adamico/nekomata`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+GitHub Issues on `nekomata-engine/nekomata`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

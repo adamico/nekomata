@@ -9,7 +9,7 @@ use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-const RELEASES_API: &str = "https://api.github.com/repos/adamico/nekomata/releases/latest";
+const RELEASES_API: &str = "https://api.github.com/repos/nekomata-engine/nekomata/releases/latest";
 
 /// Cap on the JSON body returned by the GitHub releases API. The
 /// real response is ~16 KB; 1 MiB is comfortable headroom and bounds
@@ -20,7 +20,7 @@ pub fn run() -> Result<()> {
     let target = Target::host().ok_or_else(|| {
         Error::Cli(format!(
             "no published binary for this platform ({} / {}). \
-             See https://github.com/adamico/nekomata/releases",
+             See https://github.com/nekomata-engine/nekomata/releases",
             std::env::consts::OS,
             std::env::consts::ARCH,
         ))
