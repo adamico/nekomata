@@ -1572,7 +1572,7 @@ $ tree export
 export
 ├── snake-linux.zip          # Linux x86_64 fused exe
 ├── snake-linux-aarch64.zip  # Linux arm64 fused exe (Pi, ARM SBCs, ARM handhelds)
-├── snake-macos.zip          # macOS arm64 fused exe
+├── snake-macos.zip          # macOS universal (arm64 + x86_64) fused exe
 ├── snake-windows.zip        # Windows x86_64 fused exe
 ├── snake-web.zip            # web export: index.html + nekomata.{js,wasm} + game.neko
 └── snake.neko              # portable bundle (nekomata run snake.neko)
@@ -1614,9 +1614,9 @@ Override the template source explicitly:
 
 ### Building for Unsupported Platforms
 
-Nekomata publishes binaries for Linux x86_64, Linux aarch64, macOS aarch64, Windows
-x86_64, and web (wasm). If you're on a platform outside that set (macOS Intel,
-FreeBSD, etc.) the official downloads won't work, but you can build the engine
+Nekomata publishes binaries for Linux x86_64, Linux aarch64, macOS (universal:
+Apple Silicon + Intel), Windows x86_64, and web (wasm). If you're on a platform
+outside that set (FreeBSD, etc.) the official downloads won't work, but you can build the engine
 from source and export games for yourself:
 
 1. Grab the source for the release you want. Either clone the repo and
