@@ -21,6 +21,9 @@ details, no specs.
 - **Reset** — re-running `_init` to wipe game state without restarting
   the **session**, clearing registered **menu items** and active
   **effects**.
+- **Focus pause** — the **session** not calling `_update` while the game
+  window is unfocused; drawing continues and no overlay appears. On by
+  default; a **project** can opt out. Distinct from the **pause menu**.
 
 ## Graphics
 
@@ -46,7 +49,12 @@ details, no specs.
 - **Palette slot** — a 1-based index into the **palette**; slot `0` is
   always true white.
 - **Sprite sheet** — the **project**'s image cut into a grid of equal
-  square cells, each addressed by a 1-based **sprite index**.
+  square cells, each addressed by a 1-based **sprite index**. There is
+  only ever one.
+  _Avoid_: "multiple sprite sheets" (those are **images**).
+- **Image** — a **project** image file addressed by name, drawn whole or
+  by a source rectangle; never cut into a grid or addressed by **sprite
+  index**.
 - **Tint** — a **palette slot** color multiplied over a sprite or text as
   it is drawn.
 - **Alpha** — per-draw opacity in `0..1`, `1` being opaque.
@@ -123,6 +131,12 @@ details, no specs.
   browser. Has no CLI, **dev mode**, **tools window**, or **fused mode**.
 - **Native-only** — a feature compiled out of the **web build** because it
   needs the filesystem, a CLI, or a native toolchain.
+
+## Input
+
+- **Touch point** — one finger currently on a touch screen, addressed by
+  a 1-based index and reported in **game-space pixels**. On the **web
+  build** a tap also counts as a mouse press.
 
 ## Pause menu
 

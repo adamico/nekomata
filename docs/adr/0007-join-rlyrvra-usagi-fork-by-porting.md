@@ -1,0 +1,62 @@
+# 7. Join the rlyrvra/usagi fork by porting features into nekomata
+
+Date: 2026-12-07
+
+## Status
+
+Accepted.
+
+## Context
+
+zeafy maintains a separate usagi fork,
+[rlyrvra/usagi](https://github.com/rlyrvra/usagi), which branches from the
+same upstream commit as nekomata (`FORK_POINT`, usagi #314). The two
+maintainers decided to combine their work in nekomata. By then the forks had
+diverged a long way. rlyrvra/usagi had merged upstream usagi up to about
+v1.4.0-dev and added multiple images, sprite and primitive batching, touch
+input, an Android export target, performance work, and an optional LuaJIT
+build. It had also restructured `src/` into `core/`, `features/`, `session/`
+and `cli/` behind a `lib.rs`, and it is licensed under the Unlicense.
+
+## Decision
+
+- **nekomata is the base.** We neither merge the two git histories nor
+  adopt the rlyrvra tree. Features are ported one per PR through the normal
+  `just ok` gate, in this order: a small batch of upstream usagi changes,
+  then batching and performance, images, touch, and finally Android.
+- **Upstream usagi is a source to pick from, not a branch to track.**
+  Individual upstream changes are ported with credit in the commit, and
+  `FORK_POINT` stays where it is.
+- **Lua 5.5 only.** The optional LuaJIT build and the vendored LuaJIT
+  source are not ported. Bringing them back would need its own ADR, backed
+  by performance numbers.
+- **The repo moves to the `nekomata-engine` GitHub organization**
+  (`nekomata` is already taken by a user account), and zeafy joins as a
+  collaborator. Every change goes through a reviewed PR.
+- **zeafy agrees in writing**, on a GitHub issue, to license their ported
+  contributions under `MIT OR Apache-2.0` (see ADR 0006). Upstream usagi
+  is Unlicense, so it can be relicensed without asking.
+- **The source layout is decided separately.** Features are ported into
+  the current flat `src/` layout. Android needs a `lib.rs`/`cdylib`, so its
+  port is when we decide the layout, with its own ADR.
+- After the port, `rlyrvra/usagi` is archived with a pointer to nekomata.
+
+## Considered Options
+
+- **A git merge of the two histories**: rejected. Two independent large
+  restructures (nekomata's rename, audio, pause and tools work; rlyrvra's
+  `src/` overhaul) would have to be resolved in one unreviewable merge.
+- **rlyrvra/usagi as the base**: rejected. nekomata already has the name,
+  the licence decision, the release and changelog pipeline, and the audio
+  work.
+
+## Consequences
+
+- **Already-shipped nekomata binaries keep working through GitHub's
+  redirect.** They have `adamico/nekomata` built in, both as the template
+  download address and as the `nekomata update` address. The redirect
+  holds only as long as no new `adamico/nekomata` repository is ever
+  created.
+- **Ported APIs follow nekomata's conventions, not rlyrvra's.** Touch
+  points are addressed from 1, not 0, and pausing on focus loss (`feat!`)
+  defaults to on.
