@@ -459,12 +459,6 @@ fn register_effect_api(lua: &Lua, effects: &Rc<std::cell::RefCell<Effects>>) -> 
     Ok(())
 }
 
-/// Installs `music.play` / `music.loop` / `music.stop` once at session
-/// startup against a shared `MusicLibrary`. The closures `borrow_mut`
-/// the library on each call, so they can be invoked from `_init` (e.g.
-/// to start a title track before the first frame), `_update`, or any
-/// other callback. Lua is single-threaded and no Lua callback recurses
-/// into another, so the runtime borrow check stays satisfied.
 /// Installs `sfx.play` / `play_ex` / `stop` / `stop_all` / `is_playing`
 /// against a shared `SfxLibrary`.
 /// The closures borrow the library on each call, so they work from
@@ -523,6 +517,12 @@ fn register_sfx_api(lua: &Lua, sfx: &Rc<std::cell::RefCell<SfxLibrary<'static>>>
     Ok(())
 }
 
+/// Installs `music.play` / `music.loop` / `music.stop` once at session
+/// startup against a shared `MusicLibrary`. The closures `borrow_mut`
+/// the library on each call, so they can be invoked from `_init` (e.g.
+/// to start a title track before the first frame), `_update`, or any
+/// other callback. Lua is single-threaded and no Lua callback recurses
+/// into another, so the runtime borrow check stays satisfied.
 fn register_music_api(
     lua: &Lua,
     music: &Rc<std::cell::RefCell<MusicLibrary<'static>>>,
