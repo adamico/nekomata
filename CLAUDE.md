@@ -24,6 +24,7 @@ Tasks run through `just` (see `justfile`):
 - `just run` — runs `examples/hello_nekomata.lua` in dev mode.
 - `just tools [path]` — open the in-engine tools window (tilepicker, jukebox, save inspector, palette, etc.).
 - `just loveify` — regenerate `examples/loveify/notetris/` after editing notetris or the Love shim.
+- `just cat-art` — regenerate the cat pixel art (`assets/icon.png`, `docs/images/card-logo.png`, example sprite tiles) from `scripts/gen_cat_art.py` (needs Pillow).
 - `just licenses` — regenerate `THIRD_PARTY_LICENSES.md` (needs `cargo-about`). Done at release prep; CI does not check it.
 - `just changelog` — regenerate `CHANGELOG.md` from Conventional Commits since the fork point (needs `git-cliff`, full history + tags); `just ok` and CI fail if it drifts.
 - `just install` — release build copied to `~/.local/bin/nekomata`.

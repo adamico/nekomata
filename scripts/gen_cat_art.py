@@ -1,4 +1,4 @@
-# Regenerates Nekomata's two-tailed cat pixel art (icon, card logo, example sprites): python3 scripts/gen_cat_art.py
+# Regenerates Nekomata's two-tailed cat pixel art (icon, card logo, example sprites): `just cat-art` (python3 scripts/gen_cat_art.py)
 """Two-tailed cat (nekomata) pixel art for the engine and docs.
 
 Everything is drawn from the hand-authored masks and glyphs below, using
@@ -81,24 +81,20 @@ CAT_FACE_HAPPY = [
     "................",
 ]
 
-CAT_FACE_DAZED = [
-    "................",
-    "................",
-    ".r...r..........",
-    "................",
-    ".oo.oo..........",
-    "...n............",
-    "...o............",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "....o...........",
-    "....o...........",
-    "....o...........",
-    "................",
-]
+
+def with_rows(base, rows):
+    """Copy of a face `base` with the given {row index: row} replaced."""
+    return [rows.get(y, row) for y, row in enumerate(base)]
+
+
+# The happy face with wide eyes and an open mouth.
+CAT_FACE_DAZED = with_rows(
+    CAT_FACE_HAPPY,
+    {
+        4: ".oo.oo..........",
+        6: "...o............",
+    },
+)
 
 
 def outline(mask, fill, edge):

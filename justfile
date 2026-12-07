@@ -27,6 +27,10 @@ loveify:
     rm -rf examples/loveify/notetris
     cargo run -- loveify examples/notetris examples/loveify/notetris
 
+# Regenerate the two-tailed cat pixel art (icon, card logo, example sprite tiles). Requires Pillow; output is deterministic.
+cat-art:
+    python3 scripts/gen_cat_art.py
+
 [doc("""
 Regenerate THIRD_PARTY_LICENSES.md from the current Cargo.lock. Requires
 `cargo install cargo-about --features cli`. Run as part of release prep;
