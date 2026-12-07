@@ -6,7 +6,7 @@
 require "pico8"
 
 local SPR = {
-  BUNNY = 0,
+  CAT = 0,
   SHIP = 1,
   BULLET_LG = 2,
   BULLET_SM = 3,
@@ -96,7 +96,7 @@ function _draw(_dt)
 
   -- Sprite from the spr example. Pico-8 is 0-based; pico8.lua adds 1.
   -- The flip args route through gfx.spr_ex when face_left is true.
-  spr(SPR.BUNNY, 20, 30)
+  spr(SPR.CAT, 20, 30)
   spr(SPR.SHIP, State.p.x, State.p.y, nil, nil, State.p.face_left, false)
   spr(SPR.BULLET_SM, 20, 50)
   spr(SPR.BULLET_LG, 50, 50)
