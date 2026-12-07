@@ -140,7 +140,8 @@ multi-file projects ship as a single binary or `.neko` with no extra config.
 Run with:
 
 - `nekomata init path/to/new_game` bootstraps a project (main.lua stub,
-  `.luarc.json`, `.gitignore`, LSP stubs, `NEKOMATA.md` docs).
+  `.luarc.json`, `.gitignore`, LSP stubs, `NEKOMATA.md` docs, and empty
+  `sfx/`, `music/`, `data/` folders).
 - `nekomata dev path/to/my_game` for live-reload development (script, sprites, and
   sfx reload on save; [Reset](#reset) re-runs `_init`).
 - `nekomata run path/to/my_game` to run without live-reload.
