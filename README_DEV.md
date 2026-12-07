@@ -1,4 +1,4 @@
-<img alt="Nekomata Engine logo - Rapid 2D Prototyping" src="/docs/images/card-logo.png" />
+<img alt="Nekomata Engine logo - Rapid 2D Prototyping" src="https://raw.githubusercontent.com/adamico/nekomata/main/docs/images/card-logo.png" />
 
 # Nekomata - Simple 2D Game Engine for Rapid Prototyping
 
@@ -33,7 +33,7 @@ Latest release: **v1.1.0**.
 
 [View the changelog.](https://github.com/adamico/nekomata/blob/main/CHANGELOG.md)
 
-![Rotating cube demo](/docs/images/demo.gif)
+![Rotating cube demo](https://raw.githubusercontent.com/adamico/nekomata/main/docs/images/demo.gif)
 
 ## Features
 
@@ -52,7 +52,7 @@ Latest release: **v1.1.0**.
 
 Bring your own sound effects, sprite editor, and music tools.
 
-![Menu preview showing Continue, Settings, Clear Save Data, Reset Game, and Quit options](/docs/images/menu.png)
+![Menu preview showing Continue, Settings, Clear Save Data, Reset Game, and Quit options](https://raw.githubusercontent.com/adamico/nekomata/main/docs/images/menu.png)
 
 ## Hello, Nekomata
 
@@ -1421,7 +1421,7 @@ browse and adapt.
 
 ## Tools
 
-![Nekomata tools window showing the TilePicker selected with monster sprites by Hexany Ives](./docs/images/tools.png)
+![Nekomata tools window showing the TilePicker selected with monster sprites by Hexany Ives](https://raw.githubusercontent.com/adamico/nekomata/main/docs/images/tools.png)
 
 `nekomata tools [path]` opens a 1280×720 window with a tab bar for the available
 tools. The path is optional; pass a project directory (or a `.lua` file) to load
@@ -1562,7 +1562,7 @@ from source and export games for yourself:
    `git checkout v<version>` or download the source archive from the
    [release page](https://github.com/adamico/nekomata/releases).
 2. Build with `cargo build --release`. See
-   [DEVELOPING.md](DEVELOPING.md#dependencies) for platform prerequisites
+   [DEVELOPING.md](https://github.com/adamico/nekomata/blob/main/DEVELOPING.md#dependencies) for platform prerequisites
    (Windows in particular needs vcpkg + zlib).
 3. Use the resulting binary at `target/release/nekomata` to develop and export:
 
@@ -1781,7 +1781,7 @@ the current session with `$env:NO_COLOR = "1"`, or persistently via
 - `just ok` - run all checks
 - `just fmt` - format Rust code
 - `just build-web` - build the wasm runtime into `target/web/` (requires `emcc`
-  on PATH; see [DEVELOPING.md](DEVELOPING.md))
+  on PATH; see [DEVELOPING.md](https://github.com/adamico/nekomata/blob/main/DEVELOPING.md))
 - `just serve-web` - serve the web build at <http://localhost:3535>
 
 ## Reference and Inspiration
