@@ -213,6 +213,9 @@ pub fn setup_api(lua: &Lua, dev: bool) -> LuaResult<()> {
     // fused/compiled binaries. Lets games gate debug overlays, dev menus,
     // verbose logging, etc.
     neko.set("IS_DEV", dev)?;
+    // The inverse of IS_DEV. Reads nicer than `not neko.IS_DEV` when
+    // gating release-only code.
+    neko.set("IS_RELEASE", !dev)?;
     // Wall-clock seconds since the session started. The session updates
     // this once per frame before _update; tests and tools that don't
     // drive a frame loop see the seed value below. Doesn't reset on F5.
@@ -631,11 +634,13 @@ mod tests {
         setup_api(&lua, true).unwrap();
         let neko: LuaTable = lua.globals().get("neko").unwrap();
         assert!(neko.get::<bool>("IS_DEV").unwrap());
+        assert!(!neko.get::<bool>("IS_RELEASE").unwrap());
 
         let lua = Lua::new();
         setup_api(&lua, false).unwrap();
         let neko: LuaTable = lua.globals().get("neko").unwrap();
         assert!(!neko.get::<bool>("IS_DEV").unwrap());
+        assert!(neko.get::<bool>("IS_RELEASE").unwrap());
     }
 
     #[test]

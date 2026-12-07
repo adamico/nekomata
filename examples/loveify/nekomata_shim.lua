@@ -795,6 +795,7 @@ neko.PLATFORM =
 -- false and let users override it themselves if their dev/release
 -- builds need different code paths.
 neko.IS_DEV = false
+neko.IS_RELEASE = true
 
 function neko.quit()
   love.event.quit()

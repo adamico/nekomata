@@ -181,6 +181,7 @@ neko.GAME_H
 neko.SPRITE_SIZE
 neko.PLATFORM -- "web" | "macos" | "linux" | "windows" | "unknown"
 neko.IS_DEV
+neko.IS_RELEASE
 neko.elapsed
 neko.measure_text(text)
 neko.save(t)
@@ -1090,6 +1091,8 @@ Engine-level info.
   end
   ```
 
+- `neko.IS_RELEASE` — the inverse of `neko.IS_DEV`. Reads nicer than
+  `not neko.IS_DEV` when gating release-only code.
 - `neko.elapsed` — wall-clock seconds since the session started, updated once
   per frame before `_update`. Frame-stable (every read in one frame returns the
   same value). Survives [Reset](#reset); track your own counter from `_init` if
