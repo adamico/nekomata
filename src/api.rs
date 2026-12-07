@@ -1066,6 +1066,12 @@ mod tests {
                 "play_ex",
                 scope.create_function(|_, _a: (LuaString, f32, f32, f32)| Ok(()))?,
             )?;
+            sfx.set("stop", scope.create_function(|_, _n: LuaString| Ok(()))?)?;
+            sfx.set("stop_all", scope.create_function(|_, ()| Ok(()))?)?;
+            sfx.set(
+                "is_playing",
+                scope.create_function(|_, _n: LuaString| Ok(false))?,
+            )?;
 
             let music: LuaTable = lua.globals().get("music")?;
             music.set("play", scope.create_function(|_, _n: LuaString| Ok(()))?)?;
@@ -1122,6 +1128,9 @@ mod tests {
                 assert(type(input.mouse_visible()) == "boolean")
                 sfx.play("missing")
                 sfx.play_ex("missing", 0.8, 1.2, -0.5)
+                sfx.stop("missing")
+                sfx.stop_all()
+                assert(sfx.is_playing("missing") == false)
                 music.play("missing")
                 music.loop("missing")
                 music.stop()
