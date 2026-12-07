@@ -34,3 +34,8 @@ releases through 1.1.0-dev) lives in `git log` and the upstream repository.
   `examples/jumper.lua`.
 - `util.note(name)` and `util.midi_to_freq(midi)` helpers for converting note
   names and MIDI numbers to Hz.
+- Removed the inherited usagi website (Deno server, layout, `deno.json`/
+  `deno.lock`, favicon, OG image), including its upstream Discord redirect.
+  Install scripts moved `website/` → `scripts/` (install URLs are now
+  `…/raw/main/scripts/install.{sh,ps1}`); README images moved to
+  `docs/images/`.

@@ -1,4 +1,4 @@
-<img alt="Nekomata Logo: pixel art bunny, Nekomata Engine - Rapid 2D Prototyping" src="/website/card-logo.png" />
+<img alt="Nekomata Logo: pixel art bunny, Nekomata Engine - Rapid 2D Prototyping" src="/docs/images/card-logo.png" />
 
 # Nekomata - Simple 2D Game Engine for Rapid Prototyping
 
@@ -15,13 +15,13 @@ Nekomata is free software, dedicated to the public domain.
 **Linux, macOS:**
 
 ```sh
-curl -fsSL https://github.com/adamico/nekomata/raw/main/website/install.sh | sh
+curl -fsSL https://github.com/adamico/nekomata/raw/main/scripts/install.sh | sh
 ```
 
 **Windows (PowerShell):**
 
 ```powershell
-irm https://github.com/adamico/nekomata/raw/main/website/install.ps1 | iex
+irm https://github.com/adamico/nekomata/raw/main/scripts/install.ps1 | iex
 ```
 
 The installer fetches the latest release from GitHub, verifies its SHA-256
@@ -35,7 +35,7 @@ Latest release: **v1.0.0**.
 
 [View the changelog.](https://github.com/adamico/nekomata/blob/main/CHANGELOG.md)
 
-![Rotating cube demo](/website/demo.gif)
+![Rotating cube demo](/docs/images/demo.gif)
 
 ## Features
 
@@ -54,7 +54,7 @@ Latest release: **v1.0.0**.
 
 Bring your own sound effects, sprite editor, and music tools.
 
-![Menu preview showing Continue, Settings, Clear Save Data, Reset Game, and Quit options](/website/menu.png)
+![Menu preview showing Continue, Settings, Clear Save Data, Reset Game, and Quit options](/docs/images/menu.png)
 
 ## Hello, Nekomata
 
@@ -1424,7 +1424,7 @@ want.
 
 ## Tools
 
-![Nekomata tools window showing the TilePicker selected with monster sprites by Hexany Ives](./website/tools.png)
+![Nekomata tools window showing the TilePicker selected with monster sprites by Hexany Ives](./docs/images/tools.png)
 
 `nekomata tools [path]` opens a 1280×720 window with a tab bar for the available
 tools. The path is optional; pass a project directory (or a `.lua` file) to load

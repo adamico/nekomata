@@ -22,7 +22,7 @@ fork-provenance and divergence notes (atomic rename, branding sweep, feature
 pruning, `game_id`/save-data break).
 
 Verify no other stale hardcoded version strings remain. Install scripts
-(`website/install.sh`, `website/install.ps1`) resolve the version dynamically
+(`scripts/install.sh`, `scripts/install.ps1`) resolve the version dynamically
 from the GitHub "latest" redirect, so they need no change (the `v0.7.0` in the
 ps1 header is only an illustrative env-var example). Check `Formula/nekomata.rb`
 for a pinned version/sha that would also need to read v1.1.0.
