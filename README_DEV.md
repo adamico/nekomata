@@ -1137,13 +1137,6 @@ Engine-level info.
   `game_id` is a reverse-DNS string like `com.example.snake`. It's
   required for save / load but optional for games that never persist anything.
 
-  **Upgrading from usagi:** saves are not migrated. Games without an explicit
-  `game_id` now derive one under `com.nekomata.*` instead of `com.usagi.*`, so
-  their native saves land in a new folder (copy the old `save.json` across to
-  keep it). On the web, storage keys moved from `usagi.save.*` /
-  `usagi.settings.*` to `neko.save.*` / `neko.settings.*`, so web saves and
-  settings start fresh.
-
   Native writes are atomic (`save.json.tmp` + rename), so a crash mid-write
   leaves the previous save intact. JSON values must be representable: tables,
   strings, numbers, booleans, nil. Functions, userdata, NaN, and circular tables
