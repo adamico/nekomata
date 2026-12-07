@@ -45,6 +45,15 @@ mergeInto(LibraryManager.library, {
     return ptr;
   },
 
+  neko_save_remove: function (keyPtr) {
+    var key = UTF8ToString(keyPtr);
+    try {
+      localStorage.removeItem(key);
+    } catch (e) {
+      console.error("[nekomata] save remove failed for key '" + key + "':", e);
+    }
+  },
+
   neko_save_free: function (ptr) {
     _free(ptr);
   },

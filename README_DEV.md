@@ -1652,6 +1652,10 @@ The web export ships a default HTML page that hosts the canvas. To use a custom
 page, drop a `shell.html` next to your `main.lua` and `nekomata export` picks it up
 automatically. Override per-build with `--web-shell PATH`.
 
+At export, `<title>Nekomata</title>` in the shell is replaced with the game's
+name, so the browser tab shows it. A custom shell that uses a different title
+keeps its own.
+
 ### Notes
 
 - Native zips contain a single fused executable named after the project (the
@@ -1828,6 +1832,10 @@ zero (the GC is sweeping every allocation, so nothing survives the frame).
 `examples/diagnostics` is purpose-built for this: short-lived table allocs in
 `_update` with controls to scale the rate, plus a burst button. Run it as
 `NEKOMATA_VERBOSE=1 just example diagnostics` and watch the terminal.
+
+On web exports, add `?verbose` to the page URL (e.g.
+`http://localhost:3535/?verbose`) to get the same streams in the browser
+console.
 
 Output is zero overhead when the env var is not set: the formatting macros
 short-circuit before touching the format args.
