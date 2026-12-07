@@ -1835,8 +1835,8 @@ The full list of every transitive Rust crate Nekomata depends on, with each
 license's text, lives at
 [GitHub third-parties](https://github.com/adamico/nekomata/blob/main/THIRD_PARTY_LICENSES.md) (also
 bundled in every release archive as `THIRD_PARTY_LICENSES.md` next to the
-binary). Regenerate with `just licenses` after touching dependencies; CI fails
-if it drifts.
+binary). It is regenerated with `just licenses` as part of release prep; CI does
+not check it.
 
 ## License
 

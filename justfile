@@ -29,12 +29,12 @@ loveify:
 
 [doc("""
 Regenerate THIRD_PARTY_LICENSES.md from the current Cargo.lock. Requires
-`cargo install cargo-about --features cli`. CI fails if this output
-drifts from what's committed, so re-run after touching deps.
+`cargo install cargo-about --features cli`. Run as part of release prep;
+CI does not check it (see DEVELOPING.md "Third-party licenses").
 
 The perl step normalizes CRLF -> LF; some upstream license texts ship
 with Windows line endings, and git would otherwise warn on commit and
-the CI sync check would see false drift.
+show false drift.
 """)]
 licenses:
     cargo about generate about.md.hbs --output-file THIRD_PARTY_LICENSES.md
@@ -46,9 +46,8 @@ fork point (config: cliff.toml). Requires `cargo install git-cliff` and
 full history plus tags (not a shallow clone). `just ok` and CI fail if
 the committed file drifts from this output.
 
-Only tagged versions are rendered. When cutting a release, name the
-pending commits with `just changelog --tag vX.Y.Z`, commit the result as
-`chore(release): vX.Y.Z`, then tag that commit.
+Only tagged versions are rendered; for cutting a release see
+DEVELOPING.md "Release Prep".
 """)]
 changelog *args:
     git-cliff --config cliff.toml --output CHANGELOG.md {{ args }} {{ FORK_POINT }}..HEAD

@@ -5,9 +5,7 @@
 #
 # Only tagged versions are rendered: untagged commits produce no
 # "Unreleased" section, otherwise every commit would invalidate the file it
-# commits. To cut a release, run `just changelog --tag vX.Y.Z` (names the
-# pending commits), commit it as `chore(release): ...` (skipped below so the
-# section stays stable), then tag that commit.
+# commits. Release procedure: DEVELOPING.md "Release Prep".
 
 [changelog]
 header = """
