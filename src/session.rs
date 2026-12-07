@@ -71,19 +71,19 @@ fn tinted(tint_idx: i32, alpha: f32) -> Color {
 }
 
 /// Fraction of the monitor the default initial window aims to fill.
-#[cfg_attr(target_os = "emscripten", allow(dead_code))]
+#[cfg(not(target_os = "emscripten"))]
 const INITIAL_WINDOW_FRACTION: f32 = 0.66;
 
 /// Nudge applied before flooring in `initial_window_scale`, so a fit just
 /// short of the next whole scale (3.96x) takes that scale instead of
 /// opening a much smaller window.
-#[cfg_attr(target_os = "emscripten", allow(dead_code))]
+#[cfg(not(target_os = "emscripten"))]
 const FIT_EPSILON: f32 = 0.05;
 
 /// Largest integer scale of `res` that fits within `INITIAL_WINDOW_FRACTION`
 /// of the monitor. Never below 1, so a game larger than the display still
 /// returns 1 (the caller maximizes in that case).
-#[cfg_attr(target_os = "emscripten", allow(dead_code))]
+#[cfg(not(target_os = "emscripten"))]
 fn initial_window_scale(res: crate::config::Resolution, monitor_w: i32, monitor_h: i32) -> u32 {
     let fit_w = (monitor_w as f32 * INITIAL_WINDOW_FRACTION / res.w + FIT_EPSILON).floor() as i32;
     let fit_h = (monitor_h as f32 * INITIAL_WINDOW_FRACTION / res.h + FIT_EPSILON).floor() as i32;
@@ -3287,53 +3287,59 @@ fn run_emscripten(session: Box<Session>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Resolution;
 
-    #[test]
-    fn initial_scale_fits_two_thirds_of_display() {
-        // 0.66 * 1080 / 180 = 3.96, nudged past 4 -> 4 (1280x720).
-        let res = Resolution { w: 320.0, h: 180.0 };
-        assert_eq!(initial_window_scale(res, 1920, 1080), 4);
-        // 0.66 * 1440 / 180 = 5.28 -> 5 on a 2560x1440 display.
-        assert_eq!(initial_window_scale(res, 2560, 1440), 5);
-        // 0.66 * 768 / 180 = 2.82 -> 2 on a 1366x768 laptop.
-        assert_eq!(initial_window_scale(res, 1366, 768), 2);
-    }
+    /// `initial_window_scale` is native-only, like its caller.
+    #[cfg(not(target_os = "emscripten"))]
+    mod initial_window_scale {
+        use super::super::initial_window_scale;
+        use crate::config::Resolution;
 
-    #[test]
-    fn initial_scale_does_not_undershoot_on_exact_multiples() {
-        // A doubled-resolution game opens at the same window size as the
-        // default one, not at half of it.
-        let default_res = Resolution { w: 320.0, h: 180.0 };
-        let doubled_res = Resolution { w: 640.0, h: 360.0 };
-        assert_eq!(initial_window_scale(default_res, 1920, 1080), 4);
-        assert_eq!(initial_window_scale(doubled_res, 1920, 1080), 2);
-    }
+        #[test]
+        fn initial_scale_fits_two_thirds_of_display() {
+            // 0.66 * 1080 / 180 = 3.96, nudged past 4 -> 4 (1280x720).
+            let res = Resolution { w: 320.0, h: 180.0 };
+            assert_eq!(initial_window_scale(res, 1920, 1080), 4);
+            // 0.66 * 1440 / 180 = 5.28 -> 5 on a 2560x1440 display.
+            assert_eq!(initial_window_scale(res, 2560, 1440), 5);
+            // 0.66 * 768 / 180 = 2.82 -> 2 on a 1366x768 laptop.
+            assert_eq!(initial_window_scale(res, 1366, 768), 2);
+        }
 
-    #[test]
-    fn initial_scale_grows_low_res_games() {
-        // 0.66 * 1080 / 64 = 11.1 -> 11: a tiny game opens large.
-        let res = Resolution { w: 64.0, h: 64.0 };
-        assert_eq!(initial_window_scale(res, 1920, 1080), 11);
-    }
+        #[test]
+        fn initial_scale_does_not_undershoot_on_exact_multiples() {
+            // A doubled-resolution game opens at the same window size as the
+            // default one, not at half of it.
+            let default_res = Resolution { w: 320.0, h: 180.0 };
+            let doubled_res = Resolution { w: 640.0, h: 360.0 };
+            assert_eq!(initial_window_scale(default_res, 1920, 1080), 4);
+            assert_eq!(initial_window_scale(doubled_res, 1920, 1080), 2);
+        }
 
-    #[test]
-    fn initial_scale_is_bound_by_the_tighter_axis() {
-        // Portrait game on a landscape display: height decides.
-        // 0.66 * 1080 / 320 = 2.23 -> 2.
-        let res = Resolution { w: 180.0, h: 320.0 };
-        assert_eq!(initial_window_scale(res, 1920, 1080), 2);
-    }
+        #[test]
+        fn initial_scale_grows_low_res_games() {
+            // 0.66 * 1080 / 64 = 11.1 -> 11: a tiny game opens large.
+            let res = Resolution { w: 64.0, h: 64.0 };
+            assert_eq!(initial_window_scale(res, 1920, 1080), 11);
+        }
 
-    #[test]
-    fn initial_scale_never_below_one() {
-        // A game larger than the display still returns 1 (the caller
-        // maximizes instead).
-        let res = Resolution {
-            w: 1920.0,
-            h: 1080.0,
-        };
-        assert_eq!(initial_window_scale(res, 1280, 720), 1);
+        #[test]
+        fn initial_scale_is_bound_by_the_tighter_axis() {
+            // Portrait game on a landscape display: height decides.
+            // 0.66 * 1080 / 320 = 2.23 -> 2.
+            let res = Resolution { w: 180.0, h: 320.0 };
+            assert_eq!(initial_window_scale(res, 1920, 1080), 2);
+        }
+
+        #[test]
+        fn initial_scale_never_below_one() {
+            // A game larger than the display still returns 1 (the caller
+            // maximizes instead).
+            let res = Resolution {
+                w: 1920.0,
+                h: 1080.0,
+            };
+            assert_eq!(initial_window_scale(res, 1280, 720), 1);
+        }
     }
 
     /// Encoded form of `0` for any GC param in Lua 5.5. Lua's

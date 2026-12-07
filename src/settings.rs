@@ -52,14 +52,14 @@ pub fn settings_path(game_id: &GameId) -> std::io::Result<std::path::PathBuf> {
 /// Whether a settings blob has been saved for `game_id`. Tells a first
 /// run (apply `_config().initial_fullscreen`) from a returning player
 /// (honor their saved fullscreen choice).
-#[cfg_attr(target_os = "emscripten", allow(dead_code))]
+#[cfg(not(target_os = "emscripten"))]
 pub fn exists(game_id: &GameId) -> bool {
     matches!(read_blob(game_id), Ok(Some(_)))
 }
 
 /// Fullscreen for one launch: what the window starts in, and the
 /// player's own preference, which is what gets saved.
-#[cfg_attr(target_os = "emscripten", allow(dead_code))]
+#[cfg(not(target_os = "emscripten"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LaunchFullscreen {
     /// Whether the window opens fullscreen.
@@ -73,7 +73,7 @@ pub struct LaunchFullscreen {
 /// Resolves launch fullscreen. Precedence: the `--fullscreen` flag, then
 /// the player's saved setting (`None` on a first run), then
 /// `_config().initial_fullscreen`.
-#[cfg_attr(target_os = "emscripten", allow(dead_code))]
+#[cfg(not(target_os = "emscripten"))]
 pub fn launch_fullscreen(flag: bool, saved: Option<bool>, initial: bool) -> LaunchFullscreen {
     let preference = saved.unwrap_or(initial);
     LaunchFullscreen {
@@ -181,6 +181,7 @@ mod tests {
     /// Every combination of `--fullscreen` flag x saved setting (none,
     /// off, on) x `_config().initial_fullscreen`, with the expected window
     /// state and the preference persisted for the player.
+    #[cfg(not(target_os = "emscripten"))]
     #[test]
     fn fullscreen_precedence_is_flag_then_saved_then_initial() {
         #[rustfmt::skip]
