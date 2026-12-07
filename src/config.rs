@@ -169,25 +169,13 @@ impl Config {
                 if let Ok(Some(b)) = tbl.get::<Option<bool>>("pause_menu") {
                     config.pause_menu = b;
                 }
-                if let Ok(Some(b)) = tbl.get::<Option<bool>>("initial_fullscreen") {
+                if let Some(b) = strict_bool(&tbl, "initial_fullscreen", error_sink.as_deref_mut())
+                {
                     config.initial_fullscreen = b;
                 }
-                // Read the raw value: mlua's `bool` conversion takes any
-                // value by truthiness, so a string would silently read as
-                // `true` instead of surfacing as a mistake.
-                match tbl.get::<LuaValue>("pause_on_focus_lost") {
-                    Ok(LuaValue::Boolean(b)) => config.pause_on_focus_lost = b,
-                    Ok(LuaValue::Nil) | Err(_) => {}
-                    Ok(other) => {
-                        let msg = format!(
-                            "_config: pause_on_focus_lost must be a boolean, got {}",
-                            other.type_name()
-                        );
-                        crate::msg::err!("{}", msg);
-                        if let Some(sink) = error_sink.as_deref_mut() {
-                            *sink = Some(msg);
-                        }
-                    }
+                if let Some(b) = strict_bool(&tbl, "pause_on_focus_lost", error_sink.as_deref_mut())
+                {
+                    config.pause_on_focus_lost = b;
                 }
             }
             Err(e) => {
@@ -233,5 +221,27 @@ impl Config {
             return Self::default();
         }
         Self::read_from_lua(&lua, None)
+    }
+}
+
+/// Reads `_config().<key>` as a strict boolean. mlua's `bool` conversion
+/// takes any value by truthiness, so a string would silently read as
+/// `true`; instead a non-boolean is logged and recorded in `error_sink`,
+/// and `None` (keep the default) is returned, as for a missing key.
+fn strict_bool(tbl: &LuaTable, key: &str, error_sink: Option<&mut Option<String>>) -> Option<bool> {
+    match tbl.get::<LuaValue>(key) {
+        Ok(LuaValue::Boolean(b)) => Some(b),
+        Ok(LuaValue::Nil) | Err(_) => None,
+        Ok(other) => {
+            let msg = format!(
+                "_config: {key} must be a boolean, got {}",
+                other.type_name()
+            );
+            crate::msg::err!("{}", msg);
+            if let Some(sink) = error_sink {
+                *sink = Some(msg);
+            }
+            None
+        }
     }
 }

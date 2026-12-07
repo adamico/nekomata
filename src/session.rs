@@ -3532,6 +3532,20 @@ mod tests {
     }
 
     #[test]
+    fn config_initial_fullscreen_bad_type_is_an_error() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        lua.load(r#"function _config() return { initial_fullscreen = "yes" } end"#)
+            .exec()
+            .unwrap();
+        let mut err = None;
+        let config = read_config(&lua, &mut err);
+        assert!(!config.initial_fullscreen, "bad type keeps the default");
+        let msg = err.expect("bad type should be recorded");
+        assert!(msg.contains("initial_fullscreen"), "{msg}");
+    }
+
+    #[test]
     fn config_pause_on_focus_lost_defaults_on_and_round_trips() {
         let lua = Lua::new();
         setup_api(&lua, false).unwrap();
