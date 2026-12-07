@@ -1452,6 +1452,51 @@ mod tests {
         assert!(trace.contains("hi"));
     }
 
+    fn meta_nekomata_lua() -> String {
+        let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
+        std::fs::read_to_string(std::path::Path::new(&manifest_dir).join("meta/nekomata.lua"))
+            .unwrap()
+    }
+
+    /// Every function the runtime puts on `util` is declared in the LSP
+    /// stubs, so it autocompletes and isn't flagged as undefined.
+    #[test]
+    fn every_util_function_is_declared_in_meta_nekomata_lua() {
+        let meta = meta_nekomata_lua();
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let util: LuaTable = lua.globals().get("util").unwrap();
+        let mut checked = 0;
+        for pair in util.pairs::<String, LuaValue>() {
+            let (name, value) = pair.unwrap();
+            if !value.is_function() {
+                continue;
+            }
+            assert!(
+                meta.contains(&format!("function util.{name}(")),
+                "meta/nekomata.lua is missing `function util.{name}(...)`"
+            );
+            checked += 1;
+        }
+        assert!(checked >= 10, "expected util functions, got {checked}");
+    }
+
+    #[test]
+    fn util_remap_maps_between_ranges() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let v: f64 = lua
+            .load("return util.remap(128, 0, 256, 0, 100)")
+            .eval()
+            .unwrap();
+        assert_eq!(v, 50.0);
+        let v: f64 = lua
+            .load("return util.remap(0, -1, 1, 0, 1)")
+            .eval()
+            .unwrap();
+        assert_eq!(v, 0.5);
+    }
+
     #[test]
     fn synth_constants_parity_with_meta_nekomata_lua() {
         let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
