@@ -235,6 +235,7 @@ fn load_pool<'a>(
 trait Voice {
     fn is_playing(&self) -> bool;
     fn play(&self);
+    fn stop(&self);
     fn set_volume(&self, v: f32);
     fn set_pitch(&self, p: f32);
     fn set_pan(&self, p: f32);
@@ -248,6 +249,9 @@ macro_rules! impl_voice {
             }
             fn play(&self) {
                 <$t>::play(self)
+            }
+            fn stop(&self) {
+                <$t>::stop(self)
             }
             fn set_volume(&self, v: f32) {
                 <$t>::set_volume(self, v)
@@ -281,6 +285,18 @@ where
     let idx = next_steal.get() % len;
     next_steal.set(idx + 1);
     voices.into_iter().nth(idx)
+}
+
+/// Stops every voice in a pool.
+fn stop_voices<'v>(voices: impl Iterator<Item = &'v dyn Voice>) {
+    for voice in voices {
+        voice.stop();
+    }
+}
+
+/// True if any voice in a pool is playing.
+fn any_voice_playing<'v>(mut voices: impl Iterator<Item = &'v dyn Voice>) -> bool {
+    voices.any(|v| v.is_playing())
 }
 
 pub struct VoicePool<'a> {
@@ -337,6 +353,14 @@ impl<'a> VoicePool<'a> {
         for voice in self.voices() {
             voice.set_volume(v);
         }
+    }
+
+    fn stop(&self) {
+        stop_voices(self.voices());
+    }
+
+    fn is_playing(&self) -> bool {
+        any_voice_playing(self.voices())
     }
 }
 
@@ -412,6 +436,27 @@ impl<'a> SfxLibrary<'a> {
         if let Some(pool) = self.pools.get(name) {
             pool.play(v, pitch, pan);
         }
+    }
+
+    /// Stops every voice of `name`. No-op if the sfx isn't loaded or
+    /// nothing is currently playing. Only touches the sfx bus; synth and
+    /// seq voices live elsewhere.
+    pub fn stop(&self, name: &str) {
+        if let Some(pool) = self.pools.get(name) {
+            pool.stop();
+        }
+    }
+
+    /// Stops every voice of every loaded sfx.
+    pub fn stop_all(&self) {
+        for pool in self.pools.values() {
+            pool.stop();
+        }
+    }
+
+    /// True if any voice of `name` is currently playing.
+    pub fn is_playing(&self, name: &str) -> bool {
+        self.pools.get(name).is_some_and(|pool| pool.is_playing())
     }
 
     pub fn len(&self) -> usize {
@@ -721,6 +766,9 @@ mod tests {
             self.playing.set(true);
             self.plays.set(self.plays.get() + 1);
         }
+        fn stop(&self) {
+            self.playing.set(false);
+        }
         fn set_volume(&self, _v: f32) {}
         fn set_pitch(&self, _p: f32) {}
         fn set_pan(&self, _p: f32) {}
@@ -754,6 +802,27 @@ mod tests {
         // Two idle picks, then four steals alternating between the voices.
         assert_eq!(voices[0].plays.get(), 3);
         assert_eq!(voices[1].plays.get(), 3);
+    }
+
+    #[test]
+    fn stop_silences_every_playing_voice() {
+        let voices = fakes(3);
+        let steal = Cell::new(0);
+        for _ in 0..5 {
+            pick_voice(as_voices(&voices), &steal).unwrap().play();
+        }
+        assert!(any_voice_playing(as_voices(&voices)));
+        stop_voices(as_voices(&voices));
+        assert!(voices.iter().all(|v| !v.is_playing()));
+        assert!(!any_voice_playing(as_voices(&voices)));
+    }
+
+    #[test]
+    fn is_playing_is_true_while_any_one_voice_plays() {
+        let voices = fakes(3);
+        assert!(!any_voice_playing(as_voices(&voices)));
+        voices[2].play();
+        assert!(any_voice_playing(as_voices(&voices)));
     }
 
     #[test]

@@ -278,6 +278,22 @@ function sfx.play(name) end
 ---@param pan    number  stereo pan; `-1` left, `0` center, `1` right
 function sfx.play_ex(name, volume, pitch, pan) end
 
+---Stops every playing voice of a sound effect. Unknown or idle names
+---silently no-op. Only touches `.wav` sound effects, never synth voices or
+---music.
+---@param name string  file stem of a `.wav` under `sfx/`
+function sfx.stop(name) end
+
+---Stops every playing voice of every loaded sound effect. Synth voices
+---and music keep playing.
+function sfx.stop_all() end
+
+---Returns true if any voice of the named sound effect is currently
+---playing. False for unknown or idle names.
+---@param name string  file stem of a `.wav` under `sfx/`
+---@return boolean
+function sfx.is_playing(name) end
+
 ---Synthesized-sound API, generated and mixed on the audio thread
 ---(low-latency, immune to frame stalls). A voice can fire a one-shot effect
 ---or sustain like a music tone, so it lives in its own `synth` namespace
