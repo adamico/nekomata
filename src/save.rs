@@ -28,7 +28,7 @@
 //! Required for save/load. Validated at the point of the first
 //! `save`/`load` call rather than at startup so games that don't
 //! persist data don't have to declare one. The convention is
-//! reverse-DNS: `com.brettmakesgames.snake`. Matches Playdate
+//! reverse-DNS: `com.example.snake`. Matches Playdate
 //! bundle IDs and lines up with what macOS app bundles, iOS
 //! bundles, and Windows packaged apps all want, so the same
 //! string is reusable when packaging targets are added later.
@@ -411,7 +411,7 @@ mod tests {
         assert!(validate_game_id("com..foo").is_err()); // consecutive dots
         // The reverse-DNS convention should pass cleanly. Single dots
         // are fine, only the parent-dir traversal pattern is rejected.
-        assert!(validate_game_id("com.brettmakesgames.snake").is_ok());
+        assert!(validate_game_id("com.example.snake").is_ok());
         assert!(validate_game_id("brett_snake").is_ok());
         assert!(validate_game_id("Snake-2026").is_ok());
     }

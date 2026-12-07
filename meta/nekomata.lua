@@ -414,7 +414,7 @@ function music.play_ex(name, volume, pitch, pan, looping) end
 function music.mutate(volume, pitch, pan) end
 
 ---Synth **sequences**: synth patterns played on a shared clock, notes
----fired as synth voices over time (see CONTEXT.md). Its own trigger
+---fired as synth voices over time (see GLOSSARY.md). Its own trigger
 ---namespace, distinct from one-shot `sfx` and streamed `music`. Always
 ---rides the music bus (pause-menu Music slider). Two-phase: `compile` a
 ---pattern once, then `play` the returned handle. `examples/jumper.lua`
@@ -441,7 +441,7 @@ pattern = {}
 ---@param tracks table<string, string|table>  track name -> step string or token array
 ---@param opts { bpm: number, steps_per_beat?: number, loop?: boolean, patches: table<string, table> }
 ---  `bpm` beats per minute; `steps_per_beat` steps per beat (default 4);
----  `loop` repeat forever (default false); `patches` a synth patch per
+---  `loop` repeat forever (default true); `patches` a synth patch per
 ---  track name (`synth.sfx` opts fields).
 ---@return integer handle  pass to `pattern.play` / `pattern.stop` / `pattern.step`
 function pattern.compile(tracks, opts) end
@@ -801,7 +801,7 @@ function neko.quit() end
 ---@field name? string  display name. Window title, macOS .app bundle directory, and (slugged) archive/binary names on `nekomata export` (default: project directory name)
 ---@field pixel_perfect? boolean false (default) = any scale that fits the window while preserving aspect ratio; true = integer scale only with letterbox bars
 ---@field game_id? string  reverse-DNS identifier (e.g. "com.you.mygame"), required for save/load
----@field icon? integer  1-based tile index into sprites.png to use as the window icon (same indexing as gfx.spr); omit for the default Nekomata bunny
+---@field icon? integer  1-based tile index into sprites.png to use as the window icon (same indexing as gfx.spr); omit for the default Nekomata cat icon
 ---@field game_width? number  game render width in pixels (default 320). Tested range 160..640
 ---@field game_height? number  game render height in pixels (default 180). Tested range 90..360
 ---@field sprite_size? integer  side length, in pixels, of one cell in sprites.png (default 16). Drives gfx.spr indexing, the tilepicker tool's grid, and the window-icon slicer. sprites.png must be a multiple of this value on both axes.

@@ -88,16 +88,15 @@ eyeballing the terms, or replace the dep.
 Documentation is written in Markdown. It's formatted with `deno fmt`, but it's
 not a huge deal if there's drift there, so CI doesn't enforce this.
 
-Changes to the README should be made in `README_DEV.md`, which is used to stage
-docs for the next release. The `README.md` is for the most recently released
-version of Nekomata, so that when people come to GitHub they don't see
-documentation for features that aren't in a shipped version yet.
+`README_DEV.md` is the user manual. `nekomata init` and `nekomata refresh`
+write it into game projects as `NEKOMATA.md`, so it ships with the version of
+Nekomata that built it. Document user-facing changes there. `README.md` is only
+the repo's short front page.
 
-Only update `README.md` too when fixing a typo or adding something that's not
-version-specific.
-
-`CHANGELOG.md` contains a list of changes for each version. Pre-release notes
-get squashed into the full release when it happens.
+`CHANGELOG.md` contains a list of changes for each version. It is generated
+from Conventional Commit subjects by `just changelog` (git-cliff, `cliff.toml`)
+and never edited by hand; `just ok` fails if it drifts. Only tagged versions
+are rendered, so commits since the last tag appear at release time.
 
 ## Local
 
@@ -105,7 +104,9 @@ After cloning, run `just setup` once. It points git at `.githooks/`, so
 `just ok` runs automatically before every push (skip with `--no-verify` in a
 pinch).
 
-`just ok` runs fmt, clippy, and tests. Run before any commit.
+`just ok` runs the changelog drift check, fmt, clippy, and tests. Run before
+any commit. The drift check needs `cargo install git-cliff` and a full clone
+(history and tags).
 
 `just example <name>` boots an example in dev mode with live reload.
 
@@ -125,9 +126,10 @@ See `justfile` for the full list of recipes.
 - `just ok` - run all checks
 - `just fmt` - format Rust code
 - `just serve-web` - build and serve the web build at <http://localhost:3535>
-  (requires `emcc` on PATH; see [docs/web-build.md](docs/web-build.md))
+  (requires `emcc` on PATH; see
+  [Web Build Notes](#web-build-wasm32-unknown-emscripten-notes))
 
-### Testing the loveify commandRegenerating the loveify reference port
+### Testing the loveify command
 
 Generate the gitignored notetris to test out that `nekomata loveify` is working as
 expected:
@@ -242,8 +244,10 @@ them for spot-checking a PR. For distribution, cut a release.
    `Cargo.lock`. Review the diff and commit it. (See
    [Third-party licenses](#third-party-licenses) for setup.)
 9. Update the current version in README_DEV.md
-10. Update CHANGELOG.md
-11. `cp README_DEV.md README.md`
+10. Run `just changelog --tag vX.Y.Z` to generate the new version's section,
+    commit it as `chore(release): vX.Y.Z`, and tag that commit before pushing
+    (the drift check only matches once the tag exists; the release commit
+    itself is excluded so the section stays stable after tagging)
 
 ### Tagging
 

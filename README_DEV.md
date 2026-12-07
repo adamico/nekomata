@@ -1,4 +1,4 @@
-<img alt="Nekomata Logo: pixel art bunny, Nekomata Engine - Rapid 2D Prototyping" src="/docs/images/card-logo.png" />
+<img alt="Nekomata Engine logo - Rapid 2D Prototyping" src="https://raw.githubusercontent.com/adamico/nekomata/main/docs/images/card-logo.png" />
 
 # Nekomata - Simple 2D Game Engine for Rapid Prototyping
 
@@ -6,9 +6,7 @@ Nekomata is a 2D game engine for making pixel art games in **Lua** 5.5. It featu
 live reload, single-command cross-platform export, and a pause menu with input
 remapping built in.
 
-Nekomata is free software, dedicated to the public domain.
-
-**Links:** [GitHub](https://github.com/adamico/nekomata),
+**Links:** [GitHub](https://github.com/adamico/nekomata)
 
 ## Install
 
@@ -31,11 +29,11 @@ Windows), and adds it to `PATH`.
 Manual download:
 [GitHub Releases](https://github.com/adamico/nekomata/releases/latest)
 
-Latest release: **v1.0.0**.
+Latest release: **v1.1.0**.
 
 [View the changelog.](https://github.com/adamico/nekomata/blob/main/CHANGELOG.md)
 
-![Rotating cube demo](/docs/images/demo.gif)
+![Rotating cube demo](https://raw.githubusercontent.com/adamico/nekomata/main/docs/images/demo.gif)
 
 ## Features
 
@@ -54,7 +52,7 @@ Latest release: **v1.0.0**.
 
 Bring your own sound effects, sprite editor, and music tools.
 
-![Menu preview showing Continue, Settings, Clear Save Data, Reset Game, and Quit options](/docs/images/menu.png)
+![Menu preview showing Continue, Settings, Clear Save Data, Reset Game, and Quit options](https://raw.githubusercontent.com/adamico/nekomata/main/docs/images/menu.png)
 
 ## Hello, Nekomata
 
@@ -167,8 +165,9 @@ The canonical game-state container is `State`, set inside `_init`. Module
 imports kept as globals are `Player = require("player")`. The shipped
 `.luarc.json` enables `lowercase-global`, so any unguarded lowercase assignment
 at file scope is flagged as an accidental missing `local`. Engine API (`gfx`,
-`input`, `sfx`, `music`, `nekomata`) stays lowercase and is exempt from the lint
-via `meta/nekomata.lua`.
+`input`, `sfx`, `music`, `synth`, `pattern`, `effect`, `neko`, `util`) stays
+lowercase and is exempt
+from the lint via `meta/nekomata.lua`.
 
 [View the Lua 5.5 docs for full language reference.](https://www.lua.org/manual/5.5/)
 
@@ -260,6 +259,14 @@ synth.set_volume(id, vol)
 --       sustain, release, slide, slide_ms (all optional)
 synth.SINE, synth.SAW, synth.SQUARE, synth.NOISE, synth.TRIANGLE -- wave
 synth.AHD, synth.ADSR, synth.DRUM                                -- shape
+
+-- Pattern (synth sequences on a shared clock, Music bus)
+
+pattern.compile(tracks, opts) -- returns handle; opts: bpm, steps_per_beat, loop, patches
+pattern.play(handle)
+pattern.stop(handle)
+pattern.stop_all()
+pattern.step(handle)          -- current 0-based step, poll to sync visuals
 
 -- Input -- actions
 
@@ -390,11 +397,11 @@ Supported fields:
   because at common fullscreen resolutions (720p, 1080p, 4K) the game's 320×180
   native size lands on an integer multiple anyway, and it still looks good in
   windowed mode.
-- `game_id`: reverse-DNS string like `com.brettmakesgames.snake`, namespaces
+- `game_id`: reverse-DNS string like `com.example.snake`, namespaces
   save data and the macOS bundle identifier. Optional.
 - `icon`: 1-based tile index into `sprites.png`, used as the window icon and (on
-  `nekomata export --target macos`) the `.app` icon. Optional, defaults to Nekomata
-  bunny.
+  `nekomata export --target macos`) the `.app` icon. Optional, defaults to the
+  built-in Nekomata icon.
 - `sprite_size` (default `16`): side length, in pixels, of one cell in
   `sprites.png`. Drives `gfx.spr` indexing, the tilepicker tool's grid, and the
   window-icon slicer. Your `sprites.png` must use a multiple of this value on
@@ -437,8 +444,8 @@ end
 ```
 
 `icon` (optional) is a 1-based tile index into your `sprites.png`, same indexing
-as `gfx.spr`. Omitted, the embedded Nekomata bunny is used. The chosen tile is
-applied to the game window on Linux/Windows. At `nekomata export --target macos`
+as `gfx.spr`. Omitted, the embedded default Nekomata icon is used. The chosen
+tile is applied to the game window on Linux/Windows. At `nekomata export --target macos`
 time the same tile is scaled up and packed into `Resources/AppIcon.icns` inside
 the `.app`, which is what the macOS Dock/Finder pick up.
 
@@ -488,7 +495,7 @@ palette slot indices `1..16`; use the named constants.
   line height; see Credits below). Renders the engine's default Latin/Cyrillic/
   Greek glyph set, or your custom font if a `font.png` is present at the project
   root (see "Custom fonts" below). To measure text dimensions, use
-  `neko.measure_text` — it lives on `nekomata` rather than `gfx` because
+  `neko.measure_text` — it lives on `neko` rather than `gfx` because
   measurement is a pure utility (no render side-effect) and is callable from any
   callback, including `_init`.
 - `gfx.text_ex(text, x, y, scale, rotation, color, alpha)` — extended `text`:
@@ -931,6 +938,58 @@ Up to 16 voices play at once across both buses; a 17th note-on steals the
 quietest. The synth is paused and resumed alongside music by the pause menu, and
 `synth.stop_all` runs on game reset so a held tone never survives the wipe.
 
+### `pattern`
+
+Synth sequences: note steps fired as `synth` voices on a shared clock, written as
+data instead of hand-rolled timing code. Patterns always play on the **Music**
+bus (the pause-menu Music slider). Compile once, then play the returned handle.
+`examples/jumper.lua` is the worked example.
+
+```lua
+function _init()
+  pattern.stop_all() -- drop the old pattern on live reload
+  State = {}
+  State.Song = pattern.compile({
+    bass = "A2, -, A2, &, C3, -, E3, -",
+    lead = "A4, &, &, -, G4, &, E4, -",
+  }, {
+    bpm = 120,
+    loop = true,
+    patches = {
+      bass = { wave = synth.SQUARE, volume = 0.3, decay = 120 },
+      lead = { wave = synth.TRIANGLE, shape = synth.ADSR, volume = 0.2 },
+    },
+  })
+  pattern.play(State.Song)
+end
+```
+
+- `pattern.compile(tracks, opts)` — compiles a pattern and returns an integer
+  handle. Raises on a malformed step, so mistakes surface while developing
+  rather than in a shipped game.
+  - `tracks` maps a track name to a **step string**: comma-separated tokens,
+    one per step. A token is a note in scientific pitch (`"A3"`, `"C#4"`,
+    `"Db4"`), a rest `"-"` (releases the voice), or a tie `"&"` (holds the
+    previous note). A track may instead be an array of tokens, where any
+    element can be an override table such as
+    `{ note = "A3", volume = 0.2, slide = true }`. Don't mix step strings and
+    token arrays in one pattern.
+  - `opts.patches` maps each track name to a patch: the same fields as
+    `synth.sfx` opts. Use `shape = synth.ADSR` to let tied notes ring out.
+  - `opts.bpm` beats per minute (default `120`); `opts.steps_per_beat` (default
+    `4`); `opts.loop` repeats forever (default `true`).
+- `pattern.play(handle)` — starts or resumes playback from the current step.
+- `pattern.stop(handle)` — stops one pattern and releases its voices.
+- `pattern.stop_all()` — stops every pattern. Call it at the top of `_init` so
+  a live reload doesn't leave the old pattern playing under the new one.
+- `pattern.step(handle)` — the current 0-based step, shared by every track.
+  Safe to poll each frame to sync visuals to the beat; `0` when stopped.
+
+All tracks of a pattern share one clock, so they never drift apart. Tracks of
+different lengths wrap on their own length when looping, or fall silent past
+their end when not. `util.note(name)` and `util.midi_to_freq(midi)` expose the
+same pitch math for hand-rolled `synth` scheduling.
+
 ### `music`
 
 Background music streamed from disk (or the fused bundle). Only one track plays
@@ -1012,7 +1071,7 @@ instead of a confusing nil-arithmetic explosion deep inside the helper.
 - `util.circ_overlap(a, b)` — circle-vs-circle. Tangent circles don't overlap.
 - `util.circ_rect_overlap(c, r)` — circle-vs-rect via closest-point method.
 
-### `nekomata`
+### `neko`
 
 Engine-level info.
 
@@ -1075,8 +1134,15 @@ Engine-level info.
   - Windows: `%APPDATA%\<game_id>\save.json`
   - Web: `localStorage`, key `neko.save.<game_id>`
 
-  `game_id` is a reverse-DNS string like `com.brettmakesgames.snake`. It's
+  `game_id` is a reverse-DNS string like `com.example.snake`. It's
   required for save / load but optional for games that never persist anything.
+
+  **Upgrading from usagi:** saves are not migrated. Games without an explicit
+  `game_id` now derive one under `com.nekomata.*` instead of `com.usagi.*`, so
+  their native saves land in a new folder (copy the old `save.json` across to
+  keep it). On the web, storage keys moved from `usagi.save.*` /
+  `usagi.settings.*` to `neko.save.*` / `neko.settings.*`, so web saves and
+  settings start fresh.
 
   Native writes are atomic (`save.json.tmp` + rename), so a crash mid-write
   leaves the previous save intact. JSON values must be representable: tables,
@@ -1418,13 +1484,12 @@ keep you within a given scene or setup you want to refine quickly.
 [View the examples on GitHub.](https://github.com/adamico/nekomata/tree/main/examples)
 
 There are a variety of examples exercising the full Nekomata API that you can
-browse and adapt. Their source is all public domain, so do with them what you
-want.
+browse and adapt.
 
 
 ## Tools
 
-![Nekomata tools window showing the TilePicker selected with monster sprites by Hexany Ives](./docs/images/tools.png)
+![Nekomata tools window showing the TilePicker selected with monster sprites by Hexany Ives](https://raw.githubusercontent.com/adamico/nekomata/main/docs/images/tools.png)
 
 `nekomata tools [path]` opens a 1280×720 window with a tab bar for the available
 tools. The path is optional; pass a project directory (or a `.lua` file) to load
@@ -1535,7 +1600,7 @@ release. The CLI fetches them on first use, caches them per-OS, and verifies
 each archive against its `sha256` sidecar before extracting.
 
 - **Cache**: Linux `~/.cache/nekomata/templates/`, macOS
-  `~/Library/Caches/com.nekomata.neko/templates/`, Windows
+  `~/Library/Caches/com.nekomata.nekomata/templates/`, Windows
   `%LOCALAPPDATA%\nekomata\nekomata\cache\templates\`.
 - **Inspect / wipe**: `nekomata templates list`, `nekomata templates clear`.
 - **Force re-download**: `--no-cache`.
@@ -1565,7 +1630,7 @@ from source and export games for yourself:
    `git checkout v<version>` or download the source archive from the
    [release page](https://github.com/adamico/nekomata/releases).
 2. Build with `cargo build --release`. See
-   [DEVELOPING.md](DEVELOPING.md#dependencies) for platform prerequisites
+   [DEVELOPING.md](https://github.com/adamico/nekomata/blob/main/DEVELOPING.md#dependencies) for platform prerequisites
    (Windows in particular needs vcpkg + zlib).
 3. Use the resulting binary at `target/release/nekomata` to develop and export:
 
@@ -1714,9 +1779,9 @@ Asserting your assumptions, especially in `_init` and at function boundaries,
 collapses that distance: the failure points at the real bug instead of at the
 chain reaction it caused.
 
-### Verbose mode (`USAGI_VERBOSE=1`)
+### Verbose mode (`NEKOMATA_VERBOSE=1`)
 
-Set `USAGI_VERBOSE=1` in your shell to turn on two extra streams:
+Set `NEKOMATA_VERBOSE=1` in your shell to turn on two extra streams:
 
 - **Startup snapshot.** A one-shot summary printed right after `_init`: build
   profile (debug / release), platform, Lua GC params, resolution, sprite size,
@@ -1730,12 +1795,12 @@ Set `USAGI_VERBOSE=1` in your shell to turn on two extra streams:
   that turned 16 ms frames into 43 ms frames silently).
 
 Raylib's own boot chatter (GL info, audio device, gamepad detection) and its
-per-frame TEXTURE log are gated separately on `USAGI_RAYLIB_VERBOSE=1`. Kept
+per-frame TEXTURE log are gated separately on `NEKOMATA_RAYLIB_VERBOSE=1`. Kept
 distinct so the diagnostics stream doesn't get buried under raylib's per-frame
 output. Set both when you need everything:
 
 ```
-USAGI_VERBOSE=1 USAGI_RAYLIB_VERBOSE=1 nekomata dev path/to/game
+NEKOMATA_VERBOSE=1 NEKOMATA_RAYLIB_VERBOSE=1 nekomata dev path/to/game
 ```
 
 Example output for a healthy 60 FPS game:
@@ -1762,7 +1827,7 @@ zero (the GC is sweeping every allocation, so nothing survives the frame).
 
 `examples/diagnostics` is purpose-built for this: short-lived table allocs in
 `_update` with controls to scale the rate, plus a burst button. Run it as
-`USAGI_VERBOSE=1 just example diagnostics` and watch the terminal.
+`NEKOMATA_VERBOSE=1 just example diagnostics` and watch the terminal.
 
 Output is zero overhead when the env var is not set: the formatting macros
 short-circuit before touching the format args.
@@ -1783,8 +1848,9 @@ the current session with `$env:NO_COLOR = "1"`, or persistently via
 - `just run` - run hello_nekomata example
 - `just ok` - run all checks
 - `just fmt` - format Rust code
-- `just serve-web` - build and serve the web build at <http://localhost:3535>
-  (requires `emcc` on PATH; see [docs/web-build.md](docs/web-build.md))
+- `just build-web` - build the wasm runtime into `target/web/` (requires `emcc`
+  on PATH; see [DEVELOPING.md](https://github.com/adamico/nekomata/blob/main/DEVELOPING.md))
+- `just serve-web` - serve the web build at <http://localhost:3535>
 
 ## Reference and Inspiration
 
@@ -1793,11 +1859,6 @@ the current session with `$env:NO_COLOR = "1"`, or persistently via
 - Love2D
 - Playdate SDK
 - DragonRuby Game Toolkit (DRGTK)
-
-## Engine Assets
-
-[Download the Nekomata Engine logo assets](https://chalupa.storageshare.net/s/Gp9Nzfy9dt7takH)
-if you need them for any reason.
 
 ## Credits
 
@@ -1819,6 +1880,12 @@ Nekomata is built with [Rust](https://rust-lang.org/).
   rebake, run
   `cargo run -- font bake assets/monogram-extended.ttf 15 --out assets/monogram.png`.
 
+- **Two-tailed cat art** — the default window/app icon (`assets/icon.png`), the
+  README card logo (`docs/images/card-logo.png`) and the cat tiles in
+  `examples/sprites.png`, `examples/spr/sprites.png` and
+  `examples/pico8/sprites.png` are generated by `scripts/gen_cat_art.py`
+  (Pillow). Edit the masks there and rerun `python3 scripts/gen_cat_art.py`.
+
 - **Silver** — used by the `examples/custom_font` demo to showcase the custom
   font drop-in (`font.png` at the project root). A 5×9-ish pixel font with broad
   European + partial CJK coverage by Poppy Works
@@ -1836,10 +1903,27 @@ The full list of every transitive Rust crate Nekomata depends on, with each
 license's text, lives at
 [GitHub third-parties](https://github.com/adamico/nekomata/blob/main/THIRD_PARTY_LICENSES.md) (also
 bundled in every release archive as `THIRD_PARTY_LICENSES.md` next to the
-binary). Regenerate with `just licenses` after touching dependencies; CI fails
-if it drifts.
+binary). It is regenerated with `just licenses` as part of release prep; CI does
+not check it.
 
-## (Un)license
+## License
 
-Nekomata's source code is dedicated to the public domain. You can see the full
-details in [UNLICENSE](./UNLICENSE).
+Nekomata is dual-licensed under either of
+
+- [MIT license](https://github.com/adamico/nekomata/blob/main/LICENSE-MIT)
+- [Apache License, Version 2.0](https://github.com/adamico/nekomata/blob/main/LICENSE-APACHE)
+
+at your option. Unless you explicitly state otherwise, any contribution you
+submit for inclusion in Nekomata is dual-licensed as above, without any
+additional terms or conditions.
+
+### Shipping games
+
+Your game is yours: its code and assets can be closed-source and sold under any
+terms you like. But an exported game is the Nekomata binary with your bundle
+appended, so it contains the engine and its third-party dependencies. When you
+distribute it, include their notices somewhere players can find them (a
+`LICENSES` file in the download, a credits screen, or your store page): the
+Nekomata copyright and license text (either `LICENSE-MIT` or `LICENSE-APACHE`)
+and `THIRD_PARTY_LICENSES.md`. `nekomata export` does not add these files for
+you.

@@ -3,8 +3,11 @@ setup:
     git config core.hooksPath .githooks
     @echo "[nekomata] git hooks installed (pre-push runs 'just ok')"
 
+# Last upstream usagi commit (#314). CHANGELOG.md is generated from FORK_POINT..HEAD only, so upstream history stays out of it.
+FORK_POINT := "4d2d2cd298d0289329959d8ccf8c3442265c27dc"
+
 # Run all checks and tests
-ok:
+ok: changelog-check
     cargo fmt --check
     cargo clippy --all-targets -- -D warnings
     cargo test
@@ -17,25 +20,45 @@ test:
 
 fmt:
     cargo fmt
-    deno fmt *.md **/*.md **/*.html
+    deno fmt --ignore=CHANGELOG.md *.md **/*.md **/*.html
 
 # Regenerate examples/loveify/notetris/ from the canonical sources. Run after editing notetris or the Love shim.
 loveify:
     rm -rf examples/loveify/notetris
     cargo run -- loveify examples/notetris examples/loveify/notetris
 
+# Regenerate the two-tailed cat pixel art (icon, card logo, example sprite tiles). Requires Pillow; output is deterministic.
+cat-art:
+    python3 scripts/gen_cat_art.py
+
 [doc("""
 Regenerate THIRD_PARTY_LICENSES.md from the current Cargo.lock. Requires
-`cargo install cargo-about --features cli`. CI fails if this output
-drifts from what's committed, so re-run after touching deps.
+`cargo install cargo-about --features cli`. Run as part of release prep;
+CI does not check it (see DEVELOPING.md "Third-party licenses").
 
 The perl step normalizes CRLF -> LF; some upstream license texts ship
 with Windows line endings, and git would otherwise warn on commit and
-the CI sync check would see false drift.
+show false drift.
 """)]
 licenses:
     cargo about generate about.md.hbs --output-file THIRD_PARTY_LICENSES.md
     perl -i -pe 's/\r\n/\n/g' THIRD_PARTY_LICENSES.md
+
+[doc("""
+Regenerate CHANGELOG.md from the Conventional Commit history since the
+fork point (config: cliff.toml). Requires `cargo install git-cliff` and
+full history plus tags (not a shallow clone). `just ok` and CI fail if
+the committed file drifts from this output.
+
+Only tagged versions are rendered; for cutting a release see
+DEVELOPING.md "Release Prep".
+""")]
+changelog *args:
+    git-cliff --config cliff.toml --output CHANGELOG.md {{ args }} {{ FORK_POINT }}..HEAD
+
+# Fail if CHANGELOG.md differs from a fresh `just changelog`. Offline: reads local git history only.
+changelog-check:
+    git-cliff --config cliff.toml {{ FORK_POINT }}..HEAD | diff -u CHANGELOG.md - || { echo "[nekomata] CHANGELOG.md is stale; run 'just changelog' and commit" >&2; exit 1; }
 
 # Open the Nekomata tools window. Optional path is forwarded to `nekomata tools`.
 
@@ -212,4 +235,4 @@ examples:
     just example localization
     just example to_json
     just example bunnymark
-    USAGI_VERBOSE=1 just example diagnostics
+    NEKOMATA_VERBOSE=1 just example diagnostics

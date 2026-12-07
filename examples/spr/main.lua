@@ -1,5 +1,5 @@
 local SPR = {
-  BUNNY = 1,
+  CAT = 1,
   SHIP = 2,
   BULLET_LG = 3,
   BULLET_SM = 4,
@@ -105,8 +105,8 @@ function _draw(_dt)
   -- (gfx.COLOR_TRUE_WHITE = no recolor; gfx.COLOR_WHITE is the Pico-8
   -- white and will shift colors slightly), alpha (0..1; 1 = opaque).
   --
-  -- Spinning bunny: rotation is the elapsed time scaled to ~1 turn/sec.
-  gfx.spr_ex(SPR.BUNNY, 20, 20, false, false, neko.elapsed * 2, gfx.COLOR_TRUE_WHITE, 1.0)
+  -- Spinning cat: rotation is the elapsed time scaled to ~1 turn/sec.
+  gfx.spr_ex(SPR.CAT, 20, 20, false, false, neko.elapsed * 2, gfx.COLOR_TRUE_WHITE, 1.0)
   -- Ship tints red briefly after a BTN1 press to show the tint param.
   local ship_tint = State.hit_flash > 0 and gfx.COLOR_RED or gfx.COLOR_TRUE_WHITE
   gfx.spr_ex(SPR.SHIP, State.p.x, State.p.y, State.p.face_left, false, 0, ship_tint, 1.0)

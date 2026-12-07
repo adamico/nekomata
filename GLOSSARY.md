@@ -3,6 +3,141 @@
 Canonical domain language for nekomata. Definitions only — no implementation
 details, no specs.
 
+## Session
+
+- **Session** — one running instance of a game: the frame loop that
+  drives the **lifecycle callbacks**, polls input, and presents the
+  **render target**.
+- **Lifecycle callbacks** — the four global functions a game defines and
+  the engine calls: `_config` (project settings, once), `_init` (start
+  and every **reset**), `_update` (game logic, per frame), and `_draw`
+  (rendering, per frame).
+- **Dev mode** — a **session** in which **live reload** is active.
+  Shipped games run without it.
+- **Live reload** — re-applying edited **project** files to a running
+  **session** in **dev mode** while keeping game state. Distinct from
+  **reset**.
+  _Avoid_: hot restart.
+- **Reset** — re-running `_init` to wipe game state without restarting
+  the **session**, clearing registered **menu items** and active
+  **effects**.
+
+## Graphics
+
+- **Game resolution** — the fixed logical size of the game's canvas,
+  320×180 unless the **project** overrides it.
+- **Render target** — the off-screen canvas, sized to the **game
+  resolution**, that all game drawing lands on before being scaled to
+  the window.
+- **Game-space pixel** — one pixel of the **render target**; the unit of
+  every drawing and mouse coordinate the game sees, regardless of window
+  size.
+  _Avoid_: screen pixel (that is a window pixel).
+- **Pixel-perfect scaling** — presenting the **render target** at integer
+  multiples only, so every **game-space pixel** maps to an equal square
+  of window pixels, with **letterbox** bars filling the rest.
+- **Aspect-fit scaling** — the default presentation: the **render
+  target** fills the window at any scale that preserves its aspect
+  ratio.
+- **Letterbox** — the bars around the scaled **render target** where the
+  window has no game content.
+- **Palette** — the ordered list of colors a game draws with; Pico-8's 16
+  colors unless the **project** supplies its own.
+- **Palette slot** — a 1-based index into the **palette**; slot `0` is
+  always true white.
+- **Sprite sheet** — the **project**'s image cut into a grid of equal
+  square cells, each addressed by a 1-based **sprite index**.
+- **Tint** — a **palette slot** color multiplied over a sprite or text as
+  it is drawn.
+- **Alpha** — per-draw opacity in `0..1`, `1` being opaque.
+- **Extended variant (`_ex`)** — a drawing or sound call that takes every
+  optional parameter of its plain counterpart, all required. The plain
+  form stays the terse common case.
+- **Engine font** — the bundled pixel font the engine uses for its own
+  overlays (**pause menu**, **tools window**, error overlay). Never
+  replaced by a game.
+- **Custom font** — a **project**-supplied **baked glyph atlas** that
+  replaces the **engine font** for the game's own text only.
+- **Baked glyph atlas** — a single image holding a font's rasterized
+  glyphs together with their metrics, so one file carries the whole
+  font.
+
+## Effects
+
+- **Effect** — an engine-level "juice" primitive: **hitstop**, **screen
+  shake**, **flash**, or **slow-mo**, each running for a duration in real
+  time.
+- **Hitstop** — a brief freeze of game logic (drawing continues) to sell
+  an impact.
+- **Screen shake** — a random per-frame jolt of the presented **render
+  target** that eases to zero.
+- **Flash** — a full-screen overlay of one **palette slot** color that
+  fades out over its duration.
+- **Slow-mo** — scaling the game's frame time by a factor for a duration.
+
+## Assets
+
+- **Project** — a game's source: a directory holding `main.lua` plus its
+  assets, or a single `.lua` file.
+- **Virtual filesystem (VFS)** — the single read boundary through which a
+  **session** reaches project files, whether they come from a **project**
+  on disk or from a **bundle**.
+- **Data file** — any file under the **project**'s `data/` folder (for
+  example level JSON) that the game reads at runtime.
+- **Meta file** — a Lua file of LSP type stubs. Never executed, required,
+  or bundled.
+
+## Persistence
+
+- **Game id** — the stable reverse-DNS string identifying a game (such as
+  `com.example.snake`) that namespaces everything it persists on every
+  **platform**. Changing it orphans existing saves.
+- **Save data** — the single Lua table a game persists between runs, one
+  slot per **game id**.
+- **Settings** — the engine-owned per-game preferences (volumes,
+  fullscreen) the player changes in the **pause menu**. Separate from
+  **save data**; a game never writes them.
+- **Save location** — where a game's persisted files live for a
+  **platform**: a per-**game id** folder on native targets, browser local
+  storage on the web.
+
+## Export
+
+- **Bundle** — a single archive (`.neko`) of everything a **project**
+  ships, minus **meta files**. The unit the **VFS** reads a shipped game
+  from.
+- **Fused mode** — running a game from an engine binary with a **bundle**
+  appended to it, so a native export ships as one executable.
+- **Export target** — a distribution format `nekomata export` can
+  produce: a native platform (yielding a fused executable), `web`, or a
+  bare **bundle**.
+- **Runtime template** — the prebuilt, game-agnostic engine runtime for
+  one **export target**, onto which a **bundle** is fused (or beside which
+  it is placed, for web).
+
+## Platform
+
+- **Platform** — the build target a game is running on (`web`, `macos`,
+  `linux`, `windows`), which a game can query to gate behavior.
+- **Web build** — the engine compiled to WebAssembly and run in a
+  browser. Has no CLI, **dev mode**, **tools window**, or **fused mode**.
+- **Native-only** — a feature compiled out of the **web build** because it
+  needs the filesystem, a CLI, or a native toolchain.
+
+## Pause menu
+
+- **Pause menu** — the built-in overlay every game gets, offering
+  Continue, **menu items**, **settings** and input remapping, **reset**,
+  Clear Save, and Quit.
+- **Menu item** — a game-registered row on the **pause menu**, cleared on
+  every **reset**.
+
+## Tools
+
+- **Tools window** — the in-engine developer workbench (tilepicker,
+  jukebox, save inspector, color palette), separate from any running
+  **session**. **Native-only**.
+
 ## Audio
 
 - **Sound effect (sfx)** — a short, fire-and-forget audio cue, either
