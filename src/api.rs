@@ -1497,6 +1497,24 @@ mod tests {
         assert_eq!(v, 0.5);
     }
 
+    /// Multiplying by slot 0 (`COLOR_TRUE_WHITE`, pure 255/255/255) is the
+    /// only no-op tint; `COLOR_WHITE` is the palette's off-white.
+    #[test]
+    fn tint_docs_name_true_white_as_no_tint() {
+        let meta = meta_nekomata_lua();
+        let tint_lines: Vec<&str> = meta
+            .lines()
+            .filter(|l| l.starts_with("---@param tint"))
+            .collect();
+        assert!(!tint_lines.is_empty());
+        for line in tint_lines {
+            assert!(
+                line.contains("`gfx.COLOR_TRUE_WHITE` for none"),
+                "tint doc should name COLOR_TRUE_WHITE: {line}"
+            );
+        }
+    }
+
     #[test]
     fn synth_constants_parity_with_meta_nekomata_lua() {
         let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
