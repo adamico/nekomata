@@ -125,8 +125,9 @@
         }
       });
       // Games can use the right mouse button; don't open the browser's
-      // context menu over them.
-      window.addEventListener("contextmenu", function (e) {
+      // context menu over them. Scoped to the canvas so the rest of the
+      // page keeps its normal right-click menu.
+      document.getElementById("canvas").addEventListener("contextmenu", function (e) {
         e.preventDefault();
       });
     </script>
