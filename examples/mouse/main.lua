@@ -33,13 +33,17 @@ local function emit_spark(x, y, speed, life)
   }
 end
 
+-- The cursor can sit outside the window or over a letterbox bar, where
+-- mouse coords land off the play area. mouse_over on the whole game
+-- area is true only over the drawn game.
+local function mouse_in_game()
+  return input.mouse_over(0, 0, neko.GAME_W, neko.GAME_H)
+end
+
 function _update(dt)
   local mx, my = input.mouse()
-  -- The cursor can sit outside the window or over a letterbox bar, where
-  -- mouse coords land off the play area. mouse_over on the whole game
-  -- area is true only over the drawn game, so sparks never spawn
-  -- off-screen.
-  local in_bounds = input.mouse_over(0, 0, neko.GAME_W, neko.GAME_H)
+  -- Only spawn sparks over the game, so they never spawn off-screen.
+  local in_bounds = mouse_in_game()
 
   if in_bounds then
     -- Steady trickle while moving the cursor inside the play area.
@@ -116,7 +120,7 @@ function _draw(_dt)
   local b3 = input.mapping_for(input.BTN3) or "BTN3"
   gfx.text(b3 .. " toggles OS cursor", 4, 24, gfx.COLOR_LIGHT_GRAY)
   gfx.text("Scroll: spark color", 4, 34, gfx.COLOR_LIGHT_GRAY)
-  local over = input.mouse_over(0, 0, neko.GAME_W, neko.GAME_H)
+  local over = mouse_in_game()
   gfx.text("mouse_over: " .. tostring(over), 4, 44,
     over and gfx.COLOR_GREEN or gfx.COLOR_RED)
 
