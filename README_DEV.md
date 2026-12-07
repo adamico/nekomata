@@ -1915,8 +1915,8 @@ additional terms or conditions.
 Your game is yours: its code and assets can be closed-source and sold under any
 terms you like. But an exported game is the Nekomata binary with your bundle
 appended, so it contains the engine and its third-party dependencies. When you
-distribute it, include their notices somewhere players can find them (a
-`LICENSES` file in the download, a credits screen, or your store page): the
-Nekomata copyright and license text (either `LICENSE-MIT` or `LICENSE-APACHE`)
-and `THIRD_PARTY_LICENSES.md`. `nekomata export` does not add these files for
-you.
+distribute it, their notices have to ship with it: the Nekomata copyright and
+license text (`LICENSE-MIT` and `LICENSE-APACHE`) and `THIRD_PARTY_LICENSES.md`.
+`nekomata export` puts all three in a `LICENSES/` folder inside every zip it
+writes, for every target, so a zip uploaded as-is is covered. If you repackage
+the game (an installer, a store depot), keep that folder alongside it.
