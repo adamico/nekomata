@@ -2062,8 +2062,8 @@ impl Session {
                         Ok(())
                     })?;
                     let text =
-                        scope.create_function(|_, (s, x, y, c): (LuaString, f32, f32, i32)| {
-                            let s = s.to_string_lossy();
+                        scope.create_function(|_, (s, x, y, c): (LuaValue, f32, f32, i32)| {
+                            let s = crate::api::text_arg(&s);
                             d_rt_cell.borrow_mut().draw_text_ex(
                                 font_ref,
                                 &s,
@@ -2077,7 +2077,7 @@ impl Session {
                     let text_ex = scope.create_function(
                         |_,
                          (s, x, y, scale, rotation, c, alpha): (
-                            LuaString,
+                            LuaValue,
                             f32,
                             f32,
                             f32,
@@ -2085,7 +2085,7 @@ impl Session {
                             i32,
                             f32,
                         )| {
-                            let s = s.to_string_lossy();
+                            let s = crate::api::text_arg(&s);
                             let base = font_ref.base_size() as f32;
                             let font_size = base * scale;
                             // Bounds drive the pivot. We center rotation
@@ -2430,24 +2430,11 @@ impl Session {
                     gfx_tbl.set("clear", wrap(lua, clear, "gfx.clear", &["number"])?)?;
                     gfx_tbl.set(
                         "text",
-                        wrap(
-                            lua,
-                            text,
-                            "gfx.text",
-                            &["string", "number", "number", "number"],
-                        )?,
+                        wrap(lua, text, "gfx.text", crate::api::GFX_TEXT_ARGS)?,
                     )?;
                     gfx_tbl.set(
                         "text_ex",
-                        wrap(
-                            lua,
-                            text_ex,
-                            "gfx.text_ex",
-                            &[
-                                "string", "number", "number", "number", "number", "number",
-                                "number",
-                            ],
-                        )?,
+                        wrap(lua, text_ex, "gfx.text_ex", crate::api::GFX_TEXT_EX_ARGS)?,
                     )?;
                     gfx_tbl.set(
                         "rect",

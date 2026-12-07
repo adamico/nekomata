@@ -113,6 +113,27 @@ pub fn wrap(lua: &Lua, raw: LuaFunction, name: &str, types: &[&str]) -> LuaResul
     wrap_fn.call(LuaMultiValue::from_vec(args))
 }
 
+/// `wrap` argument types for `gfx.text(text, x, y, color)`. `text` is
+/// `any`: numbers, booleans and nil print without a `tostring`.
+pub const GFX_TEXT_ARGS: &[&str] = &["any", "number", "number", "number"];
+
+/// `wrap` argument types for `gfx.text_ex(text, x, y, scale, rotation,
+/// color, alpha)`. `text` is `any`, as for [`GFX_TEXT_ARGS`].
+pub const GFX_TEXT_EX_ARGS: &[&str] = &[
+    "any", "number", "number", "number", "number", "number", "number",
+];
+
+/// The string `gfx.text` / `gfx.text_ex` draw for a `text` argument of
+/// any type: Lua's `tostring` result, or empty when that fails (a
+/// `__tostring` that errors).
+pub fn text_arg(value: &LuaValue) -> String {
+    match value {
+        // Lossy, so a non-UTF-8 string still draws instead of erroring.
+        LuaValue::String(s) => s.to_string_lossy(),
+        other => other.to_string().unwrap_or_default(),
+    }
+}
+
 /// Installs the Lua-facing globals: `gfx`, `input`, `sfx`, `nekomata`. Each is a
 /// table with any constants it owns. Per-frame function members (e.g.
 /// gfx.clear, sfx.play) are registered inside `lua.scope` blocks in the main
@@ -687,6 +708,60 @@ mod tests {
                 "every byte should produce exactly one char (replacement char counts as one)"
             );
         }
+    }
+
+    /// `gfx.text` / `gfx.text_ex` print any value, so debug output needs
+    /// no `tostring`. Drives the real argument validation and text
+    /// conversion; only the draw call is stubbed (it needs a window).
+    #[test]
+    fn gfx_text_accepts_numbers_booleans_and_nil() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let drawn = Rc::new(RefCell::new(Vec::<String>::new()));
+
+        let gfx: LuaTable = lua.globals().get("gfx").unwrap();
+        let sink = drawn.clone();
+        let text = lua
+            .create_function(move |_, (s, _x, _y, _c): (LuaValue, f32, f32, i32)| {
+                sink.borrow_mut().push(text_arg(&s));
+                Ok(())
+            })
+            .unwrap();
+        gfx.set("text", wrap(&lua, text, "gfx.text", GFX_TEXT_ARGS).unwrap())
+            .unwrap();
+        let sink = drawn.clone();
+        let text_ex = lua
+            .create_function(
+                move |_, (s, ..): (LuaValue, f32, f32, f32, f32, i32, f32)| {
+                    sink.borrow_mut().push(text_arg(&s));
+                    Ok(())
+                },
+            )
+            .unwrap();
+        gfx.set(
+            "text_ex",
+            wrap(&lua, text_ex, "gfx.text_ex", GFX_TEXT_EX_ARGS).unwrap(),
+        )
+        .unwrap();
+
+        lua.load(
+            r#"
+            gfx.text(10, 4, 4, gfx.COLOR_WHITE)
+            gfx.text(false, 4, 4, gfx.COLOR_WHITE)
+            gfx.text(nil, 4, 4, gfx.COLOR_WHITE)
+            gfx.text("hi", 4, 4, gfx.COLOR_WHITE)
+            gfx.text_ex(1.5, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0)
+            gfx.text_ex(true, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0)
+            gfx.text_ex(nil, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0)
+            "#,
+        )
+        .exec()
+        .unwrap();
+
+        assert_eq!(
+            *drawn.borrow(),
+            ["10", "false", "nil", "hi", "1.5", "true", "nil"]
+        );
     }
 
     #[test]
