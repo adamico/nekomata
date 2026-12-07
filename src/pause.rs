@@ -213,6 +213,13 @@ impl PauseMenu {
             menu_items,
         } = frame;
         let CaptureInputs { kc, pc } = cap;
+        // Backspace acts as a toggle (back out one level), except in
+        // capture views where it undoes the last binding.
+        let capturing = matches!(self.view, View::KeyConfig | View::PadConfig);
+        let inputs = MenuInputs {
+            toggle: inputs.toggle || (inputs.backspace && !capturing),
+            ..inputs
+        };
         self.last_open = self.open;
         self.time += dt;
 
@@ -518,6 +525,14 @@ mod tests {
     fn right() -> MenuInputs {
         MenuInputs {
             right: true,
+            ..Default::default()
+        }
+    }
+
+    /// Raw Backspace press.
+    fn backspace_press() -> MenuInputs {
+        MenuInputs {
+            backspace: true,
             ..Default::default()
         }
     }
@@ -1421,5 +1436,55 @@ mod tests {
             hint_text(maps, GamepadFamily::PlayStation, InputSource::Gamepad).as_deref(),
             Some("Confirm: Triangle • Back: Square"),
         );
+    }
+
+    #[test]
+    fn backspace_backs_out_one_level_like_esc() {
+        let mut m = PauseMenu::new();
+        let s = Settings::default();
+        let k = Keymap::default();
+        enter_settings_at(&mut m, &s, &k, 0);
+        assert_eq!(step(&mut m, &s, &k, backspace_press()), None);
+        assert_eq!(m.view, View::Top);
+        assert!(m.open);
+        assert_eq!(
+            step(&mut m, &s, &k, backspace_press()),
+            Some(PauseAction::Resume)
+        );
+        assert!(!m.open);
+    }
+
+    #[test]
+    fn backspace_in_key_config_undoes_instead_of_backing_out() {
+        let mut m = PauseMenu::new();
+        let s = Settings::default();
+        let k = Keymap::default();
+        open_to_key_config(&mut m, &s, &k);
+        capture(&mut m, &s, &k, KeyboardKey::KEY_A);
+        assert_eq!(m.key_config.as_ref().unwrap().action_index, 1);
+
+        let p = PadMap::default();
+        let cap = CaptureInputs {
+            kc: KeyConfigInputs {
+                backspace: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        m.update_with(backspace_press(), frame(&s, &k, &p, &[]), cap, 0.016);
+        assert_eq!(m.view, View::KeyConfig);
+        assert_eq!(m.key_config.as_ref().unwrap().action_index, 0);
+    }
+
+    #[test]
+    fn backspace_in_pad_config_does_not_back_out() {
+        let mut m = PauseMenu::new();
+        let s = Settings::default();
+        let k = Keymap::default();
+        let p = PadMap::default();
+        open_to_pad_config(&mut m, &s, &k, &p);
+        assert_eq!(m.view, View::PadConfig);
+        step_with_pad(&mut m, &s, &k, &p, backspace_press());
+        assert_eq!(m.view, View::PadConfig);
     }
 }

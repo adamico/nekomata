@@ -39,6 +39,10 @@ pub(super) struct MenuInputs {
     /// gamepad-specific Start behavior (Pad Config's reset gesture)
     /// can claim the press before the central toggle dispatcher does.
     pub start_press: bool,
+    /// True iff Backspace was pressed this frame. Backs out one level
+    /// like Esc (Esc is swallowed by web fullscreen), except in the
+    /// capture views, where it undoes the last binding instead.
+    pub backspace: bool,
 }
 
 /// Raw key state for the Key Config capture/undo gestures. Bundled to
@@ -129,6 +133,7 @@ pub(super) fn read_inputs(
         btn2: input::action_pressed(rl, keymap, pad_map, axes, ACTION_BTN2),
         toggle,
         start_press,
+        backspace: rl.is_key_pressed(KeyboardKey::KEY_BACKSPACE),
     }
 }
 
