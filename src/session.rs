@@ -1195,10 +1195,10 @@ impl Session {
         // Mirror the resolved dims into the Lua side immediately so
         // `_init` reads the correct `neko.GAME_W` / `GAME_H`. The api
         // setup seeded defaults; this writes the active values.
-        if let Ok(nekomata_tbl) = lua.globals().get::<LuaTable>("nekomata") {
-            let _ = nekomata_tbl.set("GAME_W", res.w);
-            let _ = nekomata_tbl.set("GAME_H", res.h);
-            let _ = nekomata_tbl.set("SPRITE_SIZE", config.sprite_size);
+        if let Ok(neko) = lua.globals().get::<LuaTable>("neko") {
+            let _ = neko.set("GAME_W", res.w);
+            let _ = neko.set("GAME_H", res.h);
+            let _ = neko.set("SPRITE_SIZE", config.sprite_size);
         }
 
         // Load the font before `_init` runs so we can register
@@ -1470,11 +1470,11 @@ impl Session {
         }
 
         // Bump elapsed and mirror it into Lua before _update sees the
-        // frame. Best-effort: if the Lua side has clobbered `nekomata`
+        // frame. Best-effort: if the Lua side has clobbered `neko`
         // somehow, don't tear down the session over it.
         self.elapsed += dt as f64;
-        if let Ok(nekomata_tbl) = self.lua.globals().get::<LuaTable>("nekomata") {
-            let _ = nekomata_tbl.set("elapsed", self.elapsed);
+        if let Ok(neko) = self.lua.globals().get::<LuaTable>("neko") {
+            let _ = neko.set("elapsed", self.elapsed);
         }
 
         if self.pause.just_opened() {
