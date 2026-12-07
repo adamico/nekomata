@@ -1645,6 +1645,10 @@ The web export ships a default HTML page that hosts the canvas. To use a custom
 page, drop a `shell.html` next to your `main.lua` and `nekomata export` picks it up
 automatically. Override per-build with `--web-shell PATH`.
 
+At export, `<title>Nekomata</title>` in the shell is replaced with the game's
+name, so the browser tab shows it. A custom shell that uses a different title
+keeps its own.
+
 ### Notes
 
 - Native zips contain a single fused executable named after the project (the
