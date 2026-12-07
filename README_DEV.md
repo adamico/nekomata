@@ -150,6 +150,10 @@ Run with:
   Linux, macOS, Windows, and the web, plus a portable `.neko` bundle. See the
   **Export** section below.
 
+Running the binary with no arguments at all (double-clicking it, or launching a
+`.desktop` file) opens a small drop window. Drop a project folder or a `.lua`
+file onto it and Nekomata runs it like `nekomata run`.
+
 You can also run Nekomata commands without a path to have them run in the current
 directory, like `nekomata dev` or `nekomata export`.
 
