@@ -352,8 +352,11 @@ fn start_session(path_arg: &str, dev: bool) -> Result<()> {
     }
 
     let script_path = cli::resolve_script_path(path_arg)?;
-    let vfs = std::rc::Rc::new(FsBacked::from_script_path(Path::new(&script_path)));
-    session::run(vfs, dev)
+    let mut vfs = FsBacked::from_script_path(Path::new(&script_path));
+    if dev {
+        vfs = vfs.with_case_check();
+    }
+    session::run(std::rc::Rc::new(vfs), dev)
 }
 
 fn run_bundled(bundle: Bundle) -> Result<()> {

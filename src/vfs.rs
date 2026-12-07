@@ -4,8 +4,10 @@
 //! just the three asset types Nekomata knows about.
 
 use crate::bundle::Bundle;
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::SystemTime;
 
 pub trait VirtualFs {
@@ -43,6 +45,16 @@ pub trait VirtualFs {
     /// path. Returns None when the module name is invalid (path traversal,
     /// empty segments) or no matching file exists.
     fn read_module(&self, mod_name: &str) -> Option<(Vec<u8>, String)>;
+
+    /// Dev-mode `require` casing check. When `require(mod_name)` resolves
+    /// only because the filesystem ignores letter case (Windows, default
+    /// macOS), returns a warning naming the file's real on-disk spelling.
+    /// Warns once per path: later calls for the same file return None.
+    /// Always None for backends that are already case-exact (bundles) or
+    /// that weren't asked to check (outside dev mode).
+    fn take_case_warning(&self, _mod_name: &str) -> Option<String> {
+        None
+    }
 
     /// Returns the mtime of whichever file `read_module` would have read,
     /// or None if the module isn't resolvable or the backend has no
@@ -176,6 +188,38 @@ fn module_candidates(name: &str) -> Option<Vec<String>> {
     Some(vec![format!("{rel}.lua"), format!("{rel}/init.lua")])
 }
 
+/// Checks `rel` (a `/`-joined path) against the actual on-disk casing of
+/// each segment under `root`. Returns the real casing if any segment
+/// differs, None if it matches exactly or no such file exists.
+///
+/// A successful `std::fs::read` for `rel` only proves the file exists
+/// under case-insensitive resolution (Windows, default macOS). The
+/// exported bundle is a case-sensitive map, so a require that only
+/// works because the dev filesystem ignores case will fail once
+/// exported (and on Linux).
+fn on_disk_case(root: &Path, rel: &str) -> Option<String> {
+    let mut dir = root.to_path_buf();
+    let mut actual = Vec::new();
+    for seg in rel.split('/') {
+        let names: Vec<String> = std::fs::read_dir(&dir)
+            .ok()?
+            .flatten()
+            .filter_map(|e| e.file_name().to_str().map(str::to_string))
+            .collect();
+        // Prefer the exact spelling: a case-sensitive filesystem can hold
+        // both `foo.lua` and `Foo.lua`.
+        let real_name = names
+            .iter()
+            .find(|n| n.as_str() == seg)
+            .or_else(|| names.iter().find(|n| n.eq_ignore_ascii_case(seg)))?
+            .clone();
+        dir.push(&real_name);
+        actual.push(real_name);
+    }
+    let actual = actual.join("/");
+    (actual != rel).then_some(actual)
+}
+
 /// Recursively visits every `*.lua` file under `root`. Skips
 /// dotfiles / dot-directories. Read errors are swallowed (best-effort
 /// walk) since the call sites (live-reload watcher, bundle exporter)
@@ -277,6 +321,9 @@ fn freshest_lua_mtime_under(root: &Path) -> Option<SystemTime> {
 pub struct FsBacked {
     root: PathBuf,
     script_filename: Option<String>,
+    /// `Some` in dev mode: the `require` casing check is on, and the set
+    /// holds the paths already warned about. See `take_case_warning`.
+    case_warned: Option<Rc<RefCell<HashSet<String>>>>,
 }
 
 impl FsBacked {
@@ -296,6 +343,7 @@ impl FsBacked {
         Self {
             root,
             script_filename,
+            case_warned: None,
         }
     }
 
@@ -303,7 +351,15 @@ impl FsBacked {
         Self {
             root,
             script_filename: None,
+            case_warned: None,
         }
+    }
+
+    /// Turns on the dev-mode `require` casing check (see
+    /// `VirtualFs::take_case_warning`).
+    pub fn with_case_check(mut self) -> Self {
+        self.case_warned = Some(Rc::default());
+        self
     }
 
     fn script_path(&self) -> Option<PathBuf> {
@@ -467,7 +523,33 @@ impl VirtualFs for FsBacked {
                     // searcher chain (and its error message) is honest.
                     return None;
                 }
+                if let Some(warning) = self.take_case_warning(mod_name) {
+                    crate::msg::warn!("{warning}");
+                }
                 return Some((bytes, full.to_string_lossy().into_owned()));
+            }
+        }
+        None
+    }
+
+    fn take_case_warning(&self, mod_name: &str) -> Option<String> {
+        let warned = self.case_warned.as_ref()?;
+        // First candidate that exists under case-insensitive lookup, i.e.
+        // the file a case-insensitive filesystem would have read.
+        for rel in module_candidates(mod_name)? {
+            let exact = self.root.join(&rel).is_file();
+            match on_disk_case(&self.root, &rel) {
+                None if exact => return None,
+                None => continue,
+                Some(actual) => {
+                    if !warned.borrow_mut().insert(actual.clone()) {
+                        return None;
+                    }
+                    return Some(format!(
+                        "require(\"{mod_name}\") only resolved because this filesystem ignores case; \
+                         the file is actually \"{actual}\". Fix the case, it will fail to load once exported."
+                    ));
+                }
             }
         }
         None
@@ -814,6 +896,88 @@ mod tests {
             Some(b"-- ui init".to_vec())
         );
         assert!(vfs.read_module("missing").is_none());
+    }
+
+    #[test]
+    fn on_disk_case_finds_mismatch() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        fs::write(root.join("Foobar.lua"), b"-- foobar").unwrap();
+        assert_eq!(
+            on_disk_case(root, "foobar.lua"),
+            Some("Foobar.lua".to_string())
+        );
+    }
+
+    #[test]
+    fn on_disk_case_none_when_exact_match() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        fs::write(root.join("Foobar.lua"), b"-- foobar").unwrap();
+        assert_eq!(on_disk_case(root, "Foobar.lua"), None);
+    }
+
+    #[test]
+    fn on_disk_case_checks_every_segment() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        fs::create_dir_all(root.join("World")).unwrap();
+        fs::write(root.join("World/Tiles.lua"), b"-- tiles").unwrap();
+        assert_eq!(
+            on_disk_case(root, "world/tiles.lua"),
+            Some("World/Tiles.lua".to_string())
+        );
+    }
+
+    /// A dev-mode project whose `require` only resolves because the
+    /// filesystem ignores case gets one warning naming the real file;
+    /// the same path doesn't warn again.
+    #[test]
+    fn dev_fs_backed_warns_once_on_require_case_mismatch() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        fs::write(root.join("main.lua"), b"").unwrap();
+        fs::create_dir_all(root.join("World")).unwrap();
+        fs::write(root.join("World/Tiles.lua"), b"-- tiles").unwrap();
+        let vfs = FsBacked::from_script_path(&root.join("main.lua")).with_case_check();
+
+        let warning = vfs.take_case_warning("world.tiles").expect("warns");
+        assert!(warning.contains("require(\"world.tiles\")"), "{warning}");
+        assert!(warning.contains("World/Tiles.lua"), "{warning}");
+        assert_eq!(vfs.take_case_warning("world.tiles"), None);
+    }
+
+    #[test]
+    fn dev_fs_backed_is_silent_when_require_case_matches() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        fs::write(root.join("main.lua"), b"").unwrap();
+        fs::create_dir_all(root.join("World")).unwrap();
+        fs::write(root.join("World/Tiles.lua"), b"-- tiles").unwrap();
+        let vfs = FsBacked::from_script_path(&root.join("main.lua")).with_case_check();
+        assert_eq!(vfs.take_case_warning("World.Tiles"), None);
+    }
+
+    #[test]
+    fn fs_backed_outside_dev_mode_skips_the_case_check() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        fs::write(root.join("main.lua"), b"").unwrap();
+        fs::write(root.join("Enemies.lua"), b"-- enemies").unwrap();
+        let vfs = FsBacked::from_script_path(&root.join("main.lua"));
+        assert_eq!(vfs.take_case_warning("enemies"), None);
+    }
+
+    /// Bundles are a case-exact map, so they never run the check: a
+    /// wrong-case require simply doesn't resolve.
+    #[test]
+    fn bundle_backed_skips_the_case_check() {
+        let mut b = Bundle::new();
+        b.insert("main.lua", b"".to_vec());
+        b.insert("Enemies.lua", b"-- enemies".to_vec());
+        let vfs = BundleBacked::new(b);
+        assert_eq!(vfs.take_case_warning("enemies"), None);
+        assert!(vfs.read_module("enemies").is_none());
     }
 
     #[test]
