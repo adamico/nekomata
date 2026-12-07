@@ -32,9 +32,13 @@ return function(raw, name, ...)
     local got_n = select("#", ...)
     for i = 1, n do
       local expected = types[i]
+      -- A trailing `?` marks an optional arg: nil or absent is fine.
+      local optional = expected:sub(-1) == "?"
+      if optional then expected = expected:sub(1, -2) end
       -- Short-arg check before `type()` so the error names the missing
       -- index instead of complaining about `type()`'s own contract.
       if i > got_n then
+        if optional then break end
         error(string.format(
           "bad argument #%d to '%s' (%s expected, got nil)",
           i, name, expected
@@ -42,7 +46,7 @@ return function(raw, name, ...)
       end
       if expected ~= "any" then
         local got = type(select(i, ...))
-        if got ~= expected then
+        if got ~= expected and not (optional and got == "nil") then
           error(string.format(
             "bad argument #%d to '%s' (%s expected, got %s)",
             i, name, expected, got
@@ -55,20 +59,48 @@ return function(raw, name, ...)
 end
 "##;
 
-/// Installs `_neko_wrap` (see [`WRAP_HELPER_LUA`]). Call once before any API
-/// registration so [`wrap`] can find it.
+/// Wraps a raw fn returning `(value, err_message)`: raises the message via
+/// Lua `error()` when non-nil, else returns the value. Lets fallible APIs
+/// report failures without returning a Rust `Err`, whose `lua_error` longjmp
+/// crosses Rust frames and aborts on Windows MSVC (see [`WRAP_HELPER_LUA`]).
+const FALLIBLE_HELPER_LUA: &str = r##"
+return function(raw)
+  return function(...)
+    local v, err = raw(...)
+    if err ~= nil then error(err, 0) end
+    return v
+  end
+end
+"##;
+
+/// Installs `_neko_wrap` / `_neko_fallible`. Call once before any API
+/// registration so [`wrap`] and [`fallible`] can find them.
 pub fn install_wrap_helper(lua: &Lua) -> LuaResult<()> {
     let wrap_fn: LuaFunction = lua
         .load(WRAP_HELPER_LUA)
         .set_name("=nekomata/wrap.lua")
         .eval()?;
     lua.globals().set("_neko_wrap", wrap_fn)?;
+    let fallible_fn: LuaFunction = lua
+        .load(FALLIBLE_HELPER_LUA)
+        .set_name("=nekomata/fallible.lua")
+        .eval()?;
+    lua.globals().set("_neko_fallible", fallible_fn)?;
     Ok(())
+}
+
+/// Wraps `raw` (which returns `(value, err_message)`) so failures raise a Lua
+/// error instead of returning a Rust `Err`. See [`FALLIBLE_HELPER_LUA`].
+fn fallible(lua: &Lua, raw: LuaFunction) -> LuaResult<LuaFunction> {
+    let helper: LuaFunction = lua.globals().get("_neko_fallible")?;
+    helper.call(raw)
 }
 
 /// Wraps `raw` with Lua-side argument validation. `types` lists the expected
 /// `type()` of each positional arg (`"number"`, `"string"`, `"boolean"`,
-/// `"function"`, `"table"`, `"nil"`, or `"any"` to skip the check). The
+/// `"function"`, `"table"`, `"nil"`, or `"any"` to skip the check). A
+/// trailing `?` (`"number?"`) makes that arg optional: nil or absent is
+/// accepted and reaches `raw` as `None` for an `Option<T>` param. The
 /// returned function lives in Lua, so when validation fails it raises a
 /// Lua error that unwinds through Lua/C frames only — see
 /// [`WRAP_HELPER_LUA`] for the rationale.
@@ -85,6 +117,28 @@ pub fn wrap(lua: &Lua, raw: LuaFunction, name: &str, types: &[&str]) -> LuaResul
         args.push(LuaValue::String(lua.create_string(*t)?));
     }
     wrap_fn.call(LuaMultiValue::from_vec(args))
+}
+
+/// `wrap` argument types for `gfx.text(text, x, y, color, alpha?)`.
+/// `text` is `any`: numbers, booleans and nil print without a
+/// `tostring`. `alpha` is optional, as on every plain draw call.
+pub const GFX_TEXT_ARGS: &[&str] = &["any", "number", "number", "number", "number?"];
+
+/// `wrap` argument types for `gfx.text_ex(text, x, y, scale, rotation,
+/// color, alpha)`. `text` is `any`, as for [`GFX_TEXT_ARGS`].
+pub const GFX_TEXT_EX_ARGS: &[&str] = &[
+    "any", "number", "number", "number", "number", "number", "number",
+];
+
+/// The string `gfx.text` / `gfx.text_ex` draw for a `text` argument of
+/// any type: Lua's `tostring` result, or empty when that fails (a
+/// `__tostring` that errors).
+pub fn text_arg(value: &LuaValue) -> String {
+    match value {
+        // Lossy, so a non-UTF-8 string still draws instead of erroring.
+        LuaValue::String(s) => s.to_string_lossy(),
+        other => other.to_string().unwrap_or_default(),
+    }
 }
 
 /// Installs the Lua-facing globals: `gfx`, `input`, `sfx`, `nekomata`. Each is a
@@ -213,6 +267,9 @@ pub fn setup_api(lua: &Lua, dev: bool) -> LuaResult<()> {
     // fused/compiled binaries. Lets games gate debug overlays, dev menus,
     // verbose logging, etc.
     neko.set("IS_DEV", dev)?;
+    // The inverse of IS_DEV. Reads nicer than `not neko.IS_DEV` when
+    // gating release-only code.
+    neko.set("IS_RELEASE", !dev)?;
     // Wall-clock seconds since the session started. The session updates
     // this once per frame before _update; tests and tools that don't
     // drive a frame loop see the seed value below. Doesn't reset on F5.
@@ -262,41 +319,64 @@ pub fn setup_api(lua: &Lua, dev: bool) -> LuaResult<()> {
 pub fn register_data_api(lua: &Lua, vfs: Rc<dyn VirtualFs>) -> LuaResult<()> {
     let neko: LuaTable = lua.globals().get("neko")?;
 
+    // These return `(value, err_message)` and go through `fallible` so a
+    // missing/invalid file raises via Lua `error()`, not a Rust `Err` (which
+    // aborts on Windows MSVC, see `wrap`). `to_string_lossy` for the same
+    // reason: a non-UTF-8 path arg must not error at the FFI boundary.
     let vfs_for_json = vfs.clone();
-    let read_json = lua.create_function(move |lua, path: LuaString| {
-        let path = path.to_str()?.to_string();
-        let key = format!("data/{path}");
-        let bytes = vfs_for_json.read_file(&key).ok_or_else(|| {
-            mlua::Error::external(format!(
-                "neko.read_json: data/{path} not found (use forward slashes; no \\, no .., no leading /)"
-            ))
-        })?;
-        let s = std::str::from_utf8(&bytes).map_err(|e| {
-            mlua::Error::external(format!("neko.read_json: data/{path} is not UTF-8: {e}"))
-        })?;
-        crate::save::json_to_lua(lua, s).map_err(|e| {
-            mlua::Error::external(format!("neko.read_json: data/{path}: {e}"))
-        })
-    })?;
+    let read_json = lua.create_function(
+        move |lua, path: LuaString| -> LuaResult<(LuaValue, Option<String>)> {
+            let path = path.to_string_lossy();
+            let key = format!("data/{path}");
+            let Some(bytes) = vfs_for_json.read_file(&key) else {
+                return Ok((LuaValue::Nil, Some(format!(
+                    "neko.read_json: data/{path} not found (use forward slashes; no \\, no .., no leading /)"
+                ))));
+            };
+            let s = match std::str::from_utf8(&bytes) {
+                Ok(s) => s,
+                Err(e) => {
+                    return Ok((
+                        LuaValue::Nil,
+                        Some(format!("neko.read_json: data/{path} is not UTF-8: {e}")),
+                    ));
+                }
+            };
+            match crate::save::json_to_lua(lua, s) {
+                Ok(v) => Ok((v, None)),
+                Err(e) => Ok((
+                    LuaValue::Nil,
+                    Some(format!("neko.read_json: data/{path}: {e}")),
+                )),
+            }
+        },
+    )?;
+    let read_json = fallible(lua, read_json)?;
     neko.set(
         "read_json",
         wrap(lua, read_json, "neko.read_json", &["string"])?,
     )?;
 
     let vfs_for_text = vfs;
-    let read_text = lua.create_function(move |_, path: LuaString| {
-        let path = path.to_str()?.to_string();
-        let key = format!("data/{path}");
-        let bytes = vfs_for_text.read_file(&key).ok_or_else(|| {
-            mlua::Error::external(format!(
-                "neko.read_text: data/{path} not found (use forward slashes; no \\, no .., no leading /)"
-            ))
-        })?;
-        let s = std::str::from_utf8(&bytes).map_err(|e| {
-            mlua::Error::external(format!("neko.read_text: data/{path} is not UTF-8: {e}"))
-        })?;
-        Ok(s.to_string())
-    })?;
+    let read_text = lua.create_function(
+        move |lua, path: LuaString| -> LuaResult<(LuaValue, Option<String>)> {
+            let path = path.to_string_lossy();
+            let key = format!("data/{path}");
+            let Some(bytes) = vfs_for_text.read_file(&key) else {
+                return Ok((LuaValue::Nil, Some(format!(
+                    "neko.read_text: data/{path} not found (use forward slashes; no \\, no .., no leading /)"
+                ))));
+            };
+            match std::str::from_utf8(&bytes) {
+                Ok(s) => Ok((LuaValue::String(lua.create_string(s)?), None)),
+                Err(e) => Ok((
+                    LuaValue::Nil,
+                    Some(format!("neko.read_text: data/{path} is not UTF-8: {e}")),
+                )),
+            }
+        },
+    )?;
+    let read_text = fallible(lua, read_text)?;
     neko.set(
         "read_text",
         wrap(lua, read_text, "neko.read_text", &["string"])?,
@@ -488,6 +568,41 @@ mod tests {
         assert_eq!(data.get::<String>("word").unwrap(), "bird");
     }
 
+    /// A missing file must raise a plain Lua error the game can `pcall`
+    /// and inspect as a string. Before the fallible helper, the failure
+    /// was a Rust `Err` re-raised through Rust frames, which aborts on
+    /// Windows MSVC and reaches Lua as an opaque userdata.
+    #[test]
+    fn reading_a_missing_data_file_raises_a_catchable_lua_error() {
+        use crate::vfs::FsBacked;
+        use std::fs;
+
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+
+        let dir = tempfile::TempDir::new().unwrap();
+        let script = dir.path().join("main.lua");
+        fs::write(&script, "").unwrap();
+        let vfs: Rc<dyn VirtualFs> = Rc::new(FsBacked::from_script_path(&script));
+        register_data_api(&lua, vfs).unwrap();
+
+        for api in ["read_json", "read_text"] {
+            let (ok, kind, msg): (bool, String, String) = lua
+                .load(format!(
+                    "local ok, err = pcall(neko.{api}, \"missing.json\")\n\
+                     return ok, type(err), tostring(err)"
+                ))
+                .eval()
+                .unwrap();
+            assert!(!ok, "{api} on a missing file must fail");
+            assert_eq!(kind, "string", "{api} must raise a plain string error");
+            assert!(
+                msg.starts_with(&format!("neko.{api}: data/missing.json not found")),
+                "{api}: {msg}"
+            );
+        }
+    }
+
     #[test]
     fn wrap_rejects_bad_arg_with_lua_error_not_panic() {
         // GH Issue #103: callbacks must reject bad input via Lua-side
@@ -571,6 +686,42 @@ mod tests {
         );
     }
 
+    /// Plain draw calls take an optional trailing alpha (`"number?"`).
+    /// Omitted or nil reaches the raw fn as `None`; a number arrives as
+    /// `Some`; a wrong type is still rejected Lua-side by the wrapper.
+    #[test]
+    fn wrap_accepts_optional_trailing_alpha() {
+        let lua = Lua::new();
+        install_wrap_helper(&lua).unwrap();
+
+        let raw = lua
+            .create_function(|_, (_x, _c, a): (f32, i32, Option<f32>)| Ok(a.unwrap_or(-1.0)))
+            .unwrap();
+        let wrapped = wrap(&lua, raw, "test.px", &["number", "number", "number?"]).unwrap();
+        lua.globals().set("px", wrapped).unwrap();
+
+        let omitted: f32 = lua.load("return px(1, 2)").eval().unwrap();
+        assert_eq!(omitted, -1.0);
+        let nil: f32 = lua.load("return px(1, 2, nil)").eval().unwrap();
+        assert_eq!(nil, -1.0);
+        let half: f32 = lua.load("return px(1, 2, 0.5)").eval().unwrap();
+        assert_eq!(half, 0.5);
+
+        let err = lua
+            .load("px(1, 2, 'opaque')")
+            .exec()
+            .expect_err("a non-number alpha must be rejected");
+        let s = err.to_string();
+        assert!(
+            s.contains("test.px") && s.contains("argument #3") && s.contains("number expected"),
+            "expected wrap-style rejection of a bad alpha, got: {s}"
+        );
+
+        // Required args stay required.
+        let err = lua.load("px(1)").exec().expect_err("short call rejected");
+        assert!(err.to_string().contains("argument #2"));
+    }
+
     #[test]
     fn lua_string_param_accepts_non_utf8_without_error() {
         // Regression: `string.char(127+)` passed to a Rust callback used
@@ -605,6 +756,63 @@ mod tests {
         }
     }
 
+    /// `gfx.text` / `gfx.text_ex` print any value, so debug output needs
+    /// no `tostring`. Drives the real argument validation and text
+    /// conversion; only the draw call is stubbed (it needs a window).
+    #[test]
+    fn gfx_text_accepts_numbers_booleans_and_nil() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let drawn = Rc::new(RefCell::new(Vec::<String>::new()));
+
+        let gfx: LuaTable = lua.globals().get("gfx").unwrap();
+        let sink = drawn.clone();
+        let text = lua
+            .create_function(
+                move |_, (s, _x, _y, _c, _a): (LuaValue, f32, f32, i32, Option<f32>)| {
+                    sink.borrow_mut().push(text_arg(&s));
+                    Ok(())
+                },
+            )
+            .unwrap();
+        gfx.set("text", wrap(&lua, text, "gfx.text", GFX_TEXT_ARGS).unwrap())
+            .unwrap();
+        let sink = drawn.clone();
+        let text_ex = lua
+            .create_function(
+                move |_, (s, ..): (LuaValue, f32, f32, f32, f32, i32, f32)| {
+                    sink.borrow_mut().push(text_arg(&s));
+                    Ok(())
+                },
+            )
+            .unwrap();
+        gfx.set(
+            "text_ex",
+            wrap(&lua, text_ex, "gfx.text_ex", GFX_TEXT_EX_ARGS).unwrap(),
+        )
+        .unwrap();
+
+        lua.load(
+            r#"
+            gfx.text(10, 4, 4, gfx.COLOR_WHITE)
+            gfx.text(false, 4, 4, gfx.COLOR_WHITE)
+            gfx.text(nil, 4, 4, gfx.COLOR_WHITE)
+            gfx.text("hi", 4, 4, gfx.COLOR_WHITE)
+            gfx.text("faded", 4, 4, gfx.COLOR_WHITE, 0.5)
+            gfx.text_ex(1.5, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0)
+            gfx.text_ex(true, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0)
+            gfx.text_ex(nil, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0)
+            "#,
+        )
+        .exec()
+        .unwrap();
+
+        assert_eq!(
+            *drawn.borrow(),
+            ["10", "false", "nil", "hi", "faded", "1.5", "true", "nil"]
+        );
+    }
+
     #[test]
     fn wrap_with_any_skips_validation() {
         // The "any" placeholder lets a callback opt out of Lua-side type
@@ -631,11 +839,13 @@ mod tests {
         setup_api(&lua, true).unwrap();
         let neko: LuaTable = lua.globals().get("neko").unwrap();
         assert!(neko.get::<bool>("IS_DEV").unwrap());
+        assert!(!neko.get::<bool>("IS_RELEASE").unwrap());
 
         let lua = Lua::new();
         setup_api(&lua, false).unwrap();
         let neko: LuaTable = lua.globals().get("neko").unwrap();
         assert!(!neko.get::<bool>("IS_DEV").unwrap());
+        assert!(neko.get::<bool>("IS_RELEASE").unwrap());
     }
 
     #[test]
@@ -775,47 +985,53 @@ mod tests {
             gfx.set("clear", scope.create_function(|_, _c: i32| Ok(()))?)?;
             gfx.set(
                 "rect",
-                scope.create_function(|_, _a: (f32, f32, f32, f32, i32)| Ok(()))?,
+                scope.create_function(|_, _a: (f32, f32, f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "rect_fill",
-                scope.create_function(|_, _a: (f32, f32, f32, f32, i32)| Ok(()))?,
+                scope.create_function(|_, _a: (f32, f32, f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "circ",
-                scope.create_function(|_, _a: (f32, f32, f32, i32)| Ok(()))?,
+                scope.create_function(|_, _a: (f32, f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "circ_fill",
-                scope.create_function(|_, _a: (f32, f32, f32, i32)| Ok(()))?,
+                scope.create_function(|_, _a: (f32, f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "line",
-                scope.create_function(|_, _a: (f32, f32, f32, f32, i32)| Ok(()))?,
+                scope.create_function(|_, _a: (f32, f32, f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "rect_ex",
-                scope.create_function(|_, _a: (f32, f32, f32, f32, f32, i32)| Ok(()))?,
+                scope
+                    .create_function(|_, _a: (f32, f32, f32, f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "circ_ex",
-                scope.create_function(|_, _a: (f32, f32, f32, f32, i32)| Ok(()))?,
+                scope.create_function(|_, _a: (f32, f32, f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "line_ex",
-                scope.create_function(|_, _a: (f32, f32, f32, f32, f32, i32)| Ok(()))?,
+                scope
+                    .create_function(|_, _a: (f32, f32, f32, f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "tri",
-                scope.create_function(|_, _a: (f32, f32, f32, f32, f32, f32, i32)| Ok(()))?,
+                scope.create_function(
+                    |_, _a: (f32, f32, f32, f32, f32, f32, i32, Option<f32>)| Ok(()),
+                )?,
             )?;
             gfx.set(
                 "tri_fill",
-                scope.create_function(|_, _a: (f32, f32, f32, f32, f32, f32, i32)| Ok(()))?,
+                scope.create_function(
+                    |_, _a: (f32, f32, f32, f32, f32, f32, i32, Option<f32>)| Ok(()),
+                )?,
             )?;
             gfx.set(
                 "text",
-                scope.create_function(|_, _a: (LuaString, f32, f32, i32)| Ok(()))?,
+                scope.create_function(|_, _a: (LuaString, f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "text_ex",
@@ -823,7 +1039,7 @@ mod tests {
             )?;
             gfx.set(
                 "spr",
-                scope.create_function(|_, _a: (i32, f32, f32)| Ok(()))?,
+                scope.create_function(|_, _a: (i32, f32, f32, Option<f32>)| Ok(()))?,
             )?;
             gfx.set(
                 "spr_ex",
@@ -832,7 +1048,8 @@ mod tests {
             )?;
             gfx.set(
                 "sspr",
-                scope.create_function(|_, _a: (f32, f32, f32, f32, f32, f32)| Ok(()))?,
+                scope
+                    .create_function(|_, _a: (f32, f32, f32, f32, f32, f32, Option<f32>)| Ok(()))?,
             )?;
             type SsprExArgs = (
                 f32,
@@ -855,7 +1072,7 @@ mod tests {
             )?;
             gfx.set(
                 "px",
-                scope.create_function(|_, _a: (f32, f32, i32)| Ok(()))?,
+                scope.create_function(|_, _a: (f32, f32, i32, Option<f32>)| Ok(()))?,
             )?;
 
             let input: LuaTable = lua.globals().get("input")?;
@@ -902,6 +1119,12 @@ mod tests {
                 "play_ex",
                 scope.create_function(|_, _a: (LuaString, f32, f32, f32)| Ok(()))?,
             )?;
+            sfx.set("stop", scope.create_function(|_, _n: LuaString| Ok(()))?)?;
+            sfx.set("stop_all", scope.create_function(|_, ()| Ok(()))?)?;
+            sfx.set(
+                "is_playing",
+                scope.create_function(|_, _n: LuaString| Ok(false))?,
+            )?;
 
             let music: LuaTable = lua.globals().get("music")?;
             music.set("play", scope.create_function(|_, _n: LuaString| Ok(()))?)?;
@@ -936,6 +1159,21 @@ mod tests {
                 gfx.sspr(0, 0, 16, 16, 10, 10)
                 gfx.sspr_ex(0, 0, 16, 16, 10, 10, 32, 32, true, false, 0, gfx.COLOR_RED, 0.5)
                 gfx.px(5, 5, gfx.COLOR_WHITE)
+                -- every plain draw call takes an optional trailing alpha
+                gfx.rect(10, 20, 30, 40, gfx.COLOR_RED, 0.5)
+                gfx.rect_fill(10, 20, 30, 40, gfx.COLOR_BLUE, 0.5)
+                gfx.circ(50, 50, 8, gfx.COLOR_GREEN, 0.5)
+                gfx.circ_fill(60, 60, 4, gfx.COLOR_YELLOW, 0.5)
+                gfx.line(0, 0, 100, 100, gfx.COLOR_WHITE, 0.5)
+                gfx.rect_ex(10, 20, 30, 40, 2, gfx.COLOR_RED, 0.5)
+                gfx.circ_ex(50, 50, 8, 2, gfx.COLOR_GREEN, 0.5)
+                gfx.line_ex(0, 0, 100, 100, 3, gfx.COLOR_WHITE, 0.5)
+                gfx.tri(10, 10, 30, 10, 20, 30, gfx.COLOR_RED, 0.5)
+                gfx.tri_fill(10, 10, 30, 10, 20, 30, gfx.COLOR_BLUE, 0.5)
+                gfx.text("hi", 0, 0, gfx.COLOR_WHITE, 0.5)
+                gfx.spr(1, 0, 0, 0.5)
+                gfx.sspr(0, 0, 16, 16, 10, 10, 0.5)
+                gfx.px(5, 5, gfx.COLOR_WHITE, 0.5)
                 local mw, mh = neko.measure_text("hello")
                 assert(type(mw) == "number" and type(mh) == "number")
                 assert(type(neko.elapsed) == "number")
@@ -958,6 +1196,9 @@ mod tests {
                 assert(type(input.mouse_visible()) == "boolean")
                 sfx.play("missing")
                 sfx.play_ex("missing", 0.8, 1.2, -0.5)
+                sfx.stop("missing")
+                sfx.stop_all()
+                assert(sfx.is_playing("missing") == false)
                 music.play("missing")
                 music.loop("missing")
                 music.stop()
@@ -1291,6 +1532,69 @@ mod tests {
             .eval()
             .expect("debug.traceback should be callable");
         assert!(trace.contains("hi"));
+    }
+
+    fn meta_nekomata_lua() -> String {
+        let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
+        std::fs::read_to_string(std::path::Path::new(&manifest_dir).join("meta/nekomata.lua"))
+            .unwrap()
+    }
+
+    /// Every function the runtime puts on `util` is declared in the LSP
+    /// stubs, so it autocompletes and isn't flagged as undefined.
+    #[test]
+    fn every_util_function_is_declared_in_meta_nekomata_lua() {
+        let meta = meta_nekomata_lua();
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let util: LuaTable = lua.globals().get("util").unwrap();
+        let mut checked = 0;
+        for pair in util.pairs::<String, LuaValue>() {
+            let (name, value) = pair.unwrap();
+            if !value.is_function() {
+                continue;
+            }
+            assert!(
+                meta.contains(&format!("function util.{name}(")),
+                "meta/nekomata.lua is missing `function util.{name}(...)`"
+            );
+            checked += 1;
+        }
+        assert!(checked >= 10, "expected util functions, got {checked}");
+    }
+
+    #[test]
+    fn util_remap_maps_between_ranges() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let v: f64 = lua
+            .load("return util.remap(128, 0, 256, 0, 100)")
+            .eval()
+            .unwrap();
+        assert_eq!(v, 50.0);
+        let v: f64 = lua
+            .load("return util.remap(0, -1, 1, 0, 1)")
+            .eval()
+            .unwrap();
+        assert_eq!(v, 0.5);
+    }
+
+    /// Multiplying by slot 0 (`COLOR_TRUE_WHITE`, pure 255/255/255) is the
+    /// only no-op tint; `COLOR_WHITE` is the palette's off-white.
+    #[test]
+    fn tint_docs_name_true_white_as_no_tint() {
+        let meta = meta_nekomata_lua();
+        let tint_lines: Vec<&str> = meta
+            .lines()
+            .filter(|l| l.starts_with("---@param tint"))
+            .collect();
+        assert!(!tint_lines.is_empty());
+        for line in tint_lines {
+            assert!(
+                line.contains("`gfx.COLOR_TRUE_WHITE` for none"),
+                "tint doc should name COLOR_TRUE_WHITE: {line}"
+            );
+        }
     }
 
     #[test]

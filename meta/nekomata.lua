@@ -33,18 +33,21 @@ function gfx.clear(color) end
 
 ---Draws text at (x, y) in the given color. Uses the bundled monogram
 ---font at its 16px design size (a 5×7 pixel font with 16px line height).
----@param text  string  string to render
+---`text` can be any value: numbers, booleans and nil render as `tostring`
+---would, so debug values need no conversion.
+---@param text  any     value to render
 ---@param x     number  left edge in game-space pixels
 ---@param y     number  top edge in game-space pixels
 ---@param color integer  a gfx.COLOR_* constant
-function gfx.text(text, x, y, color) end
+---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
+function gfx.text(text, x, y, color, alpha) end
 
 ---Extended `text`: scale, rotation, and alpha. Rotation pivots around
 ---the center of the text's unrotated bounding box; (x, y) stays the
 ---top-left at `rotation = 0`. Integer scale values render crisp
 ---(monogram is a bitmap font with POINT filter); fractional values
 ---blur, so use integers unless you specifically want a smooth tween.
----@param text     string   string to render
+---@param text     any      value to render (any type, as in `gfx.text`)
 ---@param x        number   left edge in game-space pixels (unrotated bounding box)
 ---@param y        number   top edge in game-space pixels (unrotated bounding box)
 ---@param scale    number   font-size multiplier; integer recommended for crisp text
@@ -60,7 +63,8 @@ function gfx.text_ex(text, x, y, scale, rotation, color, alpha) end
 ---@param w     number  width in pixels
 ---@param h     number  height in pixels
 ---@param color integer  a gfx.COLOR_* constant
-function gfx.rect(x, y, w, h, color) end
+---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
+function gfx.rect(x, y, w, h, color, alpha) end
 
 ---Draws a filled rectangle.
 ---@param x     number  left edge in game-space pixels
@@ -68,21 +72,24 @@ function gfx.rect(x, y, w, h, color) end
 ---@param w     number  width in pixels
 ---@param h     number  height in pixels
 ---@param color integer  a gfx.COLOR_* constant
-function gfx.rect_fill(x, y, w, h, color) end
+---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
+function gfx.rect_fill(x, y, w, h, color, alpha) end
 
 ---Draws a circle outline centered at (x, y).
 ---@param x     number  center x in game-space pixels
 ---@param y     number  center y in game-space pixels
 ---@param r     number  radius in pixels
 ---@param color integer  a gfx.COLOR_* constant
-function gfx.circ(x, y, r, color) end
+---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
+function gfx.circ(x, y, r, color, alpha) end
 
 ---Draws a filled circle centered at (x, y).
 ---@param x     number  center x in game-space pixels
 ---@param y     number  center y in game-space pixels
 ---@param r     number  radius in pixels
 ---@param color integer  a gfx.COLOR_* constant
-function gfx.circ_fill(x, y, r, color) end
+---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
+function gfx.circ_fill(x, y, r, color, alpha) end
 
 ---Draws a line from (x1, y1) to (x2, y2).
 ---@param x1    number  start x in game-space pixels
@@ -90,7 +97,8 @@ function gfx.circ_fill(x, y, r, color) end
 ---@param x2    number  end x in game-space pixels
 ---@param y2    number  end y in game-space pixels
 ---@param color integer  a gfx.COLOR_* constant
-function gfx.line(x1, y1, x2, y2, color) end
+---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
+function gfx.line(x1, y1, x2, y2, color, alpha) end
 
 ---Extended `rect`: rectangle outline with a thickness param.
 ---@param x         number   left edge in game-space pixels
@@ -99,7 +107,8 @@ function gfx.line(x1, y1, x2, y2, color) end
 ---@param h         number   height in pixels
 ---@param thickness number   stroke thickness in pixels
 ---@param color     integer  a gfx.COLOR_* constant
-function gfx.rect_ex(x, y, w, h, thickness, color) end
+---@param alpha?    number   opacity in `0..1`; omit or `1.0` for opaque
+function gfx.rect_ex(x, y, w, h, thickness, color, alpha) end
 
 ---Extended `circ`: circle outline with a thickness param. Stroke is
 ---centered on the nominal radius so concentric `circ_ex` calls at
@@ -109,7 +118,8 @@ function gfx.rect_ex(x, y, w, h, thickness, color) end
 ---@param r         number   radius in pixels
 ---@param thickness number   stroke thickness in pixels
 ---@param color     integer  a gfx.COLOR_* constant
-function gfx.circ_ex(x, y, r, thickness, color) end
+---@param alpha?    number   opacity in `0..1`; omit or `1.0` for opaque
+function gfx.circ_ex(x, y, r, thickness, color, alpha) end
 
 ---Extended `line`: line with a thickness param.
 ---@param x1        number   start x in game-space pixels
@@ -118,7 +128,8 @@ function gfx.circ_ex(x, y, r, thickness, color) end
 ---@param y2        number   end y in game-space pixels
 ---@param thickness number   stroke thickness in pixels
 ---@param color     integer  a gfx.COLOR_* constant
-function gfx.line_ex(x1, y1, x2, y2, thickness, color) end
+---@param alpha?    number   opacity in `0..1`; omit or `1.0` for opaque
+function gfx.line_ex(x1, y1, x2, y2, thickness, color, alpha) end
 
 ---Draws a triangle outline from three points.
 ---@param x1    number   first vertex x in game-space pixels
@@ -128,7 +139,8 @@ function gfx.line_ex(x1, y1, x2, y2, thickness, color) end
 ---@param x3    number   third vertex x in game-space pixels
 ---@param y3    number   third vertex y in game-space pixels
 ---@param color integer  a gfx.COLOR_* constant
-function gfx.tri(x1, y1, x2, y2, x3, y3, color) end
+---@param alpha? number   opacity in `0..1`; omit or `1.0` for opaque
+function gfx.tri(x1, y1, x2, y2, x3, y3, color, alpha) end
 
 ---Draws a filled triangle from three points. Vertex order doesn't
 ---matter; winding is corrected internally.
@@ -139,25 +151,32 @@ function gfx.tri(x1, y1, x2, y2, x3, y3, color) end
 ---@param x3    number   third vertex x in game-space pixels
 ---@param y3    number   third vertex y in game-space pixels
 ---@param color integer  a gfx.COLOR_* constant
-function gfx.tri_fill(x1, y1, x2, y2, x3, y3, color) end
+---@param alpha? number   opacity in `0..1`; omit or `1.0` for opaque
+function gfx.tri_fill(x1, y1, x2, y2, x3, y3, color, alpha) end
 
 ---Sets a single pixel.
 ---@param x     number  x in game-space pixels
 ---@param y     number  y in game-space pixels
 ---@param color integer  a gfx.COLOR_* constant
-function gfx.px(x, y, color) end
+---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
+function gfx.px(x, y, color, alpha) end
 
 ---Reads a pixel from the most recently rendered frame. Returns the
 ---RGB channels of the color at `(x, y)` plus the 1-based palette
 ---slot when the color is an exact match for an active palette entry
 ---(e.g. anything drawn with a `gfx.COLOR_*` constant). Returns four
----`nil`s for off-screen coordinates, or on the very first frame
----before any drawing has happened.
+---`nil`s for off-screen coordinates, on the very first frame
+---before any drawing has happened, and for a game's first-ever call
+---when it comes from `_draw` (capture starts on first use).
 ---
 ---Reads reflect the previous frame's finished image, so in-progress
 ---draws inside the current `_draw` aren't visible. Common uses:
 ---collision-by-color, fog-of-war reveals, water reflections, palette
 ---swap effects.
+---
+---PERFORMANCE: expensive, especially on web. Once a game calls this,
+---the engine copies every frame back from the GPU. If you only need
+---to sample your own sprite art, use `gfx.get_spr_px`, which is cheap.
 ---@param x number  x in game-space pixels (0 = left edge)
 ---@param y number  y in game-space pixels (0 = top edge)
 ---@return integer? r              red channel, 0..255
@@ -172,7 +191,8 @@ function gfx.get_px(x, y) end
 ---@param index integer  one-based sprite index (1 = top-left cell)
 ---@param x     number   destination left edge in game-space pixels
 ---@param y     number   destination top edge in game-space pixels
-function gfx.spr(index, x, y) end
+---@param alpha? number   opacity in `0..1`; omit or `1.0` for opaque
+function gfx.spr(index, x, y, alpha) end
 
 ---Extended `spr`: draws a sprite with required flip flags, rotation,
 ---tint, and alpha. Rotation pivots around the center of the sprite;
@@ -183,7 +203,7 @@ function gfx.spr(index, x, y) end
 ---@param flip_x   boolean  flip horizontally (mirror left/right) when true
 ---@param flip_y   boolean  flip vertically (mirror top/bottom) when true
 ---@param rotation number   rotation in radians; use `math.rad(deg)` for literal-degree values, `0` for none
----@param tint     integer  palette color to multiply over the sprite; `gfx.COLOR_WHITE` for none
+---@param tint     integer  palette color to multiply over the sprite; `gfx.COLOR_TRUE_WHITE` for none
 ---@param alpha    number   opacity in `0..1`; `1.0` is opaque
 function gfx.spr_ex(index, x, y, flip_x, flip_y, rotation, tint, alpha) end
 
@@ -218,7 +238,8 @@ function gfx.get_spr_px(index, x, y) end
 ---@param sh number  source rect height in pixels
 ---@param dx number  destination left edge in game-space pixels
 ---@param dy number  destination top edge in game-space pixels
-function gfx.sspr(sx, sy, sw, sh, dx, dy) end
+---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
+function gfx.sspr(sx, sy, sw, sh, dx, dy, alpha) end
 
 ---Extended `sspr`: source rect stretched to (dw, dh) at the destination
 ---with required flip flags, rotation, tint, and alpha. Rotation pivots
@@ -237,15 +258,15 @@ function gfx.sspr(sx, sy, sw, sh, dx, dy) end
 ---@param flip_x   boolean  flip horizontally (mirror left/right) when true
 ---@param flip_y   boolean  flip vertically (mirror top/bottom) when true
 ---@param rotation number   rotation in radians; use `math.rad(deg)` for literal-degree values, `0` for none
----@param tint     integer  palette color to multiply over the sprite; `gfx.COLOR_WHITE` for none
+---@param tint     integer  palette color to multiply over the sprite; `gfx.COLOR_TRUE_WHITE` for none
 ---@param alpha    number   opacity in `0..1`; `1.0` is opaque
 function gfx.sspr_ex(sx, sy, sw, sh, dx, dy, dw, dh, flip_x, flip_y, rotation, tint, alpha) end
 
 ---Activates a post-process fragment shader. Loads `shaders/<name>.fs`
 ---(and optional `<name>.vs`) and runs it as the final pass when the
 ---game render target is blitted to the window. Pass nil to clear.
----On web the loader prefers `<name>_es.fs` (GLSL ES 100); on desktop
----it prefers `<name>.fs` (GLSL 330). Shader source live-reloads on
+---On GLES targets (web, Linux ARM) the loader prefers `<name>_es.fs`
+---(GLSL ES 100); on desktop GL it prefers `<name>.fs` (GLSL 330). Shader source live-reloads on
 ---save in `nekomata dev`.
 ---@param name string|nil  shader name (file stem under `shaders/`), or nil to clear
 function gfx.shader_set(name) end
@@ -265,6 +286,7 @@ sfx = {}
 ---directory next to the game's main .lua (e.g. `sfx/jump.wav` → "jump").
 ---Unknown names silently no-op. Each sfx has a pool of 8 voices that
 ---overlap; the 9th simultaneous play steals the oldest.
+---Callable from any callback, `_init` included.
 ---@param name string  file stem of a `.wav` under `sfx/`
 function sfx.play(name) end
 
@@ -277,6 +299,22 @@ function sfx.play(name) end
 ---@param pitch  number  pitch multiplier; `1.0` = identity, `0.5` = octave down, `2.0` = octave up
 ---@param pan    number  stereo pan; `-1` left, `0` center, `1` right
 function sfx.play_ex(name, volume, pitch, pan) end
+
+---Stops every playing voice of a sound effect. Unknown or idle names
+---silently no-op. Only touches `.wav` sound effects, never synth voices or
+---music.
+---@param name string  file stem of a `.wav` under `sfx/`
+function sfx.stop(name) end
+
+---Stops every playing voice of every loaded sound effect. Synth voices
+---and music keep playing.
+function sfx.stop_all() end
+
+---Returns true if any voice of the named sound effect is currently
+---playing. False for unknown or idle names.
+---@param name string  file stem of a `.wav` under `sfx/`
+---@return boolean
+function sfx.is_playing(name) end
 
 ---Synthesized-sound API, generated and mixed on the audio thread
 ---(low-latency, immune to frame stalls). A voice can fire a one-shot effect
@@ -628,6 +666,19 @@ function input.mouse() end
 ---@return boolean
 function input.mouse_held(button) end
 
+---True when the cursor is inside the window and over the rectangle at
+---`x, y` sized `w` x `h`, in game-space pixels (the same coords as
+---`input.mouse` and `gfx.*`). Left/top edges are inside, right/bottom
+---edges (`x + w`, `y + h`) are outside. Pass the whole game area,
+---`0, 0, neko.GAME_W, neko.GAME_H`, to check the cursor is over the
+---play area rather than the letterbox bars.
+---@param x number  left edge, game-space pixels
+---@param y number  top edge, game-space pixels
+---@param w number  width in game-space pixels
+---@param h number  height in game-space pixels
+---@return boolean
+function input.mouse_over(x, y, w, h) end
+
 ---Returns true the frame the given mouse button first went down.
 ---@param button integer  one of input.MOUSE_LEFT / input.MOUSE_RIGHT / input.MOUSE_MIDDLE
 ---@return boolean
@@ -691,6 +742,7 @@ function input.mouse_visible() end
 ---@field SPRITE_SIZE integer  side length, in pixels, of one cell in `sprites.png` (drives `gfx.spr` indexing)
 ---@field PLATFORM    string   build target: "web" | "macos" | "linux" | "windows" | "unknown"
 ---@field IS_DEV      boolean  true under `nekomata dev`; false for `nekomata run` and compiled binaries
+---@field IS_RELEASE  boolean  inverse of IS_DEV; true for `nekomata run` and compiled binaries
 ---@field elapsed     number   wall-clock seconds since session start; updated once per frame before _update
 neko = {}
 
@@ -804,8 +856,10 @@ function neko.quit() end
 ---@field icon? integer  1-based tile index into sprites.png to use as the window icon (same indexing as gfx.spr); omit for the default Nekomata cat icon
 ---@field game_width? number  game render width in pixels (default 320). Tested range 160..640
 ---@field game_height? number  game render height in pixels (default 180). Tested range 90..360
----@field sprite_size? integer  side length, in pixels, of one cell in sprites.png (default 16). Drives gfx.spr indexing, the tilepicker tool's grid, and the window-icon slicer. sprites.png must be a multiple of this value on both axes.
+---@field sprite_size? integer  side length, in pixels, of one cell in sprites.png (default 16). Drives gfx.spr indexing, the tilepicker tool's grid, and the window-icon slicer. sprites.png must be a multiple of this value on both axes. Keep sprites.png within 8192px on each axis: GPUs cap texture size (often 8192 on web and older hardware), and sprites past the limit render as black squares. Lay many frames out as a grid of rows, not one very wide row; the engine warns at load when a sheet is too large.
 ---@field pause_menu? boolean  true (default) = engine handles Esc/P/Enter/Start to open the built-in pause overlay; false = those keys flow through to user code so games can roll their own menu. With it off you also give up keyboard remap UI, the Input Tester, and gamepad-driven menu nav. `neko.menu_item` registrations no longer render. Suitable for keyboard-driven prototypes.
+---@field initial_fullscreen? boolean  false (default) = launch windowed; true = launch fullscreen on a player's first run. Only the default: once the player toggles fullscreen, their saved choice wins.
+---@field pause_on_focus_lost? boolean  true (default) = `_update` stops while the window is unfocused, resuming on refocus; `_draw` keeps running and audio keeps playing. false = keep updating in the background (e.g. idle games). Either way the gamepad is ignored while unfocused.
 
 ---Optional. Returns engine config read once before the window opens.
 ---Omit if the defaults are fine.
@@ -894,6 +948,21 @@ function util.wrap(v, lo, hi) end
 ---@param hz number  toggles per second
 ---@return boolean
 function util.flash(t, hz) end
+
+---Remaps the value `v` from the range [start_a, end_a] into the
+---range [start_b, end_b]
+---Useful for converting between different value ranges, like
+---from [-1; 1] to [0; 1] or from [0; 1] to [0; 255]
+---Example: `util.remap(128, 0,256, 0,100)` will return 50,
+---because 128 is exactly at half of the range 0 - 256 and the
+---half of the second range (0 - 100) is 50
+---@param v number  value
+---@param start_a number
+---@param end_a number
+---@param start_b number
+---@param end_b number
+---@return number
+function util.remap(v, start_a, end_a, start_b, end_b) end
 
 ---Normalizes a `{x, y}` vector to unit length. Returns a new table;
 ---the input is unchanged. A zero vector returns `{x = 0, y = 0}`.

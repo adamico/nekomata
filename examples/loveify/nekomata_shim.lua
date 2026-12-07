@@ -140,8 +140,8 @@ function gfx.clear(c)
   love.graphics.clear(p[1], p[2], p[3], 1.0)
 end
 
-function gfx.rect(x, y, w, h, c)
-  set_color(c)
+function gfx.rect(x, y, w, h, c, alpha)
+  set_color(c, alpha)
   love.graphics.setLineWidth(1)
   -- Love rasterizes "line" mode centered on the geometric path, so a
   -- rect at (x, y, w, h) can spill into the row at y+h / col at x+w.
@@ -151,13 +151,13 @@ function gfx.rect(x, y, w, h, c)
   love.graphics.rectangle("line", x + 0.5, y + 0.5, w - 1, h - 1)
 end
 
-function gfx.rect_fill(x, y, w, h, c)
-  set_color(c)
+function gfx.rect_fill(x, y, w, h, c, alpha)
+  set_color(c, alpha)
   love.graphics.rectangle("fill", x, y, w, h)
 end
 
-function gfx.rect_ex(x, y, w, h, thickness, c)
-  set_color(c)
+function gfx.rect_ex(x, y, w, h, thickness, c, alpha)
+  set_color(c, alpha)
   love.graphics.setLineWidth(thickness)
   -- Inset by thickness/2 for the same reason as gfx.rect: the stroke
   -- is centered on the path, so we shift in by half its width.
@@ -166,59 +166,59 @@ function gfx.rect_ex(x, y, w, h, thickness, c)
   love.graphics.setLineWidth(1)
 end
 
-function gfx.circ(x, y, r, c)
-  set_color(c)
+function gfx.circ(x, y, r, c, alpha)
+  set_color(c, alpha)
   love.graphics.setLineWidth(1)
   love.graphics.circle("line", x, y, r)
 end
 
-function gfx.circ_fill(x, y, r, c)
-  set_color(c)
+function gfx.circ_fill(x, y, r, c, alpha)
+  set_color(c, alpha)
   love.graphics.circle("fill", x, y, r)
 end
 
-function gfx.circ_ex(x, y, r, thickness, c)
-  set_color(c)
+function gfx.circ_ex(x, y, r, thickness, c, alpha)
+  set_color(c, alpha)
   love.graphics.setLineWidth(thickness)
   love.graphics.circle("line", x, y, r)
   love.graphics.setLineWidth(1)
 end
 
-function gfx.line(x1, y1, x2, y2, c)
-  set_color(c)
+function gfx.line(x1, y1, x2, y2, c, alpha)
+  set_color(c, alpha)
   love.graphics.setLineWidth(1)
   love.graphics.line(x1, y1, x2, y2)
 end
 
-function gfx.line_ex(x1, y1, x2, y2, thickness, c)
-  set_color(c)
+function gfx.line_ex(x1, y1, x2, y2, thickness, c, alpha)
+  set_color(c, alpha)
   love.graphics.setLineWidth(thickness)
   love.graphics.line(x1, y1, x2, y2)
   love.graphics.setLineWidth(1)
 end
 
-function gfx.tri(x1, y1, x2, y2, x3, y3, c)
-  set_color(c)
+function gfx.tri(x1, y1, x2, y2, x3, y3, c, alpha)
+  set_color(c, alpha)
   love.graphics.setLineWidth(1)
   love.graphics.polygon("line", x1, y1, x2, y2, x3, y3)
 end
 
-function gfx.tri_fill(x1, y1, x2, y2, x3, y3, c)
-  set_color(c)
+function gfx.tri_fill(x1, y1, x2, y2, x3, y3, c, alpha)
+  set_color(c, alpha)
   love.graphics.polygon("fill", x1, y1, x2, y2, x3, y3)
 end
 
-function gfx.px(x, y, c)
-  set_color(c)
+function gfx.px(x, y, c, alpha)
+  set_color(c, alpha)
   love.graphics.points(x + 0.5, y + 0.5)
 end
 
-function gfx.text(text, x, y, c)
+function gfx.text(text, x, y, c, alpha)
   if custom_font_meta then
-    draw_text_custom(tostring(text), x, y, 1, 0, c, 1.0)
+    draw_text_custom(tostring(text), x, y, 1, 0, c, alpha or 1.0)
     return
   end
-  set_color(c)
+  set_color(c, alpha)
   love.graphics.print(text, x, y)
 end
 
@@ -280,12 +280,12 @@ local function quad_for_index(index)
   return q
 end
 
-function gfx.spr(index, x, y)
+function gfx.spr(index, x, y, alpha)
   local img = load_sprites()
   if not img then return end
   local q = quad_for_index(index)
   if not q then return end
-  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.setColor(1, 1, 1, alpha or 1.0)
   love.graphics.draw(img, q, x, y)
 end
 
@@ -305,12 +305,12 @@ function gfx.spr_ex(index, x, y, flip_x, flip_y, rotation, tint, alpha)
     rotation or 0, sx, sy, sz / 2, sz / 2)
 end
 
-function gfx.sspr(sx, sy, sw, sh, dx, dy)
+function gfx.sspr(sx, sy, sw, sh, dx, dy, alpha)
   local img = load_sprites()
   if not img then return end
   local q = love.graphics.newQuad(sx, sy, sw, sh,
     img:getWidth(), img:getHeight())
-  love.graphics.setColor(1, 1, 1, 1)
+  love.graphics.setColor(1, 1, 1, alpha or 1.0)
   love.graphics.draw(img, q, dx, dy)
 end
 
@@ -626,6 +626,15 @@ function input.mouse()
   return cx, cy
 end
 
+-- True when the cursor is inside the window (hasMouseFocus mirrors
+-- Nekomata's is_cursor_on_screen check) and over the game-space rect
+-- at x, y sized w x h. Left/top edges inside, right/bottom outside.
+function input.mouse_over(x, y, w, h)
+  if not love.window.hasMouseFocus() then return false end
+  local cx, cy = input.mouse()
+  return cx >= x and cy >= y and cx < x + w and cy < y + h
+end
+
 local last_mouse_state = {}
 
 function input.mouse_held(button)
@@ -795,6 +804,7 @@ neko.PLATFORM =
 -- false and let users override it themselves if their dev/release
 -- builds need different code paths.
 neko.IS_DEV = false
+neko.IS_RELEASE = true
 
 function neko.quit()
   love.event.quit()
@@ -1508,6 +1518,31 @@ function sfx.play_ex(name, volume, pitch, _pan)
   src:play()
 end
 
+function sfx.stop(name)
+  local pool = sfx_pools[name]
+  if not pool then return end
+  for _, src in ipairs(pool.sources) do
+    src:stop()
+  end
+end
+
+function sfx.stop_all()
+  for _, pool in pairs(sfx_pools) do
+    for _, src in ipairs(pool.sources) do
+      src:stop()
+    end
+  end
+end
+
+function sfx.is_playing(name)
+  local pool = sfx_pools[name]
+  if not pool then return false end
+  for _, src in ipairs(pool.sources) do
+    if src:isPlaying() then return true end
+  end
+  return false
+end
+
 -- music module -------------------------------------------------------------
 -- One streaming source at a time. Subsequent music.play* calls stop the
 -- previous track.
@@ -1736,20 +1771,22 @@ function love.load()
 
   if cfg.name then love.window.setTitle(cfg.name) end
 
-  -- Pick a reasonable starting window size: the game resolution at
-  -- the largest integer scale that fits the user's primary display
-  -- with room to spare.
+  -- Starting window size: the game resolution at the largest integer scale
+  -- that fits the primary display within 0.66 of each axis, nudged by 0.05
+  -- so a 3.96x fit takes 4x (matching the engine).
   local dw, dh = love.window.getDesktopDimensions()
   local target_scale = math.max(
     1,
     math.min(
-      math.floor(dw * 0.75 / neko.GAME_W),
-      math.floor(dh * 0.75 / neko.GAME_H)
+      math.floor(dw * 0.66 / neko.GAME_W + 0.05),
+      math.floor(dh * 0.66 / neko.GAME_H + 0.05)
     )
   )
   love.window.setMode(neko.GAME_W * target_scale, neko.GAME_H * target_scale, {
     resizable = true,
     vsync = true,
+    fullscreen = cfg.initial_fullscreen == true,
+    fullscreentype = "desktop",
   })
 
   love.graphics.setDefaultFilter("nearest", "nearest")

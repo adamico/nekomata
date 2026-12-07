@@ -55,6 +55,34 @@ pub const SCRIPTS: &[Script] = &[
         ranges: &[(0x2010, 0x205E)],
     },
     Script {
+        name: "arrows",
+        aliases: &[],
+        ranges: &[(0x2190, 0x21FF)],
+    },
+    Script {
+        name: "math",
+        aliases: &["math-ops"],
+        ranges: &[(0x2200, 0x22FF)],
+    },
+    Script {
+        name: "box-drawing",
+        aliases: &["box"],
+        ranges: &[
+            (0x2500, 0x257F), // Box Drawing
+            (0x2580, 0x259F), // Block Elements
+        ],
+    },
+    Script {
+        name: "geometric",
+        aliases: &["shapes"],
+        ranges: &[(0x25A0, 0x25FF)],
+    },
+    Script {
+        name: "symbols",
+        aliases: &["misc-symbols"],
+        ranges: &[(0x2600, 0x26FF)],
+    },
+    Script {
         name: "cjk-punct",
         aliases: &[],
         ranges: &[(0x3000, 0x303F)],
@@ -513,6 +541,38 @@ mod tests {
         let names = names(&got);
         assert!(!names.contains(&"hangul"));
         assert!(!names.contains(&"cjk"));
+    }
+
+    /// Each new symbol block, by name and alias, covers the UI glyphs
+    /// it exists for: ←, ≤, ┌ and █, ■, ★.
+    #[test]
+    fn parse_symbol_blocks_by_name_and_alias() {
+        let cases: &[(&str, &str, &str, &[char])] = &[
+            ("arrows", "arrows", "arrows", &['←', '↑', '⇒']),
+            ("math", "math-ops", "math", &['≤', '≠', '∞']),
+            ("box-drawing", "box", "box-drawing", &['┌', '╬', '█', '░']),
+            ("geometric", "shapes", "geometric", &['■', '▲', '◆']),
+            ("symbols", "misc-symbols", "symbols", &['★', '♥', '♠']),
+        ];
+        for (name, alias, canonical, glyphs) in cases {
+            for spec in [name, alias] {
+                let got = parse_scripts(spec).unwrap();
+                assert_eq!(names(&got), vec![*canonical], "spec {spec}");
+                let cps: Vec<u32> = iter_codepoints(&got).collect();
+                for g in *glyphs {
+                    assert!(cps.contains(&(*g as u32)), "{spec} should cover {g}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn parse_all_includes_symbol_blocks() {
+        let got = parse_scripts("all").unwrap();
+        let names = names(&got);
+        for n in ["arrows", "math", "box-drawing", "geometric", "symbols"] {
+            assert!(names.contains(&n), "all should include {n}");
+        }
     }
 
     #[test]

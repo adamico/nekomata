@@ -226,7 +226,8 @@ Runs on every push to `main` and every pull request. Jobs:
   runs.
 - `check`: matrix of Linux (`ubuntu-22.04`, `ubuntu-22.04-arm`), macOS
   (`macos-15`), and Windows (`windows-2022`). Runs fmt, clippy, tests, and a
-  release build. Uploads the binary as an artifact.
+  release build (plus a `--features gles` build on `ubuntu-22.04-arm`).
+  Uploads the binary as an artifact.
 - `web`: builds the emscripten wasm runtime. Uploads `nekomata.js` and
   `nekomata.wasm`.
 - `ci-ok` (check name `ci ok`): passes when every other job succeeded or was
@@ -295,7 +296,8 @@ prereleases following semver convention.
 | ---------------------------------- | ---------------------------------------------------- |
 | `nekomata-<ver>-linux-x86_64.tar.gz`  | Linux x86_64, glibc 2.35+                            |
 | `nekomata-<ver>-linux-aarch64.tar.gz` | Linux aarch64 (Pi, ARM SBCs, ARM handhelds, ARM VMs) |
-| `nekomata-<ver>-macos-aarch64.tar.gz` | macOS, Apple Silicon                                 |
+| `nekomata-<ver>-macos.tar.gz` | macOS universal (Apple Silicon + Intel) |
+| `nekomata-<ver>-macos-aarch64.tar.gz` | Alias of the universal binary; kept so `nekomata update` from <= v1.2.x arm Macs still resolves |
 | `nekomata-<ver>-windows-x86_64.zip`   | Windows 10+                                          |
 | `nekomata-<ver>-wasm.tar.gz`          | Web runtime (`nekomata.js` + `nekomata.wasm` + shell.html) |
 
@@ -305,7 +307,10 @@ extraction; mismatches fail loudly.
 
 Filenames carry the architecture so future arm/x86 splits drop in without
 renaming. `nekomata export` resolves `--target linux` to the matching artifact via
-the URL convention `${NEKOMATA_TEMPLATE_BASE}/v<ver>/<file>`.
+the URL convention `${NEKOMATA_TEMPLATE_BASE}/v<ver>/<file>`. The lookup is
+keyed by version: for releases before v1.3.0, `--target macos` resolves to
+`macos-aarch64` (the only macOS asset back then); from v1.3.0 it resolves to the
+universal `macos` asset.
 
 ### Update itch.io
 
@@ -336,7 +341,20 @@ published version nor the upcoming version (yet).
   Binaries should run on Debian 12+, RHEL 9+, Fedora, Arch, openSUSE Leap 15.4+.
 - The Linux aarch64 runner is `ubuntu-22.04-arm`, GitHub's free arm64 Linux
   runner. Same glibc floor as the x86_64 build.
-- `macos-15` is Apple Silicon. No Intel mac binary is produced.
+- The Linux aarch64 release is built with the `gles` cargo feature
+  (`cargo build --release --features gles`), which builds sola-raylib against
+  OpenGL ES 2.0 instead of desktop GL 3.3 so it runs on boards whose drivers
+  lack GL 3.3 (Raspberry Pi and other ARM SBCs). It needs `libgles-dev`,
+  `libglvnd-dev` and `libegl-dev`. A `gles` build loads `_es.fs` shaders first,
+  like the web build. CI's `ubuntu-22.04-arm` job builds it too; every other
+  target uses desktop GL.
+- macOS ships a universal binary, built on one Apple Silicon runner
+  (`macos-15`): `cargo build` runs for both `aarch64-apple-darwin` and
+  `x86_64-apple-darwin`, then `lipo` fuses them. Cross-compiling the x86_64
+  slice works because the `cmake` crate sets `CMAKE_OSX_ARCHITECTURES` per
+  target (raylib) and the `cc` crate passes `-arch` (vendored Lua, freetype).
+  One runner, no Intel hardware needed. CI's `macos universal` job runs the
+  same build on every code change and uploads the binary as an artifact.
 
 ## Web Build (wasm32-unknown-emscripten) Notes
 

@@ -4,7 +4,8 @@
 //! binaries land artifacts somewhere the player can find regardless of
 //! cwd.
 //!
-//! GIF pipeline (rolling buffer): every frame, accumulate real elapsed
+//! GIF pipeline (rolling buffer): dev mode only (see
+//! [`Recorder::for_mode`]). Every frame, accumulate real elapsed
 //! time. Once at least one frame's worth of time at the 30fps floor has
 //! passed, read the game render target's pixel data back from the GPU
 //! and push the raw RGB pixels + actual elapsed centiseconds onto a
@@ -105,7 +106,7 @@ fn tick_timing(accumulated_dt: &mut f32, dt: f32) -> Option<u16> {
 }
 
 /// Rolling buffer GIF recorder. Holds the last ~5 seconds of game
-/// frames in memory and writes a GIF on demand. Always live in the
+/// frames in memory and writes a GIF on demand. Always live in a dev
 /// session; there is no start/stop toggle.
 pub struct Recorder {
     frames: VecDeque<CapturedFrame>,
@@ -122,9 +123,31 @@ pub struct Recorder {
     /// mixed dims.
     width: u16,
     height: u16,
+    /// One-shot guard so the "disabled at this resolution" note logs once.
+    oversize_logged: bool,
+}
+
+/// Above this pixel budget the rolling recorder turns itself off: the
+/// per-frame GPU readback would dominate the frame (a 4K RT tanks to a few
+/// fps), and a GIF that large is impractical anyway. The game still runs at
+/// any resolution; only recording stops.
+const MAX_RECORDING_PIXELS: u32 = 1280 * 720;
+
+/// Whether the rolling recorder runs at render resolution `res`.
+fn records_at(res: crate::config::Resolution) -> bool {
+    (res.w as u32) * (res.h as u32) <= MAX_RECORDING_PIXELS
 }
 
 impl Recorder {
+    /// The recorder a session gets: one in dev mode, none otherwise.
+    /// It's a tool for devs to share progress, and its per-frame GPU
+    /// readback and ~5s ring cost memory and time a player shouldn't
+    /// pay, so `nekomata run` and shipped games don't record (players
+    /// have their own capture tools).
+    pub fn for_mode(dev: bool) -> Option<Self> {
+        dev.then(Self::new)
+    }
+
     pub fn new() -> Self {
         Self {
             frames: VecDeque::new(),
@@ -132,6 +155,7 @@ impl Recorder {
             accumulated_dt: 0.0,
             width: 0,
             height: 0,
+            oversize_logged: false,
         }
     }
 
@@ -143,6 +167,17 @@ impl Recorder {
     /// exceeds `BUFFER_SECONDS`. Palette building / quantization is
     /// deferred to save time on a worker thread.
     pub fn capture(&mut self, rt: &RenderTexture2D, dt: f32, res: crate::config::Resolution) {
+        if !records_at(res) {
+            if !self.oversize_logged {
+                self.oversize_logged = true;
+                crate::msg::info!(
+                    "screen recording disabled at {}x{}: too high-res for the rolling recorder",
+                    res.w as i32,
+                    res.h as i32
+                );
+            }
+            return;
+        }
         let Some(delay_cs) = tick_timing(&mut self.accumulated_dt, dt) else {
             return;
         };
@@ -479,6 +514,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn recorder_runs_up_to_720p_and_stops_above() {
+        use crate::config::Resolution;
+        assert!(records_at(Resolution { w: 320.0, h: 180.0 }));
+        assert!(records_at(Resolution {
+            w: 1280.0,
+            h: 720.0
+        }));
+        assert!(!records_at(Resolution {
+            w: 1920.0,
+            h: 1080.0
+        }));
+    }
+
+    #[test]
     fn exact_palette_round_trips_low_color_frame() {
         // A frame using two distinct RGB triples lands in the exact
         // path: both colors appear in the palette in first-seen order,
@@ -574,6 +623,15 @@ mod tests {
             }
         }
         Some(delay_cs)
+    }
+
+    #[test]
+    fn recorder_exists_only_in_dev_mode() {
+        assert!(Recorder::for_mode(true).is_some(), "dev mode records");
+        assert!(
+            Recorder::for_mode(false).is_none(),
+            "run / shipped games must not record"
+        );
     }
 
     #[test]
