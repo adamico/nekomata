@@ -88,13 +88,10 @@ eyeballing the terms, or replace the dep.
 Documentation is written in Markdown. It's formatted with `deno fmt`, but it's
 not a huge deal if there's drift there, so CI doesn't enforce this.
 
-Changes to the README should be made in `README_DEV.md`, which is used to stage
-docs for the next release. The `README.md` is for the most recently released
-version of Nekomata, so that when people come to GitHub they don't see
-documentation for features that aren't in a shipped version yet.
-
-Only update `README.md` too when fixing a typo or adding something that's not
-version-specific.
+`README_DEV.md` is the user manual. `nekomata init` and `nekomata refresh`
+write it into game projects as `NEKOMATA.md`, so it ships with the version of
+Nekomata that built it. Document user-facing changes there. `README.md` is only
+the repo's short front page.
 
 `CHANGELOG.md` contains a list of changes for each version. Pre-release notes
 get squashed into the full release when it happens.
@@ -243,7 +240,6 @@ them for spot-checking a PR. For distribution, cut a release.
    [Third-party licenses](#third-party-licenses) for setup.)
 9. Update the current version in README_DEV.md
 10. Update CHANGELOG.md
-11. `cp README_DEV.md README.md`
 
 ### Tagging
 
