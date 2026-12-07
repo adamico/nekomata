@@ -13,7 +13,7 @@
 use super::ACTION_COUNT;
 use crate::input::{
     self, ACTION_BTN1, ACTION_BTN2, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
-    AxisEdgeTracker, MAX_GAMEPADS,
+    AxisEdgeTracker, polled_gamepad_slots,
 };
 use crate::keymap::Keymap;
 use crate::pad_map::{self, PadMap};
@@ -159,7 +159,7 @@ pub(super) fn snapshot_tester(
 /// clicks are deliberately not bindable so capture can't trap the
 /// player in a menu they can't navigate out of.
 pub(super) fn first_bindable_button_pressed(rl: &RaylibHandle) -> Option<GamepadButton> {
-    for pad in 0..MAX_GAMEPADS {
+    for pad in polled_gamepad_slots(rl.is_window_focused()) {
         if !rl.is_gamepad_available(pad) {
             continue;
         }
@@ -176,7 +176,7 @@ pub(super) fn first_bindable_button_pressed(rl: &RaylibHandle) -> Option<Gamepad
 /// pressed this frame. Used by Pad Config as the gamepad-side undo
 /// gesture (keyboard equivalent: Backspace).
 pub(super) fn gamepad_select_pressed(rl: &RaylibHandle) -> bool {
-    for pad in 0..MAX_GAMEPADS {
+    for pad in polled_gamepad_slots(rl.is_window_focused()) {
         if rl.is_gamepad_available(pad)
             && rl.is_gamepad_button_pressed(pad, GamepadButton::GAMEPAD_BUTTON_MIDDLE_LEFT)
         {
@@ -187,7 +187,7 @@ pub(super) fn gamepad_select_pressed(rl: &RaylibHandle) -> bool {
 }
 
 fn gamepad_start_pressed(rl: &RaylibHandle) -> bool {
-    for pad in 0..MAX_GAMEPADS {
+    for pad in polled_gamepad_slots(rl.is_window_focused()) {
         if rl.is_gamepad_available(pad)
             && rl.is_gamepad_button_pressed(pad, GamepadButton::GAMEPAD_BUTTON_MIDDLE_RIGHT)
         {
