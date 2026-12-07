@@ -453,8 +453,9 @@ Supported fields:
   fullscreen, their saved choice wins on later launches. Optional.
 - `pause_on_focus_lost` (default `true`): when `true`, the game pauses while
   its window is unfocused and resumes when focus returns. The pause is silent
-  (no pause menu): `_update` stops and the gamepad is ignored, `_draw` keeps
-  running so the last frame stays on screen, and desktop audio keeps playing.
+  (no pause menu): `_update` stops, `_draw` keeps running so the last frame
+  stays on screen, and desktop audio keeps playing. The gamepad is ignored
+  while the window is unfocused whatever this field says.
   Set to `false` for games that should keep running in the background, such as
   idle games. Must be a boolean; any other type is reported as an error and the
   default is kept. On the web, audio is also suspended while the browser tab is
