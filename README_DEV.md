@@ -217,7 +217,7 @@ gfx.line_ex(x1, y1, x2, y2, thickness, color)
 gfx.tri(x1, y1, x2, y2, x3, y3, color)
 gfx.tri_fill(x1, y1, x2, y2, x3, y3, color)
 gfx.px(x, y, color)
-gfx.get_px(x, y) -- read screen pixel: r, g, b, palette_index
+gfx.get_px(x, y) -- read screen pixel: r, g, b, palette_index; expensive on web
 gfx.spr(index, x, y)
 gfx.spr_ex(index, x, y, flip_x, flip_y, rotation, tint, alpha)
 gfx.get_spr_px(index, x, y) -- read sprite-sheet pixel: r, g, b, palette_index
@@ -486,11 +486,16 @@ palette slot indices `1..16`; use the named constants.
 - `gfx.get_px(x, y)` returns `(r, g, b, palette_index)` for the pixel at
   `(x, y)` on the most recently rendered frame. `palette_index` is the 1-based
   slot for an exact RGB match or `nil` for off-palette colors. All four returns
-  are `nil` for off-screen coordinates and on the very first frame (before
-  anything has been drawn). Reads reflect the previous frame's finished image,
+  are `nil` for off-screen coordinates, on the very first frame (before
+  anything has been drawn), and for a game's first-ever call when it comes from
+  `_draw` (capture starts on first use; calls from `_update` always see the
+  previous frame). Reads reflect the previous frame's finished image,
   so they don't see in-progress draws inside the current `_draw`. The classic
   use is collision-by-color: paint walls into the framebuffer with a known
   color, then consult `gfx.get_px` on the proposed destination in `_update`.
+  **Performance**: this is expensive, especially on web. Once a game calls it,
+  the engine copies every frame back from the GPU (games that never call it
+  skip that copy). Use it with care.
 - `gfx.text(text, x, y, color)` — bundled monogram font (5×7 pixel font, 12 px
   line height; see Credits below). Renders the engine's default Latin/Cyrillic/
   Greek glyph set, or your custom font if a `font.png` is present at the project

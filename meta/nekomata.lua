@@ -151,13 +151,18 @@ function gfx.px(x, y, color) end
 ---RGB channels of the color at `(x, y)` plus the 1-based palette
 ---slot when the color is an exact match for an active palette entry
 ---(e.g. anything drawn with a `gfx.COLOR_*` constant). Returns four
----`nil`s for off-screen coordinates, or on the very first frame
----before any drawing has happened.
+---`nil`s for off-screen coordinates, on the very first frame
+---before any drawing has happened, and for a game's first-ever call
+---when it comes from `_draw` (capture starts on first use).
 ---
 ---Reads reflect the previous frame's finished image, so in-progress
 ---draws inside the current `_draw` aren't visible. Common uses:
 ---collision-by-color, fog-of-war reveals, water reflections, palette
 ---swap effects.
+---
+---PERFORMANCE: expensive, especially on web. Once a game calls this,
+---the engine copies every frame back from the GPU. If you only need
+---to sample your own sprite art, use `gfx.get_spr_px`, which is cheap.
 ---@param x number  x in game-space pixels (0 = left edge)
 ---@param y number  y in game-space pixels (0 = top edge)
 ---@return integer? r              red channel, 0..255

@@ -869,6 +869,12 @@ struct Session {
     /// `gfx.get_px` returns `nil` until the first snapshot exists.
     screen_pixels: Option<crate::pixels::Pixels>,
 
+    /// Latched true the first time a game calls `gfx.get_px`. The
+    /// per-frame screen snapshot reads the render target back from the
+    /// GPU, which is slow (notably on web), so only games that use
+    /// `gfx.get_px` pay for it.
+    screen_px_used: std::cell::Cell<bool>,
+
     /// `audio` is leaked to give it a `'static` lifetime so `Sound<'static>`
     /// can be stored alongside it in the same struct without self-reference
     /// pain. The audio device lives for program lifetime anyway; this is
@@ -1339,6 +1345,7 @@ impl Session {
             update,
             draw,
             screen_pixels: None,
+            screen_px_used: std::cell::Cell::new(false),
             audio,
             sfx,
             music,
@@ -1518,8 +1525,11 @@ impl Session {
         // Snapshot the just-rendered frame for next tick's `gfx.get_px`
         // reads. Pixel reads always reflect the most recently finished
         // frame, so in-progress draws in the same `_draw` are not
-        // visible to `gfx.get_px`.
-        self.screen_pixels = crate::pixels::Pixels::from_render_texture(&self.rt);
+        // visible to `gfx.get_px`. Skipped until a game first calls
+        // `gfx.get_px`, since the GPU readback is expensive on web.
+        if self.screen_px_used.get() {
+            self.screen_pixels = crate::pixels::Pixels::from_render_texture(&self.rt);
+        }
 
         self.blit_and_overlay(screen_w, screen_h);
         // Cheap when NEKOMATA_VERBOSE is off: the sampler short-circuits
@@ -1950,14 +1960,24 @@ impl Session {
             update,
             last_error,
             screen_pixels,
+            screen_px_used,
             sprites,
+            rt,
             ..
         } = self;
         let Some(update_fn) = update.as_ref() else {
             return;
         };
+        // The very first `gfx.get_px` call has no snapshot yet (capture
+        // only starts once a game uses it). During `_update` the render
+        // target still holds the previous frame, so read it back once,
+        // lazily, so that first call sees the previous frame too.
+        let rt_ref: &RenderTexture2D = rt;
+        let first_snapshot: std::cell::OnceCell<Option<crate::pixels::Pixels>> =
+            std::cell::OnceCell::new();
         let sfx_ref: &SfxLibrary<'static> = sfx;
         let screen_pixels_ref: Option<&crate::pixels::Pixels> = screen_pixels.as_ref();
+        let screen_px_used_ref: &std::cell::Cell<bool> = screen_px_used;
         let sprite_pixels_ref: Option<&crate::pixels::Pixels> = sprites.pixels();
         record_err(
             last_error,
@@ -1988,7 +2008,14 @@ impl Session {
                 )?;
                 let gfx_tbl: LuaTable = lua.globals().get("gfx")?;
                 let get_px = scope.create_function(|_, (x, y): (f32, f32)| {
-                    Ok(crate::pixels::read_screen(screen_pixels_ref, x, y))
+                    // Latch the readback on for subsequent frames.
+                    screen_px_used_ref.set(true);
+                    let snapshot = screen_pixels_ref.or_else(|| {
+                        first_snapshot
+                            .get_or_init(|| crate::pixels::Pixels::from_render_texture(rt_ref))
+                            .as_ref()
+                    });
+                    Ok(crate::pixels::read_screen(snapshot, x, y))
                 })?;
                 gfx_tbl.set(
                     "get_px",
@@ -2017,6 +2044,9 @@ impl Session {
                 Ok(())
             }),
         );
+        if let Some(Some(pixels)) = first_snapshot.into_inner() {
+            *screen_pixels = Some(pixels);
+        }
     }
 
     fn run_draw(&mut self, dt: f32, fps: u32) {
@@ -2037,6 +2067,7 @@ impl Session {
             last_error,
             show_fps,
             last_clear,
+            screen_px_used,
             ..
         } = self;
         let mut d_rt = rl.begin_texture_mode(thread, rt);
@@ -2045,6 +2076,7 @@ impl Session {
             let sprites_ref = sprites.texture();
             let sprite_pixels_ref: Option<&crate::pixels::Pixels> = sprites.pixels();
             let screen_pixels_ref: Option<&crate::pixels::Pixels> = screen_pixels.as_ref();
+            let screen_px_used_ref: &std::cell::Cell<bool> = screen_px_used;
             let font_ref: &Font = user_font;
             let sfx_ref: &SfxLibrary<'static> = sfx;
             record_err(
@@ -2585,6 +2617,7 @@ impl Session {
                     )?;
 
                     let get_px = scope.create_function(|_, (x, y): (f32, f32)| {
+                        screen_px_used_ref.set(true);
                         Ok(crate::pixels::read_screen(screen_pixels_ref, x, y))
                     })?;
                     gfx_tbl.set(
