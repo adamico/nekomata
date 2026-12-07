@@ -1096,14 +1096,17 @@ fn build_game(
 /// through `build_game` against the same engine `link`, so no global,
 /// loaded module or upvalue from the previous run survives. Menu items
 /// registered on `old` and running effects are cleared first, so the new
-/// `_init` starts from a clean slate (and can start its own effects).
+/// `_init` starts from a clean slate (and can start its own effects), and
+/// the pause menu is closed so the fresh run isn't paused behind it.
 /// Everything behind `link` (input, save id, audio, shader) carries over.
 fn reset_game_lua(
+    pause: &mut PauseMenu,
     old: &Lua,
     vfs: &Rc<dyn VirtualFs>,
     dev: bool,
     link: EngineLink,
 ) -> crate::Result<GameLua> {
+    pause.close();
     link.effects.borrow_mut().reset();
     crate::menu_items::drain_into_lua(&link.menu_items, old);
     build_game(vfs, dev, move |_| Ok(link))
@@ -2120,11 +2123,11 @@ impl Session {
     /// loaded assets) survives; the session keeps its config, since the
     /// window and render target were sized from it.
     fn reset_game(&mut self) {
-        self.pause.close();
         // Release held synth voices so a sustained tone doesn't survive the wipe.
         crate::audio_engine::engine().post(crate::audio_engine::Event::StopAll);
         crate::pattern_registry::stop_all();
-        let game = match reset_game_lua(&self.lua, &self.vfs, self.dev, self.engine_link()) {
+        let link = self.engine_link();
+        let game = match reset_game_lua(&mut self.pause, &self.lua, &self.vfs, self.dev, link) {
             Ok(game) => game,
             Err(e) => {
                 let msg = format!("reset: {e}");
@@ -3837,7 +3840,14 @@ mod tests {
             .exec()
             .unwrap();
 
-        let game = reset_game_lua(&game.lua, &vfs, false, game.link.clone()).unwrap();
+        let game = reset_game_lua(
+            &mut PauseMenu::new(),
+            &game.lua,
+            &vfs,
+            false,
+            game.link.clone(),
+        )
+        .unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         let (leftover, stale, loads, inits, hp): (LuaValue, LuaValue, i32, i32, i32) = game
             .lua
@@ -3850,6 +3860,19 @@ mod tests {
         assert_eq!(hp, 3, "required modules load again");
     }
 
+    /// F5 / Ctrl+R and the pause menu's Reset Game both reset through
+    /// `reset_game_lua`, so the open menu must come down with it.
+    #[test]
+    fn reset_closes_the_pause_menu() {
+        let vfs = stateful_project();
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        let mut pause = PauseMenu::new();
+        pause.open = true;
+
+        reset_game_lua(&mut pause, &game.lua, &vfs, false, game.link.clone()).unwrap();
+        assert!(!pause.open, "reset leaves the pause menu open");
+    }
+
     #[test]
     fn reset_clears_menu_items_and_effects() {
         let vfs = stateful_project();
@@ -3857,7 +3880,14 @@ mod tests {
         game.lua.load("effect.hitstop(10)").exec().unwrap();
         assert!(game.link.effects.borrow().frozen());
 
-        let game = reset_game_lua(&game.lua, &vfs, false, game.link.clone()).unwrap();
+        let game = reset_game_lua(
+            &mut PauseMenu::new(),
+            &game.lua,
+            &vfs,
+            false,
+            game.link.clone(),
+        )
+        .unwrap();
         assert!(!game.link.effects.borrow().frozen(), "effects cleared");
         assert_eq!(
             crate::menu_items::snapshot_labels(&game.link.menu_items),
@@ -3884,7 +3914,14 @@ mod tests {
             "#,
         )]);
         let game = build_game(&vfs, false, headless_link).unwrap();
-        let game = reset_game_lua(&game.lua, &vfs, false, game.link.clone()).unwrap();
+        let game = reset_game_lua(
+            &mut PauseMenu::new(),
+            &game.lua,
+            &vfs,
+            false,
+            game.link.clone(),
+        )
+        .unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         let apis: Vec<String> = game.lua.load("return Apis").eval().unwrap();
         assert_eq!(apis.len(), 9, "missing after reset: {apis:?}");
