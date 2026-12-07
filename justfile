@@ -3,8 +3,11 @@ setup:
     git config core.hooksPath .githooks
     @echo "[nekomata] git hooks installed (pre-push runs 'just ok')"
 
+# Last upstream usagi commit (#314). CHANGELOG.md is generated from FORK_POINT..HEAD only, so upstream history stays out of it.
+FORK_POINT := "4d2d2cd298d0289329959d8ccf8c3442265c27dc"
+
 # Run all checks and tests
-ok:
+ok: changelog-check
     cargo fmt --check
     cargo clippy --all-targets -- -D warnings
     cargo test
@@ -17,7 +20,7 @@ test:
 
 fmt:
     cargo fmt
-    deno fmt *.md **/*.md **/*.html
+    deno fmt --ignore=CHANGELOG.md *.md **/*.md **/*.html
 
 # Regenerate examples/loveify/notetris/ from the canonical sources. Run after editing notetris or the Love shim.
 loveify:
@@ -36,6 +39,23 @@ the CI sync check would see false drift.
 licenses:
     cargo about generate about.md.hbs --output-file THIRD_PARTY_LICENSES.md
     perl -i -pe 's/\r\n/\n/g' THIRD_PARTY_LICENSES.md
+
+[doc("""
+Regenerate CHANGELOG.md from the Conventional Commit history since the
+fork point (config: cliff.toml). Requires `cargo install git-cliff` and
+full history plus tags (not a shallow clone). `just ok` and CI fail if
+the committed file drifts from this output.
+
+Only tagged versions are rendered. When cutting a release, name the
+pending commits with `just changelog --tag vX.Y.Z`, commit the result as
+`chore(release): vX.Y.Z`, then tag that commit.
+""")]
+changelog *args:
+    git-cliff --config cliff.toml --output CHANGELOG.md {{ args }} {{ FORK_POINT }}..HEAD
+
+# Fail if CHANGELOG.md differs from a fresh `just changelog`. Offline: reads local git history only.
+changelog-check:
+    git-cliff --config cliff.toml {{ FORK_POINT }}..HEAD | diff -u CHANGELOG.md - || { echo "[nekomata] CHANGELOG.md is stale; run 'just changelog' and commit" >&2; exit 1; }
 
 # Open the Nekomata tools window. Optional path is forwarded to `nekomata tools`.
 
