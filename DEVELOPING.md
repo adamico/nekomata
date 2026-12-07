@@ -231,6 +231,11 @@ them for spot-checking a PR. For distribution, cut a release.
 
 ### Release Prep
 
+`scripts/release_wizard.sh <version>` (e.g. `scripts/release_wizard.sh 1.2.0`)
+walks through everything below, from Release Prep to Post Release: it runs the
+commands, pauses for the manual checks, and can be stopped and re-run, since
+finished stages skip themselves.
+
 1. Run `just ok` to ensure all checks pass
 2. Run `just examples` to verify everything is working as expected
 3. Test syntax error recovery in a `require` to ensure it works
