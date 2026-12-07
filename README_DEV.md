@@ -1,4 +1,4 @@
-<img alt="Nekomata Logo: pixel art bunny, Nekomata Engine - Rapid 2D Prototyping" src="/docs/images/card-logo.png" />
+<img alt="Nekomata Engine logo - Rapid 2D Prototyping" src="/docs/images/card-logo.png" />
 
 # Nekomata - Simple 2D Game Engine for Rapid Prototyping
 
@@ -6,9 +6,7 @@ Nekomata is a 2D game engine for making pixel art games in **Lua** 5.5. It featu
 live reload, single-command cross-platform export, and a pause menu with input
 remapping built in.
 
-Nekomata is free software, dedicated to the public domain.
-
-**Links:** [GitHub](https://github.com/adamico/nekomata),
+**Links:** [GitHub](https://github.com/adamico/nekomata)
 
 ## Install
 
@@ -167,8 +165,8 @@ The canonical game-state container is `State`, set inside `_init`. Module
 imports kept as globals are `Player = require("player")`. The shipped
 `.luarc.json` enables `lowercase-global`, so any unguarded lowercase assignment
 at file scope is flagged as an accidental missing `local`. Engine API (`gfx`,
-`input`, `sfx`, `music`, `nekomata`) stays lowercase and is exempt from the lint
-via `meta/nekomata.lua`.
+`input`, `sfx`, `music`, `synth`, `neko`, `util`) stays lowercase and is exempt
+from the lint via `meta/nekomata.lua`.
 
 [View the Lua 5.5 docs for full language reference.](https://www.lua.org/manual/5.5/)
 
@@ -390,11 +388,11 @@ Supported fields:
   because at common fullscreen resolutions (720p, 1080p, 4K) the game's 320×180
   native size lands on an integer multiple anyway, and it still looks good in
   windowed mode.
-- `game_id`: reverse-DNS string like `com.brettmakesgames.snake`, namespaces
+- `game_id`: reverse-DNS string like `com.example.snake`, namespaces
   save data and the macOS bundle identifier. Optional.
 - `icon`: 1-based tile index into `sprites.png`, used as the window icon and (on
-  `nekomata export --target macos`) the `.app` icon. Optional, defaults to Nekomata
-  bunny.
+  `nekomata export --target macos`) the `.app` icon. Optional, defaults to the
+  built-in Nekomata icon.
 - `sprite_size` (default `16`): side length, in pixels, of one cell in
   `sprites.png`. Drives `gfx.spr` indexing, the tilepicker tool's grid, and the
   window-icon slicer. Your `sprites.png` must use a multiple of this value on
@@ -437,8 +435,8 @@ end
 ```
 
 `icon` (optional) is a 1-based tile index into your `sprites.png`, same indexing
-as `gfx.spr`. Omitted, the embedded Nekomata bunny is used. The chosen tile is
-applied to the game window on Linux/Windows. At `nekomata export --target macos`
+as `gfx.spr`. Omitted, the embedded default Nekomata icon is used. The chosen
+tile is applied to the game window on Linux/Windows. At `nekomata export --target macos`
 time the same tile is scaled up and packed into `Resources/AppIcon.icns` inside
 the `.app`, which is what the macOS Dock/Finder pick up.
 
@@ -488,7 +486,7 @@ palette slot indices `1..16`; use the named constants.
   line height; see Credits below). Renders the engine's default Latin/Cyrillic/
   Greek glyph set, or your custom font if a `font.png` is present at the project
   root (see "Custom fonts" below). To measure text dimensions, use
-  `neko.measure_text` — it lives on `nekomata` rather than `gfx` because
+  `neko.measure_text` — it lives on `neko` rather than `gfx` because
   measurement is a pure utility (no render side-effect) and is callable from any
   callback, including `_init`.
 - `gfx.text_ex(text, x, y, scale, rotation, color, alpha)` — extended `text`:
@@ -1012,7 +1010,7 @@ instead of a confusing nil-arithmetic explosion deep inside the helper.
 - `util.circ_overlap(a, b)` — circle-vs-circle. Tangent circles don't overlap.
 - `util.circ_rect_overlap(c, r)` — circle-vs-rect via closest-point method.
 
-### `nekomata`
+### `neko`
 
 Engine-level info.
 
@@ -1075,7 +1073,7 @@ Engine-level info.
   - Windows: `%APPDATA%\<game_id>\save.json`
   - Web: `localStorage`, key `neko.save.<game_id>`
 
-  `game_id` is a reverse-DNS string like `com.brettmakesgames.snake`. It's
+  `game_id` is a reverse-DNS string like `com.example.snake`. It's
   required for save / load but optional for games that never persist anything.
 
   Native writes are atomic (`save.json.tmp` + rename), so a crash mid-write
@@ -1418,8 +1416,7 @@ keep you within a given scene or setup you want to refine quickly.
 [View the examples on GitHub.](https://github.com/adamico/nekomata/tree/main/examples)
 
 There are a variety of examples exercising the full Nekomata API that you can
-browse and adapt. Their source is all public domain, so do with them what you
-want.
+browse and adapt.
 
 
 ## Tools
@@ -1535,7 +1532,7 @@ release. The CLI fetches them on first use, caches them per-OS, and verifies
 each archive against its `sha256` sidecar before extracting.
 
 - **Cache**: Linux `~/.cache/nekomata/templates/`, macOS
-  `~/Library/Caches/com.nekomata.neko/templates/`, Windows
+  `~/Library/Caches/com.nekomata.nekomata/templates/`, Windows
   `%LOCALAPPDATA%\nekomata\nekomata\cache\templates\`.
 - **Inspect / wipe**: `nekomata templates list`, `nekomata templates clear`.
 - **Force re-download**: `--no-cache`.
@@ -1714,9 +1711,9 @@ Asserting your assumptions, especially in `_init` and at function boundaries,
 collapses that distance: the failure points at the real bug instead of at the
 chain reaction it caused.
 
-### Verbose mode (`USAGI_VERBOSE=1`)
+### Verbose mode (`NEKOMATA_VERBOSE=1`)
 
-Set `USAGI_VERBOSE=1` in your shell to turn on two extra streams:
+Set `NEKOMATA_VERBOSE=1` in your shell to turn on two extra streams:
 
 - **Startup snapshot.** A one-shot summary printed right after `_init`: build
   profile (debug / release), platform, Lua GC params, resolution, sprite size,
@@ -1730,12 +1727,12 @@ Set `USAGI_VERBOSE=1` in your shell to turn on two extra streams:
   that turned 16 ms frames into 43 ms frames silently).
 
 Raylib's own boot chatter (GL info, audio device, gamepad detection) and its
-per-frame TEXTURE log are gated separately on `USAGI_RAYLIB_VERBOSE=1`. Kept
+per-frame TEXTURE log are gated separately on `NEKOMATA_RAYLIB_VERBOSE=1`. Kept
 distinct so the diagnostics stream doesn't get buried under raylib's per-frame
 output. Set both when you need everything:
 
 ```
-USAGI_VERBOSE=1 USAGI_RAYLIB_VERBOSE=1 nekomata dev path/to/game
+NEKOMATA_VERBOSE=1 NEKOMATA_RAYLIB_VERBOSE=1 nekomata dev path/to/game
 ```
 
 Example output for a healthy 60 FPS game:
@@ -1762,7 +1759,7 @@ zero (the GC is sweeping every allocation, so nothing survives the frame).
 
 `examples/diagnostics` is purpose-built for this: short-lived table allocs in
 `_update` with controls to scale the rate, plus a burst button. Run it as
-`USAGI_VERBOSE=1 just example diagnostics` and watch the terminal.
+`NEKOMATA_VERBOSE=1 just example diagnostics` and watch the terminal.
 
 Output is zero overhead when the env var is not set: the formatting macros
 short-circuit before touching the format args.
@@ -1783,8 +1780,9 @@ the current session with `$env:NO_COLOR = "1"`, or persistently via
 - `just run` - run hello_nekomata example
 - `just ok` - run all checks
 - `just fmt` - format Rust code
-- `just serve-web` - build and serve the web build at <http://localhost:3535>
-  (requires `emcc` on PATH; see [docs/web-build.md](docs/web-build.md))
+- `just build-web` - build the wasm runtime into `target/web/` (requires `emcc`
+  on PATH; see [DEVELOPING.md](DEVELOPING.md))
+- `just serve-web` - serve the web build at <http://localhost:3535>
 
 ## Reference and Inspiration
 
@@ -1793,11 +1791,6 @@ the current session with `$env:NO_COLOR = "1"`, or persistently via
 - Love2D
 - Playdate SDK
 - DragonRuby Game Toolkit (DRGTK)
-
-## Engine Assets
-
-[Download the Nekomata Engine logo assets](https://chalupa.storageshare.net/s/Gp9Nzfy9dt7takH)
-if you need them for any reason.
 
 ## Credits
 
@@ -1839,7 +1832,6 @@ bundled in every release archive as `THIRD_PARTY_LICENSES.md` next to the
 binary). Regenerate with `just licenses` after touching dependencies; CI fails
 if it drifts.
 
-## (Un)license
+## License
 
-Nekomata's source code is dedicated to the public domain. You can see the full
-details in [UNLICENSE](./UNLICENSE).
+Proprietary, all rights reserved.
