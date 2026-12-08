@@ -321,25 +321,17 @@ pub fn draw(
             }
             continue;
         };
-        let arrow = match action {
-            ACTION_LEFT => Some((-1.0, 0.0)),
-            ACTION_RIGHT => Some((1.0, 0.0)),
-            ACTION_UP => Some((0.0, -1.0)),
-            ACTION_DOWN => Some((0.0, 1.0)),
-            _ => None,
-        };
-        match arrow {
-            Some(dir) => {
+        match face(action) {
+            Face::Arrow(dir) => {
                 d.draw_rectangle_rounded(dest, 0.25, 6, fill);
                 let [a, b, c] = arrow_triangle((cx, cy), dir, r.w.min(r.h) * 0.28);
                 d.draw_triangle(a, b, c, mark);
             }
-            None => {
+            Face::Label(label) => {
                 let radius = r.w.min(r.h) / 2.0;
                 d.draw_circle_v(Vector2::new(cx, cy), radius, fill);
-                // "BTN1" -> "1". raylib's default font is about half as
-                // wide as it is tall.
-                let label = &name[3..];
+                // raylib's default font is about half as wide as it is
+                // tall.
                 let size = (radius * 0.9) as i32;
                 d.draw_text(
                     label,
@@ -350,6 +342,28 @@ pub fn draw(
                 );
             }
         }
+    }
+}
+
+/// What an action button's default look shows.
+#[derive(Copy, Clone, Debug, PartialEq)]
+enum Face {
+    /// A d-pad cell: an arrow along this unit vector.
+    Arrow((f32, f32)),
+    /// A face button: a round button with this label.
+    Label(&'static str),
+}
+
+fn face(action: u32) -> Face {
+    match action {
+        ACTION_LEFT => Face::Arrow((-1.0, 0.0)),
+        ACTION_RIGHT => Face::Arrow((1.0, 0.0)),
+        ACTION_UP => Face::Arrow((0.0, -1.0)),
+        ACTION_DOWN => Face::Arrow((0.0, 1.0)),
+        ACTION_BTN1 => Face::Label("1"),
+        ACTION_BTN2 => Face::Label("2"),
+        ACTION_BTN3 => Face::Label("3"),
+        _ => Face::Label("?"),
     }
 }
 
