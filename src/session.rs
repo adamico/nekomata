@@ -7,7 +7,7 @@
 //! browser between frames). ASYNCIFY is linked only for miniaudio's
 //! one-time WebAudio init, never for frame pacing.
 
-use crate::api::{record_err, register_data_api, register_shader_api, setup_api, wrap};
+use crate::api::{fallible, record_err, register_data_api, register_shader_api, setup_api, wrap};
 use crate::assets::{
     MusicLibrary, SfxLibrary, SpriteSheet, clear_user_modules, install_require, load_script,
 };
@@ -1338,15 +1338,10 @@ fn register_sprite_batch_api(lua: &Lua) -> LuaResult<()> {
         let err = crate::sprite_batch::points("gfx.spr_batch", &buf).err();
         Ok((LuaValue::Nil, err))
     })?;
-    let spr_batch = crate::api::fallible(lua, spr_batch)?;
+    let spr_batch = fallible(lua, spr_batch)?;
     gfx.set(
         "spr_batch",
-        wrap(
-            lua,
-            spr_batch,
-            "gfx.spr_batch",
-            crate::sprite_batch::GFX_SPR_BATCH_ARGS,
-        )?,
+        wrap(lua, spr_batch, "gfx.spr_batch", GFX_SPR_BATCH_ARGS)?,
     )?;
     let spr_batch_ex = lua.create_function(|_, args: SprBatchExArgs| {
         let mut buf = Vec::new();
@@ -1354,18 +1349,21 @@ fn register_sprite_batch_api(lua: &Lua) -> LuaResult<()> {
         let err = crate::sprite_batch::points("gfx.spr_batch_ex", &buf).err();
         Ok((LuaValue::Nil, err))
     })?;
-    let spr_batch_ex = crate::api::fallible(lua, spr_batch_ex)?;
+    let spr_batch_ex = fallible(lua, spr_batch_ex)?;
     gfx.set(
         "spr_batch_ex",
-        wrap(
-            lua,
-            spr_batch_ex,
-            "gfx.spr_batch_ex",
-            crate::sprite_batch::GFX_SPR_BATCH_EX_ARGS,
-        )?,
+        wrap(lua, spr_batch_ex, "gfx.spr_batch_ex", GFX_SPR_BATCH_EX_ARGS)?,
     )
 }
 
+/// `wrap` argument types for `gfx.spr_batch(index, positions)`.
+const GFX_SPR_BATCH_ARGS: &[&str] = &["number", "table"];
+/// `wrap` argument types for `gfx.spr_batch_ex(index, positions, flip_x,
+/// flip_y, rotation, tint, alpha)`: all seven required, per the `_ex`
+/// convention.
+const GFX_SPR_BATCH_EX_ARGS: &[&str] = &[
+    "number", "table", "boolean", "boolean", "number", "number", "number",
+];
 /// `wrap` argument types for `gfx.img_size(name)` / `gfx.has_img(name)`.
 const GFX_IMG_SIZE_ARGS: &[&str] = &["string"];
 /// `wrap` argument types for `gfx.img(name, x, y, alpha?)`.
@@ -3175,7 +3173,7 @@ impl Session {
                             buf.clear();
                             Ok((LuaValue::Nil, err))
                         })?;
-                    let spr_batch = crate::api::fallible(lua, spr_batch)?;
+                    let spr_batch = fallible(lua, spr_batch)?;
                     let spr_batch_ex = scope.create_function(
                         |_,
                          (idx, positions, flip_x, flip_y, rotation, tint_idx, alpha): SprBatchExArgs| {
@@ -3217,7 +3215,7 @@ impl Session {
                             Ok((LuaValue::Nil, err))
                         },
                     )?;
-                    let spr_batch_ex = crate::api::fallible(lua, spr_batch_ex)?;
+                    let spr_batch_ex = fallible(lua, spr_batch_ex)?;
                     let sspr = scope.create_function(
                         |_,
                          (sx, sy, sw, sh, dx, dy, a): (
@@ -3506,7 +3504,7 @@ impl Session {
                             lua,
                             spr_batch,
                             "gfx.spr_batch",
-                            crate::sprite_batch::GFX_SPR_BATCH_ARGS,
+                            GFX_SPR_BATCH_ARGS,
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -3515,7 +3513,7 @@ impl Session {
                             lua,
                             spr_batch_ex,
                             "gfx.spr_batch_ex",
-                            crate::sprite_batch::GFX_SPR_BATCH_EX_ARGS,
+                            GFX_SPR_BATCH_EX_ARGS,
                         )?,
                     )?;
                     gfx_tbl.set(

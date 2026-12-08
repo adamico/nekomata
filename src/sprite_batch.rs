@@ -3,16 +3,6 @@
 
 use mlua::prelude::*;
 
-/// `wrap` argument types for `gfx.spr_batch(index, positions)`.
-pub const GFX_SPR_BATCH_ARGS: &[&str] = &["number", "table"];
-
-/// `wrap` argument types for `gfx.spr_batch_ex(index, positions, flip_x,
-/// flip_y, rotation, tint, alpha)`: all seven required, per the `_ex`
-/// convention.
-pub const GFX_SPR_BATCH_EX_ARGS: &[&str] = &[
-    "number", "table", "boolean", "boolean", "number", "number", "number",
-];
-
 /// Copies the array part of `positions` (indices `1..=#positions`, read
 /// raw) into `buf`, replacing what was there. Values are read as they
 /// are, so [`points`] can report a non-number instead of a conversion
