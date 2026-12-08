@@ -53,6 +53,12 @@ pub fn fallible(lua: &Lua, raw: LuaFunction) -> LuaResult<LuaFunction> {
 /// trailing `?` (`"number?"`) makes that arg optional: nil or absent is
 /// accepted and reaches `raw` as `None` for an `Option<T>` param.
 ///
+/// An argument `raw` takes as a Rust integer is declared with that integer
+/// type instead of `"number"` (see [`INT_TYPES`]): it must be a number
+/// inside the Rust type's range, so NaN, infinities and out-of-range values
+/// are rejected here rather than failing mlua's conversion inside Rust. An
+/// in-range fractional value passes and mlua truncates it toward zero.
+///
 /// The validator lives in Lua so a failed check raises a Lua `error(...)`
 /// that unwinds through Lua/C frames only. Returning `Err` from the Rust
 /// callback instead would longjmp through Rust frames, which aborts on
@@ -133,8 +139,16 @@ fn validator_source(types: &[&str]) -> String {
                 lua_lit(&format!("' ({base} expected, got ")),
             )
         };
-        let got = format!("type({a})");
-        let wrong_type = format!("{got} ~= {}", lua_lit(base));
+        let ty = format!("type({a})");
+        let (wrong_type, got) = match int_range(base) {
+            // `not (lo <= a <= hi)` also rejects NaN, whose comparisons
+            // are all false. Lua compares integers and floats exactly.
+            Some((lo, hi)) => (
+                format!("not ({ty} == \"number\" and {a} >= {lo} and {a} <= {hi})"),
+                format!("({ty} == \"number\" and \"out-of-range number\" or {ty})"),
+            ),
+            None => (format!("{ty} ~= {}", lua_lit(base)), ty),
+        };
         let absent = format!("select(\"#\", ...) < {i}");
         let line = match (optional, base) {
             (false, "any") => format!("if {a} == nil and {absent} then {} end", fail("\"nil\"")),
@@ -163,6 +177,25 @@ fn validator_source(types: &[&str]) -> String {
     src
 }
 
+/// Integer argument types `wrap` accepts, each with the inclusive range a
+/// value must fall in. Named after the Rust parameter type they guard.
+/// `u64` stops at the largest Lua integer, the most a Lua number can hold
+/// exactly as an integer.
+pub const INT_TYPES: &[(&str, i64, i64)] = &[
+    ("i32", i32::MIN as i64, i32::MAX as i64),
+    ("u32", 0, u32::MAX as i64),
+    ("u64", 0, i64::MAX),
+];
+
+/// The inclusive range of integer argument type `base`, or `None` when it
+/// isn't one of [`INT_TYPES`].
+fn int_range(base: &str) -> Option<(i64, i64)> {
+    INT_TYPES
+        .iter()
+        .find(|(name, ..)| *name == base)
+        .map(|&(_, lo, hi)| (lo, hi))
+}
+
 /// `s` as a double-quoted Lua string literal.
 fn lua_lit(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
@@ -182,12 +215,12 @@ fn lua_lit(s: &str) -> String {
 /// `wrap` argument types for `gfx.text(text, x, y, color, alpha?)`.
 /// `text` is `any`: numbers, booleans and nil print without a
 /// `tostring`. `alpha` is optional, as on every plain draw call.
-pub const GFX_TEXT_ARGS: &[&str] = &["any", "number", "number", "number", "number?"];
+pub const GFX_TEXT_ARGS: &[&str] = &["any", "number", "number", "i32", "number?"];
 
 /// `wrap` argument types for `gfx.text_ex(text, x, y, scale, rotation,
 /// color, alpha)`. `text` is `any`, as for [`GFX_TEXT_ARGS`].
 pub const GFX_TEXT_EX_ARGS: &[&str] = &[
-    "any", "number", "number", "number", "number", "number", "number",
+    "any", "number", "number", "number", "number", "i32", "number",
 ];
 
 /// The string `gfx.text` / `gfx.text_ex` draw for a `text` argument of

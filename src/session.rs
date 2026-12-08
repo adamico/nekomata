@@ -382,19 +382,16 @@ fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
 
     let s = Rc::clone(&bridge.state);
     let pressed = lua.create_function(move |_, action: u32| Ok(s.get().action_pressed(action)))?;
-    input.set("pressed", wrap(lua, pressed, "input.pressed", &["number"])?)?;
+    input.set("pressed", wrap(lua, pressed, "input.pressed", &["u32"])?)?;
 
     let s = Rc::clone(&bridge.state);
     let held = lua.create_function(move |_, action: u32| Ok(s.get().action_down(action)))?;
-    input.set("held", wrap(lua, held, "input.held", &["number"])?)?;
+    input.set("held", wrap(lua, held, "input.held", &["u32"])?)?;
 
     let s = Rc::clone(&bridge.state);
     let released =
         lua.create_function(move |_, action: u32| Ok(s.get().action_released(action)))?;
-    input.set(
-        "released",
-        wrap(lua, released, "input.released", &["number"])?,
-    )?;
+    input.set("released", wrap(lua, released, "input.released", &["u32"])?)?;
 
     let s = Rc::clone(&bridge.state);
     let mapping_for = lua.create_function(move |_, action: u32| {
@@ -402,7 +399,7 @@ fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
     })?;
     input.set(
         "mapping_for",
-        wrap(lua, mapping_for, "input.mapping_for", &["number"])?,
+        wrap(lua, mapping_for, "input.mapping_for", &["u32"])?,
     )?;
 
     let s = Rc::clone(&bridge.state);
@@ -435,7 +432,7 @@ fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
         lua.create_function(move |_, button: u32| Ok(s.get().mouse_button_down(button)))?;
     input.set(
         "mouse_held",
-        wrap(lua, mouse_held, "input.mouse_held", &["number"])?,
+        wrap(lua, mouse_held, "input.mouse_held", &["u32"])?,
     )?;
 
     let s = Rc::clone(&bridge.state);
@@ -443,7 +440,7 @@ fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
         lua.create_function(move |_, button: u32| Ok(s.get().mouse_button_pressed(button)))?;
     input.set(
         "mouse_pressed",
-        wrap(lua, mouse_pressed, "input.mouse_pressed", &["number"])?,
+        wrap(lua, mouse_pressed, "input.mouse_pressed", &["u32"])?,
     )?;
 
     let s = Rc::clone(&bridge.state);
@@ -451,7 +448,7 @@ fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
         lua.create_function(move |_, button: u32| Ok(s.get().mouse_button_released(button)))?;
     input.set(
         "mouse_released",
-        wrap(lua, mouse_released, "input.mouse_released", &["number"])?,
+        wrap(lua, mouse_released, "input.mouse_released", &["u32"])?,
     )?;
 
     let s = Rc::clone(&bridge.state);
@@ -463,23 +460,20 @@ fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
 
     let s = Rc::clone(&bridge.state);
     let key_held = lua.create_function(move |_, key: u32| Ok(s.get().key_held(key)))?;
-    input.set(
-        "key_held",
-        wrap(lua, key_held, "input.key_held", &["number"])?,
-    )?;
+    input.set("key_held", wrap(lua, key_held, "input.key_held", &["u32"])?)?;
 
     let s = Rc::clone(&bridge.state);
     let key_pressed = lua.create_function(move |_, key: u32| Ok(s.get().key_pressed(key)))?;
     input.set(
         "key_pressed",
-        wrap(lua, key_pressed, "input.key_pressed", &["number"])?,
+        wrap(lua, key_pressed, "input.key_pressed", &["u32"])?,
     )?;
 
     let s = Rc::clone(&bridge.state);
     let key_released = lua.create_function(move |_, key: u32| Ok(s.get().key_released(key)))?;
     input.set(
         "key_released",
-        wrap(lua, key_released, "input.key_released", &["number"])?,
+        wrap(lua, key_released, "input.key_released", &["u32"])?,
     )?;
 
     let cv = Rc::clone(&bridge.cursor_visible);
@@ -593,7 +587,7 @@ fn register_effect_api(lua: &Lua, effects: &Rc<std::cell::RefCell<Effects>>) -> 
     })?;
     effect.set(
         "flash",
-        wrap(lua, flash, "effect.flash", &["number", "number"])?,
+        wrap(lua, flash, "effect.flash", &["number", "i32"])?,
     )?;
 
     let e = Rc::clone(effects);
@@ -794,7 +788,7 @@ fn register_synth_api(lua: &Lua) -> LuaResult<()> {
         engine().post(Event::NoteOff { id });
         Ok(())
     })?;
-    synth_tbl.set("stop", wrap(lua, stop, "synth.stop", &["number"])?)?;
+    synth_tbl.set("stop", wrap(lua, stop, "synth.stop", &["u32"])?)?;
 
     let stop_all = lua.create_function(|_, ()| {
         engine().post(Event::StopAll);
@@ -813,7 +807,7 @@ fn register_synth_api(lua: &Lua) -> LuaResult<()> {
     })?;
     synth_tbl.set(
         "set_freq",
-        wrap(lua, set_freq, "synth.set_freq", &["number", "number"])?,
+        wrap(lua, set_freq, "synth.set_freq", &["u32", "number"])?,
     )?;
 
     let set_volume = lua.create_function(|_, (id, volume): (u32, f32)| {
@@ -826,7 +820,7 @@ fn register_synth_api(lua: &Lua) -> LuaResult<()> {
     })?;
     synth_tbl.set(
         "set_volume",
-        wrap(lua, set_volume, "synth.set_volume", &["number", "number"])?,
+        wrap(lua, set_volume, "synth.set_volume", &["u32", "number"])?,
     )?;
 
     Ok(())
@@ -1058,7 +1052,7 @@ fn register_pattern_api(lua: &Lua) -> LuaResult<()> {
         crate::pattern_registry::play(handle);
         Ok(())
     })?;
-    pattern_tbl.set("play", wrap(lua, play, "pattern.play", &["number"])?)?;
+    pattern_tbl.set("play", wrap(lua, play, "pattern.play", &["u64"])?)?;
 
     let stop = lua.create_function(|_, id: u64| {
         let handle = crate::pattern::PatternHandle::new(id);
@@ -1066,7 +1060,7 @@ fn register_pattern_api(lua: &Lua) -> LuaResult<()> {
         engine().post(Event::StopOwner { owner: id });
         Ok(())
     })?;
-    pattern_tbl.set("stop", wrap(lua, stop, "pattern.stop", &["number"])?)?;
+    pattern_tbl.set("stop", wrap(lua, stop, "pattern.stop", &["u64"])?)?;
 
     let stop_all = lua.create_function(|_, ()| {
         for id in crate::pattern_registry::stop_all() {
@@ -1080,7 +1074,7 @@ fn register_pattern_api(lua: &Lua) -> LuaResult<()> {
         let handle = crate::pattern::PatternHandle::new(id);
         Ok(crate::pattern_registry::current_step(handle) as u64)
     })?;
-    pattern_tbl.set("step", wrap(lua, step, "pattern.step", &["number"])?)?;
+    pattern_tbl.set("step", wrap(lua, step, "pattern.step", &["u64"])?)?;
 
     Ok(())
 }
@@ -1383,12 +1377,12 @@ fn register_sprite_batch_api(lua: &Lua) -> LuaResult<()> {
 }
 
 /// `wrap` argument types for `gfx.spr_batch(index, positions)`.
-const GFX_SPR_BATCH_ARGS: &[&str] = &["number", "table"];
+const GFX_SPR_BATCH_ARGS: &[&str] = &["i32", "table"];
 /// `wrap` argument types for `gfx.spr_batch_ex(index, positions, flip_x,
 /// flip_y, rotation, tint, alpha)`: all seven required, per the `_ex`
 /// convention.
 const GFX_SPR_BATCH_EX_ARGS: &[&str] = &[
-    "number", "table", "boolean", "boolean", "number", "number", "number",
+    "i32", "table", "boolean", "boolean", "number", "i32", "number",
 ];
 /// `wrap` argument types for `gfx.img_size(name)` / `gfx.has_img(name)`.
 const GFX_IMG_SIZE_ARGS: &[&str] = &["string"];
@@ -1397,7 +1391,7 @@ const GFX_IMG_ARGS: &[&str] = &["string", "number", "number", "number?"];
 /// `wrap` argument types for `gfx.img_ex(name, x, y, flip_x, flip_y,
 /// rotation, tint, alpha)`.
 const GFX_IMG_EX_ARGS: &[&str] = &[
-    "string", "number", "number", "boolean", "boolean", "number", "number", "number",
+    "string", "number", "number", "boolean", "boolean", "number", "i32", "number",
 ];
 /// `wrap` argument types for `gfx.img_sspr(name, sx, sy, sw, sh, dx, dy,
 /// alpha?)`.
@@ -1408,7 +1402,7 @@ const GFX_IMG_SSPR_ARGS: &[&str] = &[
 /// dy, dw, dh, flip_x, flip_y, rotation, tint, alpha)`.
 const GFX_IMG_SSPR_EX_ARGS: &[&str] = &[
     "string", "number", "number", "number", "number", "number", "number", "number", "number",
-    "boolean", "boolean", "number", "number", "number",
+    "boolean", "boolean", "number", "i32", "number",
 ];
 
 /// All long-lived session state. Constructed once, frame() called once per
@@ -2787,7 +2781,7 @@ impl Session {
                         lua,
                         get_spr_px,
                         "gfx.get_spr_px",
-                        &["number", "number", "number"],
+                        &["i32", "number", "number"],
                     )?,
                 )?;
 
@@ -3362,7 +3356,7 @@ impl Session {
                         "img_sspr_ex",
                         wrap(lua, img_sspr_ex, "gfx.img_sspr_ex", GFX_IMG_SSPR_EX_ARGS)?,
                     )?;
-                    gfx_tbl.set("clear", wrap(lua, clear, "gfx.clear", &["number"])?)?;
+                    gfx_tbl.set("clear", wrap(lua, clear, "gfx.clear", &["i32"])?)?;
                     gfx_tbl.set(
                         "text",
                         wrap(lua, text, "gfx.text", crate::api::GFX_TEXT_ARGS)?,
@@ -3377,7 +3371,7 @@ impl Session {
                             lua,
                             rect,
                             "gfx.rect",
-                            &["number", "number", "number", "number", "number", "number?"],
+                            &["number", "number", "number", "number", "i32", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -3386,7 +3380,7 @@ impl Session {
                             lua,
                             rect_fill,
                             "gfx.rect_fill",
-                            &["number", "number", "number", "number", "number", "number?"],
+                            &["number", "number", "number", "number", "i32", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -3395,7 +3389,7 @@ impl Session {
                             lua,
                             circ,
                             "gfx.circ",
-                            &["number", "number", "number", "number", "number?"],
+                            &["number", "number", "number", "i32", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -3404,7 +3398,7 @@ impl Session {
                             lua,
                             circ_fill,
                             "gfx.circ_fill",
-                            &["number", "number", "number", "number", "number?"],
+                            &["number", "number", "number", "i32", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -3413,7 +3407,7 @@ impl Session {
                             lua,
                             line,
                             "gfx.line",
-                            &["number", "number", "number", "number", "number", "number?"],
+                            &["number", "number", "number", "number", "i32", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -3423,7 +3417,7 @@ impl Session {
                             rect_ex,
                             "gfx.rect_ex",
                             &[
-                                "number", "number", "number", "number", "number", "number",
+                                "number", "number", "number", "number", "number", "i32",
                                 "number?",
                             ],
                         )?,
@@ -3434,7 +3428,7 @@ impl Session {
                             lua,
                             circ_ex,
                             "gfx.circ_ex",
-                            &["number", "number", "number", "number", "number", "number?"],
+                            &["number", "number", "number", "number", "i32", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -3444,7 +3438,7 @@ impl Session {
                             line_ex,
                             "gfx.line_ex",
                             &[
-                                "number", "number", "number", "number", "number", "number",
+                                "number", "number", "number", "number", "number", "i32",
                                 "number?",
                             ],
                         )?,
@@ -3457,7 +3451,7 @@ impl Session {
                             "gfx.tri",
                             &[
                                 "number", "number", "number", "number", "number", "number",
-                                "number", "number?",
+                                "i32", "number?",
                             ],
                         )?,
                     )?;
@@ -3469,7 +3463,7 @@ impl Session {
                             "gfx.tri_fill",
                             &[
                                 "number", "number", "number", "number", "number", "number",
-                                "number", "number?",
+                                "i32", "number?",
                             ],
                         )?,
                     )?;
@@ -3479,7 +3473,7 @@ impl Session {
                             lua,
                             px,
                             "gfx.px",
-                            &["number", "number", "number", "number?"],
+                            &["number", "number", "i32", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -3488,7 +3482,7 @@ impl Session {
                             lua,
                             spr,
                             "gfx.spr",
-                            &["number", "number", "number", "number?"],
+                            &["i32", "number", "number", "number?"],
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -3516,8 +3510,8 @@ impl Session {
                             spr_ex,
                             "gfx.spr_ex",
                             &[
-                                "number", "number", "number", "boolean", "boolean", "number",
-                                "number", "number",
+                                "i32", "number", "number", "boolean", "boolean", "number",
+                                "i32", "number",
                             ],
                         )?,
                     )?;
@@ -3541,7 +3535,7 @@ impl Session {
                             "gfx.sspr_ex",
                             &[
                                 "number", "number", "number", "number", "number", "number",
-                                "number", "number", "boolean", "boolean", "number", "number",
+                                "number", "number", "boolean", "boolean", "number", "i32",
                                 "number",
                             ],
                         )?,
@@ -3570,7 +3564,7 @@ impl Session {
                             lua,
                             get_spr_px,
                             "gfx.get_spr_px",
-                            &["number", "number", "number"],
+                            &["i32", "number", "number"],
                         )?,
                     )?;
 
