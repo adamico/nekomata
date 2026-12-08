@@ -31,8 +31,9 @@ pub struct TouchPoint<P = (f32, f32)> {
 /// when no finger has that index.
 pub type TouchFrame<P = (f32, f32)> = [Option<TouchPoint<P>>; MAX_TOUCHES];
 
+/// What the tracker knows about one touch point index.
 #[derive(Copy, Clone, Default)]
-enum Slot {
+enum TrackedFinger {
     #[default]
     Free,
     /// A finger is down. `fresh` on the frame it landed.
@@ -52,7 +53,7 @@ enum Slot {
 /// an index frees.
 #[derive(Default)]
 pub struct FingerTracker {
-    slots: [Slot; MAX_TOUCHES],
+    fingers: [TrackedFinger; MAX_TOUCHES],
 }
 
 impl FingerTracker {
@@ -63,44 +64,48 @@ impl FingerTracker {
     /// Advances one frame with this frame's raw touch points and returns
     /// the touch points by index.
     pub fn update(&mut self, raw: &[RawTouch]) -> TouchFrame {
-        for slot in &mut self.slots {
-            *slot = match *slot {
-                Slot::Free | Slot::Lifted { .. } => Slot::Free,
-                Slot::Down { id, pos, .. } => match raw.iter().find(|r| r.id == id) {
-                    Some(r) => Slot::Down {
+        for finger in &mut self.fingers {
+            *finger = match *finger {
+                TrackedFinger::Free | TrackedFinger::Lifted { .. } => TrackedFinger::Free,
+                TrackedFinger::Down { id, pos, .. } => match raw.iter().find(|r| r.id == id) {
+                    Some(r) => TrackedFinger::Down {
                         id,
                         pos: (r.x, r.y),
                         fresh: false,
                     },
-                    None => Slot::Lifted { pos },
+                    None => TrackedFinger::Lifted { pos },
                 },
             };
         }
         for r in raw {
             let tracked = self
-                .slots
+                .fingers
                 .iter()
-                .any(|s| matches!(s, Slot::Down { id, .. } if *id == r.id));
+                .any(|s| matches!(s, TrackedFinger::Down { id, .. } if *id == r.id));
             if tracked {
                 continue;
             }
-            if let Some(free) = self.slots.iter_mut().find(|s| matches!(s, Slot::Free)) {
-                *free = Slot::Down {
+            if let Some(free) = self
+                .fingers
+                .iter_mut()
+                .find(|s| matches!(s, TrackedFinger::Free))
+            {
+                *free = TrackedFinger::Down {
                     id: r.id,
                     pos: (r.x, r.y),
                     fresh: true,
                 };
             }
         }
-        self.slots.map(|slot| match slot {
-            Slot::Free => None,
-            Slot::Down { pos, fresh, .. } => Some(TouchPoint {
+        self.fingers.map(|finger| match finger {
+            TrackedFinger::Free => None,
+            TrackedFinger::Down { pos, fresh, .. } => Some(TouchPoint {
                 held: true,
                 pressed: fresh,
                 released: false,
                 pos,
             }),
-            Slot::Lifted { pos } => Some(TouchPoint {
+            TrackedFinger::Lifted { pos } => Some(TouchPoint {
                 held: false,
                 pressed: false,
                 released: true,
