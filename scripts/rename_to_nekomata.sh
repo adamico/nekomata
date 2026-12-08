@@ -11,7 +11,6 @@ git mv runtime/usagi.lua         runtime/nekomata.lua
 git mv web/usagi_save.js         web/neko_save.js
 git mv web/usagi_fullscreen.js   web/neko_fullscreen.js
 git mv examples/hello_usagi.lua  examples/hello_nekomata.lua
-git mv examples/loveify/usagi_shim.lua examples/loveify/nekomata_shim.lua
 git mv Formula/usagi.rb          Formula/nekomata.rb
 
 # ---- shared perl rule blocks ----------------------------------------------

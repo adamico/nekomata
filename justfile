@@ -22,11 +22,6 @@ fmt:
     cargo fmt
     deno fmt --ignore=CHANGELOG.md *.md **/*.md **/*.html
 
-# Regenerate examples/loveify/notetris/ from the canonical sources. Run after editing notetris or the Love shim.
-loveify:
-    rm -rf examples/loveify/notetris
-    cargo run -- loveify examples/notetris examples/loveify/notetris
-
 # Regenerate the two-tailed cat pixel art (icon, card logo, example sprite tiles). Requires Pillow; output is deterministic.
 cat-art:
     python3 scripts/gen_cat_art.py
@@ -224,6 +219,7 @@ examples:
     just example keyboard
     just example util
     just example effect
+    just example debug
     just example resolution/vertical
     just example resolution/high_res
     just example custom_sprite_size
