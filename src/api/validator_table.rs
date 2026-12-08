@@ -428,6 +428,223 @@ pub(crate) const ROWS: &[Row] = &[
     },
 ];
 
+/// Integer argument types ([`INT_TYPES`]). The shared runtime validator
+/// predates them, so only the generated [`wrap`] runs these rows.
+pub(crate) const INT_ROWS: &[Row] = &[
+    // In range: the value reaches Rust as passed, fractions included
+    // (mlua truncates those toward zero when converting).
+    Row {
+        types: &["i32"],
+        args: "7",
+        tail_call: false,
+        expect: Expected::Reached(&["7"]),
+    },
+    Row {
+        types: &["i32"],
+        args: "-1.5",
+        tail_call: false,
+        expect: Expected::Reached(&["-1.5"]),
+    },
+    // Both bounds pass; one step past either fails.
+    Row {
+        types: &["i32"],
+        args: "-2^31, 2^31 - 1",
+        tail_call: false,
+        expect: Expected::Reached(&["-2147483648.0", "2147483647.0"]),
+    },
+    Row {
+        types: &["i32"],
+        args: "2^31",
+        tail_call: false,
+        expect: Expected::Raised(
+            "caller:1: bad argument #1 to 'gfx.probe' (i32 expected, got out-of-range number)",
+        ),
+    },
+    Row {
+        types: &["i32"],
+        args: "-2^31 - 1",
+        tail_call: false,
+        expect: Expected::Raised(
+            "caller:1: bad argument #1 to 'gfx.probe' (i32 expected, got out-of-range number)",
+        ),
+    },
+    Row {
+        types: &["u32"],
+        args: "0, 4294967295",
+        tail_call: false,
+        expect: Expected::Reached(&["0", "4294967295"]),
+    },
+    Row {
+        types: &["u32"],
+        args: "-1",
+        tail_call: false,
+        expect: Expected::Raised(
+            "caller:1: bad argument #1 to 'gfx.probe' (u32 expected, got out-of-range number)",
+        ),
+    },
+    Row {
+        types: &["u32"],
+        args: "4294967296",
+        tail_call: false,
+        expect: Expected::Raised(
+            "caller:1: bad argument #1 to 'gfx.probe' (u32 expected, got out-of-range number)",
+        ),
+    },
+    Row {
+        types: &["u64"],
+        args: "math.maxinteger",
+        tail_call: false,
+        expect: Expected::Reached(&["9223372036854775807"]),
+    },
+    Row {
+        types: &["u64"],
+        args: "2^63",
+        tail_call: false,
+        expect: Expected::Raised(
+            "caller:1: bad argument #1 to 'gfx.probe' (u64 expected, got out-of-range number)",
+        ),
+    },
+    // Non-finite and huge values.
+    Row {
+        types: &["i32"],
+        args: "1e10",
+        tail_call: false,
+        expect: Expected::Raised(
+            "caller:1: bad argument #1 to 'gfx.probe' (i32 expected, got out-of-range number)",
+        ),
+    },
+    Row {
+        types: &["i32"],
+        args: "-1e10",
+        tail_call: false,
+        expect: Expected::Raised(
+            "caller:1: bad argument #1 to 'gfx.probe' (i32 expected, got out-of-range number)",
+        ),
+    },
+    Row {
+        types: &["i32"],
+        args: "0/0",
+        tail_call: false,
+        expect: Expected::Raised(
+            "caller:1: bad argument #1 to 'gfx.probe' (i32 expected, got out-of-range number)",
+        ),
+    },
+    Row {
+        types: &["i32"],
+        args: "math.huge",
+        tail_call: false,
+        expect: Expected::Raised(
+            "caller:1: bad argument #1 to 'gfx.probe' (i32 expected, got out-of-range number)",
+        ),
+    },
+    Row {
+        types: &["i32"],
+        args: "-math.huge",
+        tail_call: false,
+        expect: Expected::Raised(
+            "caller:1: bad argument #1 to 'gfx.probe' (i32 expected, got out-of-range number)",
+        ),
+    },
+    // Wrong type and missing arguments read as for `number`.
+    Row {
+        types: &["number", "i32"],
+        args: "1, '2'",
+        tail_call: false,
+        expect: Expected::Raised(
+            "caller:1: bad argument #2 to 'gfx.probe' (i32 expected, got string)",
+        ),
+    },
+    Row {
+        types: &["i32"],
+        args: "",
+        tail_call: false,
+        expect: Expected::Raised(
+            "caller:1: bad argument #1 to 'gfx.probe' (i32 expected, got nil)",
+        ),
+    },
+    // Optional: nil or absent passes, a bad value still fails.
+    Row {
+        types: &["number", "i32?"],
+        args: "1",
+        tail_call: false,
+        expect: Expected::Reached(&["1"]),
+    },
+    Row {
+        types: &["number", "i32?"],
+        args: "1, nil",
+        tail_call: false,
+        expect: Expected::Reached(&["1", "nil"]),
+    },
+    Row {
+        types: &["number", "i32?"],
+        args: "1, 0/0",
+        tail_call: false,
+        expect: Expected::Raised(
+            "caller:1: bad argument #2 to 'gfx.probe' (i32 expected, got out-of-range number)",
+        ),
+    },
+    Row {
+        types: &["i32?", "string"],
+        args: "math.huge, 's'",
+        tail_call: false,
+        expect: Expected::Raised(
+            "caller:1: bad argument #1 to 'gfx.probe' (i32 expected, got out-of-range number)",
+        ),
+    },
+    Row {
+        types: &["i32?", "string"],
+        args: "",
+        tail_call: false,
+        expect: Expected::Reached(&[]),
+    },
+    // A tail call carries no position, as for every other type.
+    Row {
+        types: &["i32"],
+        args: "1e10",
+        tail_call: true,
+        expect: Expected::Raised(
+            "bad argument #1 to 'gfx.probe' (i32 expected, got out-of-range number)",
+        ),
+    },
+];
+
+#[test]
+fn generated_validator_checks_integer_ranges() {
+    for row in INT_ROWS {
+        assert_eq!(
+            run(wrap, row),
+            row.expect.outcome(),
+            "types {:?}, call probe({})",
+            row.types,
+            row.args
+        );
+    }
+}
+
+/// End to end through a Rust `i32` parameter: a fraction truncates
+/// toward zero, and a value mlua can't convert never reaches it (the
+/// error is the validator's, naming the function).
+#[test]
+fn integer_arguments_reach_rust_truncated_or_not_at_all() {
+    let lua = Lua::new();
+    install_wrap_helper(&lua).unwrap();
+    let raw = lua.create_function(|_, v: i32| Ok(v)).unwrap();
+    let wrapped = wrap(&lua, raw, "gfx.spr", &["i32"]).unwrap();
+    lua.globals().set("spr", wrapped).unwrap();
+    let (a, b): (i32, i32) = lua.load("return spr(1.5), spr(-1.5)").eval().unwrap();
+    assert_eq!((a, b), (1, -1));
+    for bad in ["1e10", "-1e10", "0/0", "math.huge", "-math.huge"] {
+        let msg: String = lua
+            .load(format!("local ok, e = pcall(spr, {bad}) return e"))
+            .eval()
+            .unwrap();
+        assert_eq!(
+            msg, "bad argument #1 to 'gfx.spr' (i32 expected, got out-of-range number)",
+            "spr({bad})"
+        );
+    }
+}
+
 #[test]
 fn oracle_matches_the_table() {
     check_table(oracle_wrap);
