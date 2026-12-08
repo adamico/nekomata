@@ -39,6 +39,7 @@ mod pixels;
 mod preprocess;
 mod project_name;
 mod render;
+mod reset_debounce;
 mod save;
 mod session;
 mod shader;
