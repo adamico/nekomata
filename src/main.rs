@@ -30,8 +30,6 @@ mod font_bake;
 mod frame_dt;
 mod icon;
 mod input;
-#[cfg(not(target_os = "emscripten"))]
-mod loveify;
 mod modulator;
 mod msg;
 mod palette;
@@ -42,6 +40,7 @@ mod pixels;
 mod preprocess;
 mod project_name;
 mod render;
+mod reset_debounce;
 mod save;
 mod session;
 mod shader;
@@ -226,19 +225,6 @@ enum Command {
         #[command(subcommand)]
         cmd: FontCmd,
     },
-    /// One-time port of an Nekomata project to a Love2D 11.5 project.
-    /// Copies the source dir to a new destination, applying Lua source
-    /// transforms (compound assignment expansion) for LuaJIT compat,
-    /// drops in the Love shim runtime (`nekomata-shim.lua`, `conf.lua`),
-    /// and includes the bundled monogram font when the source has no
-    /// custom `font.png`. Refuses to write if the destination already
-    /// exists.
-    Loveify {
-        /// Path to the source Nekomata project (directory with main.lua).
-        src: String,
-        /// Path to the destination directory. Must not exist.
-        dst: String,
-    },
 }
 
 #[cfg(not(target_os = "emscripten"))]
@@ -344,9 +330,6 @@ fn main() -> ExitCode {
                 refresh::run(path.as_deref().unwrap_or("."), yes, dry_run)
             }
             Some(Command::Font { cmd }) => run_font_cmd(cmd),
-            Some(Command::Loveify { src, dst }) => {
-                loveify::run(&src, &dst).map_err(crate::Error::Cli)
-            }
         };
         finish(result)
     }
@@ -478,6 +461,15 @@ mod tests {
                 fullscreen: true
             })
         ));
+    }
+
+    #[test]
+    fn loveify_is_an_unknown_command() {
+        let err = match Cli::try_parse_from(["nekomata", "loveify", "game", "out"]) {
+            Err(e) => e,
+            Ok(_) => panic!("loveify should no longer parse"),
+        };
+        assert_eq!(err.kind(), clap::error::ErrorKind::InvalidSubcommand);
     }
 
     #[test]

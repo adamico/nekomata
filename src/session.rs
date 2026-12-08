@@ -1235,6 +1235,11 @@ struct Session {
     /// `_update`. f64 to avoid f32 precision drift over hour-long runs.
     elapsed: f64,
 
+    /// Real time (raylib's clock, unaffected by hitstop, slow-mo or
+    /// pause) of the last keyboard reset; `None` until the first one.
+    /// Feeds the [`crate::reset_debounce`] gate.
+    last_manual_reset_at: Option<f64>,
+
     /// Engine-level juice state (hitstop, screen shake, flash, slow_mo)
     /// driven by the `effect.*` Lua API. Decayed once per frame in
     /// `frame()` (gated on the pause overlay being closed), then read
@@ -1436,6 +1441,7 @@ impl Session {
             display_logged: false,
             config,
             elapsed: 0.0,
+            last_manual_reset_at: None,
             effects,
             last_clear: std::cell::Cell::new(0),
             pause: PauseMenu::new(),
@@ -2280,7 +2286,11 @@ impl Session {
         let reset = self.rl.is_key_pressed(KeyboardKey::KEY_F5)
             || (self.rl.is_key_pressed(KeyboardKey::KEY_R) && (ctrl_held || super_held));
         if reset {
-            self.reset_game();
+            let now = self.rl.get_time();
+            if crate::reset_debounce::allows(self.last_manual_reset_at, now) {
+                self.last_manual_reset_at = Some(now);
+                self.reset_game();
+            }
         }
 
         // Shift + Esc quits in dev builds

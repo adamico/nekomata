@@ -129,15 +129,6 @@ See `justfile` for the full list of recipes.
   (requires `emcc` on PATH; see
   [Web Build Notes](#web-build-wasm32-unknown-emscripten-notes))
 
-### Testing the loveify command
-
-Generate the gitignored notetris to test out that `nekomata loveify` is working as
-expected:
-
-```sh
-just loveify
-```
-
 ## Adding Lua API bindings
 
 Every Rust callback exposed to user Lua (anything registered with
