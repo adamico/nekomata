@@ -140,8 +140,15 @@ details, no specs.
 ## Input
 
 - **Touch point** — one finger currently on a touch screen, addressed by
-  a 1-based index and reported in **game-space pixels**. On the **web
-  build** a tap also counts as a mouse press.
+  a 1-based index it keeps until it lifts, and reported in **game-space
+  pixels**. On the **web build** a tap also counts as a mouse press.
+  _Avoid_: touch slot (a slot can change while the finger is down).
+- **Touch overlay** — on-screen buttons drawn over the game that a
+  **touch point** presses like gamepad buttons, so a game built on
+  input actions plays on a touch screen unchanged.
+  _Avoid_: virtual gamepad, touch controls.
+- **Pause button** — the **touch overlay**'s built-in button that opens
+  the **pause menu**. It belongs to the engine: games can't read it.
 
 ## Pause menu
 
