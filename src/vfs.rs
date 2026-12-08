@@ -423,6 +423,16 @@ impl FsBacked {
     fn images_dir(&self) -> PathBuf {
         self.root.join("images")
     }
+
+    /// Every PNG in `images/` with its image name (the file stem).
+    /// Empty when the folder is missing.
+    fn image_entries(&self) -> impl Iterator<Item = (String, std::fs::DirEntry)> {
+        std::fs::read_dir(self.images_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| Some((png_stem(&e.path())?.to_string(), e)))
+    }
 }
 
 impl VirtualFs for FsBacked {
@@ -551,13 +561,7 @@ impl VirtualFs for FsBacked {
     }
 
     fn image_names(&self) -> Vec<String> {
-        let Ok(entries) = std::fs::read_dir(self.images_dir()) else {
-            return Vec::new();
-        };
-        entries
-            .flatten()
-            .filter_map(|e| png_stem(&e.path()).map(String::from))
-            .collect()
+        self.image_entries().map(|(name, _)| name).collect()
     }
 
     fn read_image(&self, name: &str) -> Option<Vec<u8>> {
@@ -568,21 +572,9 @@ impl VirtualFs for FsBacked {
     }
 
     fn image_manifest(&self) -> HashMap<String, SystemTime> {
-        let Ok(entries) = std::fs::read_dir(self.images_dir()) else {
-            return HashMap::new();
-        };
-        let mut out = HashMap::new();
-        for entry in entries.flatten() {
-            let p = entry.path();
-            let Some(name) = png_stem(&p) else {
-                continue;
-            };
-            let Ok(mtime) = entry.metadata().and_then(|m| m.modified()) else {
-                continue;
-            };
-            out.insert(name.to_string(), mtime);
-        }
-        out
+        self.image_entries()
+            .filter_map(|(name, entry)| Some((name, entry.metadata().ok()?.modified().ok()?)))
+            .collect()
     }
 
     fn read_module(&self, mod_name: &str) -> Option<(Vec<u8>, String)> {
