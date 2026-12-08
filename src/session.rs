@@ -199,6 +199,29 @@ fn draw_texture_plain(
     );
 }
 
+/// The lookup shared by the `gfx.img*` draw calls: finds image `name`
+/// and calls `draw` with its texture and `src` (the whole image when
+/// None). A missing image draws nothing and is noted for the dev-mode
+/// casing warning.
+fn draw_image(
+    textures: &ImageTextures,
+    index: &std::cell::RefCell<ImageIndex>,
+    name: &LuaString,
+    src: Option<(f32, f32, f32, f32)>,
+    draw: impl FnOnce(&Texture2D, SrcRect),
+) {
+    let name = name.to_string_lossy();
+    let Some(tex) = textures.find(&name) else {
+        index.borrow().note_miss(&name);
+        return;
+    };
+    let src = match src {
+        Some((x, y, w, h)) => SrcRect { x, y, w, h },
+        None => SrcRect::whole(tex),
+    };
+    draw(tex, src);
+}
+
 /// Draw semi-transparent things into the render target correctly.
 ///
 /// By default raylib blends the destination alpha channel the same way
@@ -3149,27 +3172,15 @@ impl Session {
                     // missing image draws nothing.
                     let img = scope.create_function(
                         |_, (name, x, y, a): (LuaString, f32, f32, Option<f32>)| {
-                            if let Some(tex) = image_textures_ref
-                                .find(&images_ref.borrow(), &name.to_string_lossy())
-                            {
-                                draw_texture_plain(
-                                    *d_rt_cell.borrow_mut(),
-                                    tex,
-                                    SrcRect::whole(tex),
-                                    x,
-                                    y,
-                                    a,
-                                );
-                            }
+                            draw_image(image_textures_ref, images_ref, &name, None, |tex, src| {
+                                draw_texture_plain(*d_rt_cell.borrow_mut(), tex, src, x, y, a);
+                            });
                             Ok(())
                         },
                     )?;
                     let img_ex = scope.create_function(
                         |_, (name, x, y, flip_x, flip_y, rotation, tint_idx, alpha): ImgExArgs| {
-                            if let Some(tex) = image_textures_ref
-                                .find(&images_ref.borrow(), &name.to_string_lossy())
-                            {
-                                let src = SrcRect::whole(tex);
+                            draw_image(image_textures_ref, images_ref, &name, None, |tex, src| {
                                 draw_texture_ex(
                                     *d_rt_cell.borrow_mut(),
                                     tex,
@@ -3181,23 +3192,16 @@ impl Session {
                                     tint_idx,
                                     alpha,
                                 );
-                            }
+                            });
                             Ok(())
                         },
                     )?;
                     let img_sspr = scope.create_function(
                         |_, (name, sx, sy, sw, sh, dx, dy, a): ImgSsprArgs| {
-                            if let Some(tex) = image_textures_ref
-                                .find(&images_ref.borrow(), &name.to_string_lossy())
-                            {
-                                let src = SrcRect {
-                                    x: sx,
-                                    y: sy,
-                                    w: sw,
-                                    h: sh,
-                                };
+                            let src = Some((sx, sy, sw, sh));
+                            draw_image(image_textures_ref, images_ref, &name, src, |tex, src| {
                                 draw_texture_plain(*d_rt_cell.borrow_mut(), tex, src, dx, dy, a);
-                            }
+                            });
                             Ok(())
                         },
                     )?;
@@ -3221,15 +3225,8 @@ impl Session {
                                 alpha,
                             ),
                         ): (LuaString, SsprExArgs)| {
-                            if let Some(tex) = image_textures_ref
-                                .find(&images_ref.borrow(), &name.to_string_lossy())
-                            {
-                                let src = SrcRect {
-                                    x: sx,
-                                    y: sy,
-                                    w: sw,
-                                    h: sh,
-                                };
+                            let src = Some((sx, sy, sw, sh));
+                            draw_image(image_textures_ref, images_ref, &name, src, |tex, src| {
                                 draw_texture_ex(
                                     *d_rt_cell.borrow_mut(),
                                     tex,
@@ -3241,7 +3238,7 @@ impl Session {
                                     tint_idx,
                                     alpha,
                                 );
-                            }
+                            });
                             Ok(())
                         },
                     )?;

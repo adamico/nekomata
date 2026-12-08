@@ -162,13 +162,10 @@ impl ImageTextures {
         true
     }
 
-    /// The texture for image `name`, or None (noted on `index` for the
-    /// dev-mode casing warning) when there's no such image.
-    pub fn find(&self, index: &ImageIndex, name: &str) -> Option<&Texture2D> {
-        let tex = self.textures.get(name);
-        if tex.is_none() {
-            index.note_miss(name);
-        }
-        tex
+    /// The texture for image `name`, or None when there's no such
+    /// image. The caller notes a miss on `ImageIndex` for the dev-mode
+    /// casing warning.
+    pub fn find(&self, name: &str) -> Option<&Texture2D> {
+        self.textures.get(name)
     }
 }
