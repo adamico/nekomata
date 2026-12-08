@@ -3,8 +3,8 @@
 //!
 //! Pure core: [`layout`] places the buttons in window pixels and
 //! [`TouchOverlay::update`] hit-tests the finger tracker's touch points
-//! against them. The session draws the buttons (a thin layer over the
-//! layout) and folds the presses into the input snapshot.
+//! against them. [`TouchOverlay::draw`] is a thin raylib layer over the
+//! layout; the session folds the presses into the input snapshot.
 
 use crate::images::ImageTextures;
 use crate::input::{
@@ -179,25 +179,38 @@ impl TouchOverlay {
     }
 
     /// Hidden until the first touch, then visible for good.
-    pub fn visible(&self) -> bool {
+    #[cfg(test)]
+    fn visible(&self) -> bool {
         self.visible
     }
 
-    /// Action bits the overlay held on the last update, for drawing
-    /// pressed buttons.
-    pub fn held(&self) -> u32 {
-        self.held
-    }
-
     /// Whether an owned finger was on the pause button at the last
-    /// update, for drawing it pressed.
-    pub fn pause_held(&self) -> bool {
+    /// update.
+    #[cfg(test)]
+    fn pause_held(&self) -> bool {
         self.pause_held
     }
 
     /// The buttons for a `window_w` x `window_h` window.
     pub fn layout(&self, window_w: f32, window_h: f32) -> Layout {
         layout(window_w, window_h, self.buttons, self.pause)
+    }
+
+    /// Draws the overlay over a `window_w` x `window_h` window, once a
+    /// touch has revealed it, with the buttons held on the last update
+    /// drawn pressed. Skins come from `images` (see [`draw_layout`]).
+    pub fn draw(
+        &self,
+        d: &mut impl RaylibDraw,
+        window_w: f32,
+        window_h: f32,
+        images: &ImageTextures,
+    ) {
+        if !self.visible {
+            return;
+        }
+        let layout = self.layout(window_w, window_h);
+        draw_layout(d, &layout, self.held, self.pause_held, images);
     }
 
     /// Hit-tests one frame of tracked touch points (window pixels)
@@ -283,7 +296,7 @@ impl TouchOverlay {
 /// rectangle; any other button gets the default shape. The pause
 /// button's image is `touch_PAUSE`. Buttons in `held` (action bits)
 /// draw pressed, and the pause button while `pause_down`.
-pub fn draw(
+fn draw_layout(
     d: &mut impl RaylibDraw,
     layout: &Layout,
     held: u32,

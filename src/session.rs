@@ -3732,15 +3732,12 @@ impl Session {
         }
         // Window pixels, over everything the game and pause menu drew,
         // letterbox included.
-        if self.touch_overlay.visible() {
-            crate::touch_overlay::draw(
-                &mut d,
-                &self.touch_overlay.layout(screen_w as f32, screen_h as f32),
-                self.touch_overlay.held(),
-                self.touch_overlay.pause_held(),
-                &self.image_textures,
-            );
-        }
+        self.touch_overlay.draw(
+            &mut d,
+            screen_w as f32,
+            screen_h as f32,
+            &self.image_textures,
+        );
         if let Some(ref err) = self.last_error {
             draw_error_overlay(&mut d, self.font, err, screen_w, screen_h);
         }
