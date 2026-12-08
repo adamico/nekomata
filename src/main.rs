@@ -45,6 +45,7 @@ mod reset_debounce;
 mod save;
 mod session;
 mod shader;
+mod sprite_batch;
 mod synth;
 mod vfs;
 

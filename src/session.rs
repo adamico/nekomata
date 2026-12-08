@@ -1270,6 +1270,7 @@ fn register_engine_apis(lua: &Lua, link: &EngineLink, config: &Config) -> crate:
     register_fullscreen_api(lua, &link.fullscreen).map_err(ctx("neko.toggle_fullscreen"))?;
     register_quit_api(lua, &link.quit_requested).map_err(ctx("neko.quit"))?;
     register_image_api(lua, &link.images).map_err(ctx("gfx.img* API"))?;
+    register_sprite_batch_api(lua).map_err(ctx("gfx.spr_batch"))?;
 
     let neko: LuaTable = lua.globals().get("neko")?;
     neko.set("GAME_W", config.resolution.w)?;
@@ -1319,6 +1320,30 @@ fn register_image_api(lua: &Lua, images: &Rc<std::cell::RefCell<ImageIndex>>) ->
         wrap(lua, noop, "gfx.img_sspr_ex", GFX_IMG_SSPR_EX_ARGS)?,
     )?;
     Ok(())
+}
+
+/// Registers `gfx.spr_batch` for outside `_draw`, where it draws
+/// nothing (`_draw` re-registers it against the render target each
+/// frame). It still checks `positions`, so a bad table raises the same
+/// error wherever it is called.
+fn register_sprite_batch_api(lua: &Lua) -> LuaResult<()> {
+    let gfx: LuaTable = lua.globals().get("gfx")?;
+    let spr_batch = lua.create_function(|_, (_idx, positions): (i32, LuaTable)| {
+        let mut buf = Vec::new();
+        crate::sprite_batch::read_positions(&positions, &mut buf)?;
+        let err = crate::sprite_batch::points("gfx.spr_batch", &buf).err();
+        Ok((LuaValue::Nil, err))
+    })?;
+    let spr_batch = crate::api::fallible(lua, spr_batch)?;
+    gfx.set(
+        "spr_batch",
+        wrap(
+            lua,
+            spr_batch,
+            "gfx.spr_batch",
+            crate::sprite_batch::GFX_SPR_BATCH_ARGS,
+        )?,
+    )
 }
 
 /// `wrap` argument types for `gfx.img_size(name)` / `gfx.has_img(name)`.
@@ -2768,6 +2793,9 @@ impl Session {
             let screen_pixels_ref: Option<&crate::pixels::Pixels> = screen_pixels.as_ref();
             let screen_px_used_ref: &std::cell::Cell<bool> = screen_px_used;
             let font_ref: &Font = user_font;
+            // `gfx.spr_batch`'s copy of its positions table, reused by
+            // every batch this frame.
+            let batch_buf: std::cell::RefCell<Vec<LuaValue>> = Default::default();
             record_err(
                 last_error,
                 "_draw",
@@ -3099,6 +3127,35 @@ impl Session {
                             Ok(())
                         },
                     )?;
+                    let spr_batch =
+                        scope.create_function(|_, (idx, positions): (i32, LuaTable)| {
+                            let mut buf = batch_buf.borrow_mut();
+                            crate::sprite_batch::read_positions(&positions, &mut buf)?;
+                            let err = match crate::sprite_batch::points("gfx.spr_batch", &buf) {
+                                Err(e) => Some(e),
+                                Ok(points) => {
+                                    if let Some(tex) = sprites_ref
+                                        && let Some((col, row, cell)) =
+                                            cell_for(tex, idx, sprite_size)
+                                    {
+                                        let src = SrcRect {
+                                            x: (col * cell) as f32,
+                                            y: (row * cell) as f32,
+                                            w: cell as f32,
+                                            h: cell as f32,
+                                        };
+                                        let mut d = d_rt_cell.borrow_mut();
+                                        for (x, y) in points {
+                                            draw_texture_plain(*d, tex, src, x, y, None);
+                                        }
+                                    }
+                                    None
+                                }
+                            };
+                            buf.clear();
+                            Ok((LuaValue::Nil, err))
+                        })?;
+                    let spr_batch = crate::api::fallible(lua, spr_batch)?;
                     let sspr = scope.create_function(
                         |_,
                          (sx, sy, sw, sh, dx, dy, a): (
@@ -3379,6 +3436,15 @@ impl Session {
                             spr,
                             "gfx.spr",
                             &["number", "number", "number", "number?"],
+                        )?,
+                    )?;
+                    gfx_tbl.set(
+                        "spr_batch",
+                        wrap(
+                            lua,
+                            spr_batch,
+                            "gfx.spr_batch",
+                            crate::sprite_batch::GFX_SPR_BATCH_ARGS,
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -4101,6 +4167,7 @@ mod tests {
                 "effect.flash", "neko.menu_item", "neko.save", "neko.load",
                 "neko.read_json", "neko.measure_text", "neko.toggle_fullscreen",
                 "neko.quit", "neko.debug.set", "neko.debug.get", "util.clamp",
+                "gfx.spr_batch",
               }) do has(p) end
             end
             "#,
@@ -4108,7 +4175,7 @@ mod tests {
         let game = build_game(&vfs, false, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         let present: Vec<String> = game.lua.load("return Present").eval().unwrap();
-        assert_eq!(present.len(), 24, "missing from _init: {present:?}");
+        assert_eq!(present.len(), 25, "missing from _init: {present:?}");
     }
 
     #[test]
@@ -4280,6 +4347,47 @@ mod tests {
         assert!(
             unknown.is_nil(),
             "unknown key reads as nil, got {unknown:?}"
+        );
+    }
+
+    #[test]
+    fn sprite_batch_rejects_bad_positions_with_a_catchable_lua_error() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init()
+              EmptyOk = pcall(gfx.spr_batch, 1, {})
+              PairsOk = pcall(gfx.spr_batch, 99, {1, 2, 3.5, 4})
+              OddOk, OddErr = pcall(gfx.spr_batch, 1, {1, 2, 3})
+              NanOk, NanErr = pcall(gfx.spr_batch, 1, {1, "2"})
+              ArgOk, ArgErr = pcall(gfx.spr_batch, 1, 2)
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, true, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        type Got = (bool, bool, bool, String, bool, String, bool, String);
+        let (empty_ok, pairs_ok, odd_ok, odd_err, nan_ok, nan_err, arg_ok, arg_err): Got = game
+            .lua
+            .load("return EmptyOk, PairsOk, OddOk, OddErr, NanOk, NanErr, ArgOk, ArgErr")
+            .eval()
+            .unwrap();
+        assert!(
+            empty_ok && pairs_ok,
+            "valid batches draw (nothing, headless)"
+        );
+        assert!(!odd_ok && !nan_ok && !arg_ok);
+        assert_eq!(
+            odd_err,
+            "gfx.spr_batch: positions has 3 values; expected x, y pairs"
+        );
+        assert_eq!(
+            nan_err,
+            "gfx.spr_batch: positions[2] is a string; expected a number"
+        );
+        assert!(
+            arg_err.contains("bad argument #2 to 'gfx.spr_batch' (table expected, got number)"),
+            "got: {arg_err}"
         );
     }
 

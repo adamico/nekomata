@@ -233,6 +233,7 @@ gfx.tri_fill(x1, y1, x2, y2, x3, y3, color, alpha?)
 gfx.px(x, y, color, alpha?)
 gfx.get_px(x, y) -- read screen pixel: r, g, b, palette_index; expensive on web
 gfx.spr(index, x, y, alpha?)
+gfx.spr_batch(index, positions) -- one sprite at many {x1, y1, x2, y2, ...}
 gfx.spr_ex(index, x, y, flip_x, flip_y, rotation, tint, alpha)
 gfx.get_spr_px(index, x, y) -- read sprite-sheet pixel: r, g, b, palette_index
 gfx.sspr(sx, sy, sw, sh, dx, dy, alpha?)
@@ -585,6 +586,22 @@ Every `gfx` drawing call below takes an optional trailing `alpha` (opacity in
 - `gfx.spr(index, x, y, alpha?)` — draw the 16×16 sprite at `index` (1 =
   top-left) from `sprites.png`. Native size, no flips, no rotation, no tint;
   opaque unless you pass `alpha`.
+- `gfx.spr_batch(index, positions)` — a **sprite batch**: draws the sprite at
+  `index` once per point in `positions`, a flat table `{x1, y1, x2, y2, ...}`
+  of top-left corners. Each copy lands on exactly the pixel `gfx.spr` would put
+  it on (positions round the same way). One call pays the per-call cost once,
+  so thousands of identical sprites (particles, bullets, crowds) are cheaper
+  than a `gfx.spr` each; reuse one table across frames rather than building a
+  new one. An empty table draws nothing, as does an out-of-range `index`. An
+  odd number of values, or a value that isn't a number, raises an error.
+  ```lua
+  local pos = State.pos -- reused: {x1, y1, x2, y2, ...}
+  for i, b in ipairs(State.bullets) do
+    pos[2 * i - 1], pos[2 * i] = b.x, b.y
+  end
+  for i = #pos, 2 * #State.bullets + 1, -1 do pos[i] = nil end -- drop stale
+  gfx.spr_batch(BULLET, pos)
+  ```
 - `gfx.spr_ex(index, x, y, flip_x, flip_y, rotation, tint, alpha)` — extended
   `spr`. All eight args required:
   - `flip_x` / `flip_y` (boolean) — mirror left/right or top/bottom.

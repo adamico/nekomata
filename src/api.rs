@@ -42,7 +42,7 @@ pub fn install_wrap_helper(lua: &Lua) -> LuaResult<()> {
 
 /// Wraps `raw` (which returns `(value, err_message)`) so failures raise a Lua
 /// error instead of returning a Rust `Err`. See [`FALLIBLE_HELPER_LUA`].
-fn fallible(lua: &Lua, raw: LuaFunction) -> LuaResult<LuaFunction> {
+pub fn fallible(lua: &Lua, raw: LuaFunction) -> LuaResult<LuaFunction> {
     let helper: LuaFunction = lua.globals().get("_neko_fallible")?;
     helper.call(raw)
 }

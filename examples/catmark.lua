@@ -1,12 +1,14 @@
 -- catmark: a bunnymark for sprite throughput. Spawn batches of cats
 -- (sprite 1 from sprites.png) that fall and bounce, and watch the frame
--- time climb. Every cat is one plain gfx.spr call, so this is the
--- "before" number for sprite batching to beat.
+-- time climb. By default every cat is one plain gfx.spr call: the
+-- comparable number across releases. Batched mode draws them all with
+-- one gfx.spr_batch call (a sprite batch), with the same physics.
 --
 -- Controls:
 --   left/right       move the spawner crosshair
 --   btn1 (Z / pad-A) spawn a batch  (held)
 --   btn2 (X / pad-B) remove a batch (held)
+--   btn3 (C / pad-Y) switch between plain and batched drawing
 --   ` (backtick)     debug overlay: cat count and smoothed frame time
 --                    (dev mode only: `just example catmark`)
 --
@@ -42,6 +44,13 @@
 --     avg: on budget at 26,500 / 28,000; over at 27,000 / 28,500
 --       (17.0-17.5 ms); ~20 ms at 31,500-32,000
 --     Before #60: 12,000 on both criteria.
+-- Batched mode (btn3), 2026-12-08, same method, same machine; plain was
+-- re-measured alongside in the same sessions:
+--   native: p99 96,000 / 98,000, avg 96,000 / 101,000 (plain: p99
+--     72,000 / 74,000, avg 75,000 / 74,000). Both runs had a burst of
+--     late frames at 84,000-86,000, then settled; over from 99,000-101,000
+--   web: p99 50,000 / 50,000, avg 49,500 / 50,000 (plain: p99 27,500 /
+--     27,500, avg 27,500 / 27,000); over from 50,500 (43-57 of 60 late)
 -- The on-screen "frame ms" is a smoothed average of _update's dt (see
 -- FRAME_SMOOTHING), not the 1-second windows above.
 
@@ -100,6 +109,9 @@ function _init()
     frame_ms = 1000 / 60,
     bound_r = neko.GAME_W - neko.SPRITE_SIZE,
     bound_b = neko.GAME_H - neko.SPRITE_SIZE,
+    batched = false,
+    -- Batched mode's positions {x1, y1, x2, y2, ...}, reused every frame.
+    positions = {},
   }
   spawn_batch()
 end
@@ -114,6 +126,8 @@ function _update(dt)
   if dx ~= 0 then
     State.spawner_x = util.clamp(State.spawner_x + dx, 0, neko.GAME_W)
   end
+
+  if input.pressed(input.BTN3) then State.batched = not State.batched end
 
   -- Spawn / despawn while held, throttled by cooldown.
   if State.cooldown > 0 then
@@ -179,10 +193,24 @@ function _draw(_)
 
   local bs = State.cats
   local floor = math.floor
-  local spr = gfx.spr
-  for i = 1, State.count do
-    local b = bs[i]
-    spr(1, floor(b.x), floor(b.y))
+  if State.batched then
+    -- Same pixels as plain mode: floor here, as plain mode does.
+    local pos = State.positions
+    for i = 1, State.count do
+      local b = bs[i]
+      pos[2 * i - 1] = floor(b.x)
+      pos[2 * i] = floor(b.y)
+    end
+    for i = #pos, 2 * State.count + 1, -1 do
+      pos[i] = nil
+    end
+    gfx.spr_batch(1, pos)
+  else
+    local spr = gfx.spr
+    for i = 1, State.count do
+      local b = bs[i]
+      spr(1, floor(b.x), floor(b.y))
+    end
   end
 
   -- Spawner crosshair on the horizontal track.
@@ -191,6 +219,7 @@ function _draw(_)
   gfx.line(sx, SPAWN_Y - 5, sx, SPAWN_Y + 5, gfx.COLOR_WHITE)
 
   -- The overlay is dev-only, so the count stays on screen for release runs.
-  gfx.rect_fill(0, neko.GAME_H - 14, 100, 14, gfx.COLOR_WHITE)
-  gfx.text("Cats: " .. State.count, 4, neko.GAME_H - 12, gfx.COLOR_BLACK)
+  local label = "Cats: " .. State.count .. (State.batched and " batched" or " plain")
+  gfx.rect_fill(0, neko.GAME_H - 14, 140, 14, gfx.COLOR_WHITE)
+  gfx.text(label, 4, neko.GAME_H - 12, gfx.COLOR_BLACK)
 end
