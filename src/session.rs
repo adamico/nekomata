@@ -132,6 +132,38 @@ impl SrcRect {
             h: tex.height as f32,
         }
     }
+
+    /// The `size` x `size` sprite-sheet cell at column `col`, row `row`.
+    fn cell(col: i32, row: i32, size: i32) -> Self {
+        Self {
+            x: (col * size) as f32,
+            y: (row * size) as f32,
+            w: size as f32,
+            h: size as f32,
+        }
+    }
+}
+
+/// The body shared by every `gfx.spr_batch` / `gfx.spr_batch_ex`
+/// registration: copies `positions` into `buf`, calls `draw` for each
+/// point when the table is valid, and leaves `buf` empty. Returns the
+/// `(nil, err)` pair [`fallible`] expects, `err` naming the call `name`.
+fn sprite_batch(
+    name: &str,
+    positions: &LuaTable,
+    buf: &mut Vec<LuaValue>,
+    mut draw: impl FnMut(f32, f32),
+) -> LuaResult<(LuaValue, Option<String>)> {
+    crate::sprite_batch::read_positions(positions, buf)?;
+    let err = match crate::sprite_batch::points(name, buf) {
+        Err(e) => Some(e),
+        Ok(points) => {
+            points.for_each(|(x, y)| draw(x, y));
+            None
+        }
+    };
+    buf.clear();
+    Ok((LuaValue::Nil, err))
 }
 
 /// The `_ex` draw path shared by `gfx.spr_ex`, `gfx.sspr_ex`,
@@ -1328,15 +1360,12 @@ fn register_image_api(lua: &Lua, images: &Rc<std::cell::RefCell<ImageIndex>>) ->
 
 /// Registers `gfx.spr_batch` and `gfx.spr_batch_ex` for outside
 /// `_draw`, where they draw nothing (`_draw` re-registers them against
-/// the render target each frame). It still checks `positions`, so a bad table raises the same
-/// error wherever it is called.
+/// the render target each frame). It still checks `positions`, so a
+/// bad table raises the same error wherever it is called.
 fn register_sprite_batch_api(lua: &Lua) -> LuaResult<()> {
     let gfx: LuaTable = lua.globals().get("gfx")?;
     let spr_batch = lua.create_function(|_, (_idx, positions): (i32, LuaTable)| {
-        let mut buf = Vec::new();
-        crate::sprite_batch::read_positions(&positions, &mut buf)?;
-        let err = crate::sprite_batch::points("gfx.spr_batch", &buf).err();
-        Ok((LuaValue::Nil, err))
+        sprite_batch("gfx.spr_batch", &positions, &mut Vec::new(), |_, _| {})
     })?;
     let spr_batch = fallible(lua, spr_batch)?;
     gfx.set(
@@ -1344,10 +1373,7 @@ fn register_sprite_batch_api(lua: &Lua) -> LuaResult<()> {
         wrap(lua, spr_batch, "gfx.spr_batch", GFX_SPR_BATCH_ARGS)?,
     )?;
     let spr_batch_ex = lua.create_function(|_, args: SprBatchExArgs| {
-        let mut buf = Vec::new();
-        crate::sprite_batch::read_positions(&args.1, &mut buf)?;
-        let err = crate::sprite_batch::points("gfx.spr_batch_ex", &buf).err();
-        Ok((LuaValue::Nil, err))
+        sprite_batch("gfx.spr_batch_ex", &args.1, &mut Vec::new(), |_, _| {})
     })?;
     let spr_batch_ex = fallible(lua, spr_batch_ex)?;
     gfx.set(
@@ -3107,12 +3133,7 @@ impl Session {
                             if let Some(tex) = sprites_ref
                                 && let Some((col, row, cell)) = cell_for(tex, idx, sprite_size)
                             {
-                                let src = SrcRect {
-                                    x: (col * cell) as f32,
-                                    y: (row * cell) as f32,
-                                    w: cell as f32,
-                                    h: cell as f32,
-                                };
+                                let src = SrcRect::cell(col, row, cell);
                                 draw_texture_plain(*d_rt_cell.borrow_mut(), tex, src, x, y, a);
                             }
                             Ok(())
@@ -3124,12 +3145,7 @@ impl Session {
                                 && let Some((col, row, cell)) = cell_for(tex, idx, sprite_size)
                             {
                                 let size = cell as f32;
-                                let src = SrcRect {
-                                    x: (col * cell) as f32,
-                                    y: (row * cell) as f32,
-                                    w: size,
-                                    h: size,
-                                };
+                                let src = SrcRect::cell(col, row, cell);
                                 draw_texture_ex(
                                     *d_rt_cell.borrow_mut(),
                                     tex,
@@ -3145,74 +3161,51 @@ impl Session {
                             Ok(())
                         },
                     )?;
+                    // The sheet texture and cell `idx` draws, or None
+                    // when nothing draws (no sheet, out of range). A
+                    // batch checks its positions either way.
+                    fn batch_sprite(
+                        tex: Option<&Texture2D>,
+                        idx: i32,
+                        cell: i32,
+                    ) -> Option<(&Texture2D, SrcRect)> {
+                        let tex = tex?;
+                        let (col, row, cell) = cell_for(tex, idx, cell)?;
+                        Some((tex, SrcRect::cell(col, row, cell)))
+                    }
                     let spr_batch =
                         scope.create_function(|_, (idx, positions): (i32, LuaTable)| {
+                            let sprite = batch_sprite(sprites_ref, idx, sprite_size);
+                            let mut d = d_rt_cell.borrow_mut();
                             let mut buf = batch_buf.borrow_mut();
-                            crate::sprite_batch::read_positions(&positions, &mut buf)?;
-                            let err = match crate::sprite_batch::points("gfx.spr_batch", &buf) {
-                                Err(e) => Some(e),
-                                Ok(points) => {
-                                    if let Some(tex) = sprites_ref
-                                        && let Some((col, row, cell)) =
-                                            cell_for(tex, idx, sprite_size)
-                                    {
-                                        let src = SrcRect {
-                                            x: (col * cell) as f32,
-                                            y: (row * cell) as f32,
-                                            w: cell as f32,
-                                            h: cell as f32,
-                                        };
-                                        let mut d = d_rt_cell.borrow_mut();
-                                        for (x, y) in points {
-                                            draw_texture_plain(*d, tex, src, x, y, None);
-                                        }
-                                    }
-                                    None
+                            sprite_batch("gfx.spr_batch", &positions, &mut buf, |x, y| {
+                                if let Some((tex, src)) = sprite {
+                                    draw_texture_plain(*d, tex, src, x, y, None);
                                 }
-                            };
-                            buf.clear();
-                            Ok((LuaValue::Nil, err))
+                            })
                         })?;
                     let spr_batch = fallible(lua, spr_batch)?;
                     let spr_batch_ex = scope.create_function(
                         |_,
                          (idx, positions, flip_x, flip_y, rotation, tint_idx, alpha): SprBatchExArgs| {
+                            let sprite = batch_sprite(sprites_ref, idx, sprite_size);
+                            let mut d = d_rt_cell.borrow_mut();
                             let mut buf = batch_buf.borrow_mut();
-                            crate::sprite_batch::read_positions(&positions, &mut buf)?;
-                            let err = match crate::sprite_batch::points("gfx.spr_batch_ex", &buf) {
-                                Err(e) => Some(e),
-                                Ok(points) => {
-                                    if let Some(tex) = sprites_ref
-                                        && let Some((col, row, cell)) =
-                                            cell_for(tex, idx, sprite_size)
-                                    {
-                                        let size = cell as f32;
-                                        let src = SrcRect {
-                                            x: (col * cell) as f32,
-                                            y: (row * cell) as f32,
-                                            w: size,
-                                            h: size,
-                                        };
-                                        let mut d = d_rt_cell.borrow_mut();
-                                        for (x, y) in points {
-                                            draw_texture_ex(
-                                                *d,
-                                                tex,
-                                                src,
-                                                (x, y, size, size),
-                                                flip_x,
-                                                flip_y,
-                                                rotation,
-                                                tint_idx,
-                                                alpha,
-                                            );
-                                        }
-                                    }
-                                    None
+                            sprite_batch("gfx.spr_batch_ex", &positions, &mut buf, |x, y| {
+                                if let Some((tex, src)) = sprite {
+                                    draw_texture_ex(
+                                        *d,
+                                        tex,
+                                        src,
+                                        (x, y, src.w, src.h),
+                                        flip_x,
+                                        flip_y,
+                                        rotation,
+                                        tint_idx,
+                                        alpha,
+                                    );
                                 }
-                            };
-                            buf.clear();
-                            Ok((LuaValue::Nil, err))
+                            })
                         },
                     )?;
                     let spr_batch_ex = fallible(lua, spr_batch_ex)?;
