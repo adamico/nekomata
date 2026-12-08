@@ -12,8 +12,6 @@ export/
 # tracked; user-project TTFs live next to their project's main.lua.
 /*.ttf
 
-# Don't duplicate the loveified notetris as it's basically the game
-
 # Agent runtime artifacts (regenerated each ralph run) and local tooling.
 /.ralph-logs
 /progress.txt
