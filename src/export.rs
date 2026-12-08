@@ -473,10 +473,10 @@ fn stage_file(src: &Path, dst: &Path) -> Result<()> {
 /// Reads the web shell HTML, substitutes the canvas backing-store
 /// dims to match `_config().game_width / game_height`, puts the
 /// game's display name in `<title>`, and writes the result to `dst`.
-/// The aspect-ratio CSS in the bundled shell reads the canvas attrs at
-/// load time, so a single replacement of `width="640" height="360"`
-/// (the engine default's 2x backing store) is enough to specialize
-/// layout for any resolution. Custom shells that don't include the
+/// The attrs are only the starting backing store: at runtime the engine
+/// resizes it to the canvas's CSS box and letterboxes inside it, so a
+/// single replacement of `width="640" height="360"` (the engine
+/// default's 2x backing store) is enough. Custom shells that don't include the
 /// default attrs or `<title>Nekomata</title>` pass through unchanged;
 /// users running their own HTML are expected to manage their own
 /// markup.

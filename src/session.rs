@@ -1879,15 +1879,14 @@ impl Boot {
         // integer scale once the window exists; see below.
         let win_scale = 2.0;
 
-        // `.highdpi()` and `.resizable()` are desktop-only: on emscripten
-        // they fight the JS shell's CSS scaling. `.highdpi()` doubles the
-        // canvas backing-store via devicePixelRatio. `.resizable()` makes
-        // raylib's emscripten resize callback set the canvas backing-store
-        // to `window.innerWidth × window.innerHeight` on every resize event
-        // (and one fires at page load), stretching the framebuffer to
-        // viewport dims and breaking aspect ratio. On web we keep the
-        // backing-store at res.w*win_scale × res.h*win_scale and let the
-        // shell's CSS upscale via `image-rendering: pixelated`.
+        // `.highdpi()` and `.resizable()` are desktop-only. `.highdpi()`
+        // doubles the canvas backing-store via devicePixelRatio.
+        // `.resizable()` makes raylib's emscripten resize callback set the
+        // backing-store to `window.innerWidth × window.innerHeight`, which
+        // stretches a custom shell's aspect-fit canvas. On web the
+        // backing-store starts at res.w*win_scale × res.h*win_scale and
+        // `fit_canvas_to_css_box` then follows the canvas's CSS box each
+        // frame; the engine letterboxes inside it like a native window.
         let mut builder = sola_raylib::init();
         builder
             .size((res.w * win_scale) as i32, (res.h * win_scale) as i32)
@@ -2120,6 +2119,9 @@ impl Session {
         if window_closed || self.should_quit || self.lua_quit_requested.get() {
             return false;
         }
+
+        #[cfg(target_os = "emscripten")]
+        self.fit_canvas_to_css_box();
 
         // Logs gamepad connect / disconnect once each, so a misdetected
         // controller (e.g. Switch Pro showing as "Wireless Gamepad" and
@@ -3669,6 +3671,34 @@ impl Session {
     }
 
     /// draw the renter target to the screen, on top of a true black bg
+    /// Resizes the window (the canvas backing store) to the box CSS lays
+    /// the canvas out in, at device pixels (see
+    /// `render::canvas_backing_size`). The default shell lays it out over the whole
+    /// viewport, so the engine letterboxes the game and the touch overlay
+    /// sizes itself from the screen the player holds. Custom shells that
+    /// still aspect-fit the canvas get a matching backing store and render
+    /// as before. Polled each frame because raylib's own web resize hook
+    /// (`.resizable()`) sizes to `window.innerWidth/innerHeight`, which
+    /// would stretch an aspect-fit canvas.
+    #[cfg(target_os = "emscripten")]
+    fn fit_canvas_to_css_box(&mut self) {
+        let (mut css_w, mut css_h) = (0.0, 0.0);
+        // SAFETY: a NUL-terminated selector and two valid out-pointers.
+        let res =
+            unsafe { emscripten_get_element_css_size(c"#canvas".as_ptr(), &mut css_w, &mut css_h) };
+        if res != 0 {
+            return;
+        }
+        // SAFETY: no arguments; reads `window.devicePixelRatio`.
+        let dpr = unsafe { emscripten_get_device_pixel_ratio() };
+        let current = (self.rl.get_screen_width(), self.rl.get_screen_height());
+        if let Some((w, h)) =
+            crate::render::canvas_backing_size(css_w, css_h, dpr, self.config.resolution, current)
+        {
+            self.rl.set_window_size(w, h);
+        }
+    }
+
     fn blit_and_overlay(&mut self, screen_w: i32, screen_h: i32) {
         // Shake offset is sampled here (post-update, post-draw) so the
         // RT itself stays unshaken; only the blit's dest rect moves.
@@ -3784,6 +3814,15 @@ unsafe extern "C" {
     /// Fullscreen API since raylib's desktop fullscreen calls don't
     /// work on emscripten.
     fn neko_fullscreen_toggle();
+    /// Emscripten's HTML5 API: the size, in CSS pixels, of the box the
+    /// page lays the element matching `target` out in.
+    fn emscripten_get_element_css_size(
+        target: *const std::ffi::c_char,
+        width: *mut f64,
+        height: *mut f64,
+    ) -> i32;
+    /// Emscripten's HTML5 API: `window.devicePixelRatio`.
+    fn emscripten_get_device_pixel_ratio() -> f64;
 }
 
 #[cfg(target_os = "emscripten")]

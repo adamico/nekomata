@@ -448,10 +448,12 @@ Supported fields:
   pixel-fixed and may overflow at very small sizes or look sparse at very large
   ones. Sprite size (`neko.SPRITE_SIZE`, 16) and the bundled font (5x7) don't
   scale with the resolution, so a 1280x720 game has tiny sprites and tiny text
-  relative to the screen. The web export templates the canvas backing-store and
-  aspect ratio from the configured resolution, so non-16:9 / non-default games
-  ship correctly with the default shell (no `--web-shell` needed) and embed
-  cleanly in itch at any iframe size. Optional.
+  relative to the screen. On the web the canvas covers the page and the engine
+  letterboxes the game inside it, as in a native window, so non-16:9 /
+  non-default games ship correctly with the default shell (no `--web-shell`
+  needed) and embed cleanly in itch at any iframe size. A custom shell's canvas
+  gets a backing store that follows whatever box its CSS gives the canvas.
+  Optional.
 - `pause_menu` (default `true`): when `true`, the engine intercepts Esc / P /
   Enter / gamepad Start to open the built-in pause overlay. Set to `false` and
   those keys flow through to user code so the game can roll its own menu with

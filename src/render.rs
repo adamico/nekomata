@@ -8,6 +8,39 @@ use sola_raylib::prelude::*;
 /// window a pixel short of an integer multiple still gets that multiple.
 const PIXEL_PERFECT_EPSILON: f32 = 0.02;
 
+/// The window size that makes a web canvas's backing store match the
+/// box CSS lays the canvas out in, or `None` when it already matches or
+/// the box is empty (a hidden or not-yet-laid-out canvas). On web the
+/// window *is* the canvas, so following its CSS box lets the engine
+/// letterbox the game and lay out the touch overlay in the space the
+/// player actually sees, e.g. the bars above and below the game on a
+/// portrait phone.
+///
+/// The backing store is the CSS box times `dpr` (devicePixelRatio), so
+/// the letterbox and overlay are drawn at the screen's real pixels. It
+/// grows further when the box is smaller than the game, because
+/// [`game_view_transform`] never draws below scale 1: the browser then
+/// scales the canvas down instead of the game being cropped.
+/// Web-only at runtime; pure so native tests cover it.
+#[cfg_attr(not(target_os = "emscripten"), allow(dead_code))]
+pub fn canvas_backing_size(
+    css_w: f64,
+    css_h: f64,
+    dpr: f64,
+    res: Resolution,
+    current: (i32, i32),
+) -> Option<(i32, i32)> {
+    if css_w.round() < 1.0 || css_h.round() < 1.0 {
+        return None;
+    }
+    let k = dpr
+        .max(1.0)
+        .max(f64::from(res.w) / css_w)
+        .max(f64::from(res.h) / css_h);
+    let size = ((css_w * k).round() as i32, (css_h * k).round() as i32);
+    (size != current).then_some(size)
+}
+
 /// Maps the game's render target onto the window. Returned tuple is
 /// `(scale, top_left_x, top_left_y)`: the integer-or-fractional upscale
 /// applied to the RT, and the screen-space pixel where the upscaled
@@ -215,6 +248,68 @@ pub fn draw_error_overlay(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const GAME_320: Resolution = Resolution { w: 320.0, h: 180.0 };
+    const GAME_640: Resolution = Resolution { w: 640.0, h: 360.0 };
+
+    #[test]
+    fn canvas_backing_follows_a_portrait_css_box() {
+        // A 640x360 backing store laid out full-viewport on a phone.
+        assert_eq!(
+            canvas_backing_size(412.0, 915.0, 1.0, GAME_320, (640, 360)),
+            Some((412, 915))
+        );
+    }
+
+    #[test]
+    fn canvas_backing_scales_by_device_pixel_ratio() {
+        assert_eq!(
+            canvas_backing_size(412.0, 915.0, 3.0, GAME_320, (640, 360)),
+            Some((1236, 2745))
+        );
+    }
+
+    #[test]
+    fn canvas_backing_never_shrinks_the_game_below_one_to_one() {
+        // A box narrower than the game: grow the backing store until the
+        // game fits at scale 1, and let the browser scale it down.
+        assert_eq!(
+            canvas_backing_size(390.0, 844.0, 1.0, GAME_640, (640, 360)),
+            Some((640, 1385))
+        );
+        let (w, h) = canvas_backing_size(280.0, 600.0, 1.0, GAME_320, (640, 360)).unwrap();
+        let (scale, _, _) = game_view_transform(w, h, GAME_320, false);
+        assert!(scale >= 1.0 && w as f32 >= GAME_320.w, "{w}x{h} at {scale}");
+    }
+
+    #[test]
+    fn canvas_backing_rounds_a_fractional_css_box() {
+        assert_eq!(
+            canvas_backing_size(465.68, 261.95, 1.0, GAME_320, (640, 360)),
+            Some((466, 262))
+        );
+    }
+
+    #[test]
+    fn canvas_backing_already_matching_is_left_alone() {
+        assert_eq!(
+            canvas_backing_size(412.3, 914.6, 1.0, GAME_320, (412, 915)),
+            None
+        );
+    }
+
+    #[test]
+    fn canvas_backing_ignores_an_empty_css_box() {
+        // A hidden or not-yet-laid-out canvas reports 0x0.
+        assert_eq!(
+            canvas_backing_size(0.0, 0.0, 1.0, GAME_320, (640, 360)),
+            None
+        );
+        assert_eq!(
+            canvas_backing_size(412.0, 0.4, 1.0, GAME_320, (640, 360)),
+            None
+        );
+    }
 
     /// Fixed-width measurer: every char counts as 1 unit. Lets tests
     /// use small integer widths and read the wrap behavior off the line
