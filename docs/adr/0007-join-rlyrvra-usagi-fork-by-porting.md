@@ -115,3 +115,29 @@ and `cli/` behind a `lib.rs`, and it is licensed under the Unlicense.
   performance work (batch 3) has landed, the first answer is an engine
   feature that moves its hot loop into Rust. LuaJIT comes back only if
   such features demonstrably can't keep up.
+
+## Amendment, 2026-12-08 (before batch 3)
+
+- **Batch 3 starts from a profile, not from rlyrvra's commits.** At
+  30,000 plain `gfx.spr` calls a frame, about 65% of the CPU time went to
+  the Lua argument validator every API call passes through, against about
+  5% for raylib and the GL driver. So batch 3 fixes the validator first:
+  each binding gets a generated fixed-arity validator with the same error
+  messages. A sprite batch API comes after it, and only if a profile taken
+  after the fix still shows the Lua→Rust crossing as the cost and a
+  prototype clears the bar below.
+- **A performance change has to earn its place on Lua 5.5.** It ships
+  only if it adds at least 10% more catmark sprites at p99 on native or
+  web without regressing the other, measured twice by the method in
+  `examples/catmark.lua`. Web counts as much as native.
+- **Batched shape and text calls are rejected** (`gfx.rects`, `gfx.texts`
+  and the rest). See `.out-of-scope/batched-shape-and-text-calls.md`.
+- **rlyrvra's engine-owned vertex buffer and direct rlgl quad runs are
+  deferred, not rejected.** Raylib's share of the frame is too small to
+  justify them today. Look at them again when a profile shows raylib on
+  top.
+- **Re-implemented work credits its design source.** A commit that
+  re-implements a rlyrvra design without copying its code carries a
+  `Based-on: rlyrvra/usagi <sha>` trailer and credits zeafy as co-author.
+  `Ported-from:` stays reserved for code that came across, so
+  `git log --grep "Ported-from"` keeps meaning that.

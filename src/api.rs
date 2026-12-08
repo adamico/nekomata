@@ -15,54 +15,10 @@ use mlua::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// Lua-side argument validator. Wraps a raw Rust callback so bad input is
-/// rejected with a clean `error(...)` from Lua-land instead of propagating
-/// out of the Rust closure as `Err`. The latter triggers a longjmp through
-/// Rust frames, which crashes on Windows MSVC. Keeping the failure path inside
-/// Lua means the longjmp only ever traverses Lua/C frames back to the nearest
-/// pcall — fine on every platform.
-///
-/// The helper is exposed as the global `_neko_wrap`; registration sites
-/// reach it via `wrap(lua, raw, name, types)` below.
-const WRAP_HELPER_LUA: &str = r##"
-return function(raw, name, ...)
-  local n = select("#", ...)
-  local types = {...}
-  return function(...)
-    local got_n = select("#", ...)
-    for i = 1, n do
-      local expected = types[i]
-      -- A trailing `?` marks an optional arg: nil or absent is fine.
-      local optional = expected:sub(-1) == "?"
-      if optional then expected = expected:sub(1, -2) end
-      -- Short-arg check before `type()` so the error names the missing
-      -- index instead of complaining about `type()`'s own contract.
-      if i > got_n then
-        if optional then break end
-        error(string.format(
-          "bad argument #%d to '%s' (%s expected, got nil)",
-          i, name, expected
-        ), 2)
-      end
-      if expected ~= "any" then
-        local got = type(select(i, ...))
-        if got ~= expected and not (optional and got == "nil") then
-          error(string.format(
-            "bad argument #%d to '%s' (%s expected, got %s)",
-            i, name, expected, got
-          ), 2)
-        end
-      end
-    end
-    return raw(...)
-  end
-end
-"##;
-
 /// Wraps a raw fn returning `(value, err_message)`: raises the message via
 /// Lua `error()` when non-nil, else returns the value. Lets fallible APIs
 /// report failures without returning a Rust `Err`, whose `lua_error` longjmp
-/// crosses Rust frames and aborts on Windows MSVC (see [`WRAP_HELPER_LUA`]).
+/// crosses Rust frames and aborts on Windows MSVC (see [`wrap`]).
 const FALLIBLE_HELPER_LUA: &str = r##"
 return function(raw)
   return function(...)
@@ -73,14 +29,9 @@ return function(raw)
 end
 "##;
 
-/// Installs `_neko_wrap` / `_neko_fallible`. Call once before any API
-/// registration so [`wrap`] and [`fallible`] can find them.
+/// Installs `_neko_fallible`. Call once before any API registration so
+/// [`fallible`] can find it.
 pub fn install_wrap_helper(lua: &Lua) -> LuaResult<()> {
-    let wrap_fn: LuaFunction = lua
-        .load(WRAP_HELPER_LUA)
-        .set_name("=nekomata/wrap.lua")
-        .eval()?;
-    lua.globals().set("_neko_wrap", wrap_fn)?;
     let fallible_fn: LuaFunction = lua
         .load(FALLIBLE_HELPER_LUA)
         .set_name("=nekomata/fallible.lua")
@@ -91,7 +42,7 @@ pub fn install_wrap_helper(lua: &Lua) -> LuaResult<()> {
 
 /// Wraps `raw` (which returns `(value, err_message)`) so failures raise a Lua
 /// error instead of returning a Rust `Err`. See [`FALLIBLE_HELPER_LUA`].
-fn fallible(lua: &Lua, raw: LuaFunction) -> LuaResult<LuaFunction> {
+pub fn fallible(lua: &Lua, raw: LuaFunction) -> LuaResult<LuaFunction> {
     let helper: LuaFunction = lua.globals().get("_neko_fallible")?;
     helper.call(raw)
 }
@@ -100,23 +51,132 @@ fn fallible(lua: &Lua, raw: LuaFunction) -> LuaResult<LuaFunction> {
 /// `type()` of each positional arg (`"number"`, `"string"`, `"boolean"`,
 /// `"function"`, `"table"`, `"nil"`, or `"any"` to skip the check). A
 /// trailing `?` (`"number?"`) makes that arg optional: nil or absent is
-/// accepted and reaches `raw` as `None` for an `Option<T>` param. The
-/// returned function lives in Lua, so when validation fails it raises a
-/// Lua error that unwinds through Lua/C frames only — see
-/// [`WRAP_HELPER_LUA`] for the rationale.
+/// accepted and reaches `raw` as `None` for an `Option<T>` param.
+///
+/// The validator lives in Lua so a failed check raises a Lua `error(...)`
+/// that unwinds through Lua/C frames only. Returning `Err` from the Rust
+/// callback instead would longjmp through Rust frames, which aborts on
+/// Windows MSVC.
+///
+/// Each signature gets its own validator, generated once (see
+/// [`validator_source`]) and cached per Lua state: fixed locals with the
+/// expected types baked in as literals, so a call does no per-argument
+/// loop, string slicing or table packing. The arguments reach `raw` as the
+/// caller passed them, extra trailing ones included.
 ///
 /// `types.len()` must equal `raw`'s tuple arity. A shorter list lets
 /// nil slip past validation into mlua's converter, which then raises
 /// via `lua_error` through Rust frames and aborts on Windows MSVC.
 pub fn wrap(lua: &Lua, raw: LuaFunction, name: &str, types: &[&str]) -> LuaResult<LuaFunction> {
-    let wrap_fn: LuaFunction = lua.globals().get("_neko_wrap")?;
-    let mut args: Vec<LuaValue> = Vec::with_capacity(types.len() + 2);
-    args.push(LuaValue::Function(raw));
-    args.push(LuaValue::String(lua.create_string(name)?));
-    for t in types {
-        args.push(LuaValue::String(lua.create_string(*t)?));
+    const CACHE: &str = "nekomata.wrap_builders";
+    let cache = match lua.named_registry_value::<Option<LuaTable>>(CACHE)? {
+        Some(t) => t,
+        None => {
+            let t = lua.create_table()?;
+            lua.set_named_registry_value(CACHE, &t)?;
+            t
+        }
+    };
+    let key = types.join("\0");
+    let builder = match cache.raw_get::<Option<LuaFunction>>(key.as_str())? {
+        Some(f) => f,
+        None => {
+            let f: LuaFunction = lua
+                .load(validator_source(types))
+                .set_name("=nekomata/wrap.lua")
+                .eval()?;
+            cache.raw_set(key.as_str(), &f)?;
+            f
+        }
+    };
+    builder.call((raw, name))
+}
+
+/// Lua source of the validator builder for one signature: a chunk that
+/// returns `function(raw, name)`, which returns the validating wrapper.
+///
+/// The wrapper reads the declared arguments into locals and checks them in
+/// order, with the same outcomes as the shared runtime validator it
+/// replaced (the oracle in `validator_table`):
+///
+/// - A required argument of the wrong type, or missing, raises
+///   `bad argument #i to 'name' (T expected, got G)` at level 2.
+/// - An absent optional argument ends the checks. Only when a required
+///   argument follows does that need the argument count, so `select("#")`
+///   runs only for a nil optional argument in that position, or a nil
+///   required `any` / `nil` argument. A trailing optional nil needs no
+///   count: every later argument is optional too, and absent ones are nil.
+fn validator_source(types: &[&str]) -> String {
+    let n = types.len();
+    let required_after: Vec<bool> = (0..n)
+        .map(|i| types[i + 1..].iter().any(|t| !t.ends_with('?')))
+        .collect();
+    let locals: Vec<String> = (1..=n).map(|i| format!("a{i}")).collect();
+    let mut src = String::from(
+        "local type, error, select = type, error, select\n\
+         return function(raw, name)\n  return function(...)\n",
+    );
+    if n > 0 {
+        src.push_str(&format!("    local {} = ...\n", locals.join(", ")));
     }
-    wrap_fn.call(LuaMultiValue::from_vec(args))
+    for (idx, t) in types.iter().enumerate() {
+        let i = idx + 1;
+        let a = &locals[idx];
+        let (base, optional) = match t.strip_suffix('?') {
+            Some(b) => (b, true),
+            None => (*t, false),
+        };
+        let fail = |got: &str| {
+            format!(
+                "error({} .. name .. {} .. {got} .. \")\", 2)",
+                lua_lit(&format!("bad argument #{i} to '")),
+                lua_lit(&format!("' ({base} expected, got ")),
+            )
+        };
+        let got = format!("type({a})");
+        let wrong_type = format!("{got} ~= {}", lua_lit(base));
+        let absent = format!("select(\"#\", ...) < {i}");
+        let line = match (optional, base) {
+            (false, "any") => format!("if {a} == nil and {absent} then {} end", fail("\"nil\"")),
+            (false, "nil") => format!(
+                "if {a} ~= nil then {} elseif {absent} then {} end",
+                fail(&got),
+                fail("\"nil\""),
+            ),
+            (false, _) => format!("if {wrong_type} then {} end", fail(&got)),
+            (true, "any") if !required_after[idx] => continue,
+            (true, _) if !required_after[idx] => {
+                format!("if {a} ~= nil and {wrong_type} then {} end", fail(&got))
+            }
+            (true, "any") => format!("if {a} == nil and {absent} then return raw(...) end"),
+            (true, _) => format!(
+                "if {a} == nil then if {absent} then return raw(...) end \
+                 elseif {wrong_type} then {} end",
+                fail(&got)
+            ),
+        };
+        src.push_str("    ");
+        src.push_str(&line);
+        src.push('\n');
+    }
+    src.push_str("    return raw(...)\n  end\nend\n");
+    src
+}
+
+/// `s` as a double-quoted Lua string literal.
+fn lua_lit(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for b in s.bytes() {
+        match b {
+            b'"' => out.push_str("\\\""),
+            b'\\' => out.push_str("\\\\"),
+            0x20..=0x7e => out.push(b as char),
+            _ => out.push_str(&format!("\\{b:03}")),
+        }
+    }
+    out.push('"');
+    out
 }
 
 /// `wrap` argument types for `gfx.text(text, x, y, color, alpha?)`.
@@ -1662,3 +1722,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+pub(crate) mod validator_table;

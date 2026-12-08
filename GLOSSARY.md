@@ -62,6 +62,10 @@ details, no specs.
 - **Extended variant (`_ex`)** — a drawing or sound call that takes every
   optional parameter of its plain counterpart, all required. The plain
   form stays the terse common case.
+- **Sprite batch** — one drawing call that places the same sprite at many
+  positions, with flip, rotation, **tint** and **alpha** shared by every
+  copy.
+  _Avoid_: buffer, instancing.
 - **Engine font** — the bundled pixel font the engine uses for its own
   overlays (**pause menu**, **tools window**, error overlay). Never
   replaced by a game.

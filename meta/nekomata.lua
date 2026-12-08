@@ -194,6 +194,15 @@ function gfx.get_px(x, y) end
 ---@param alpha? number   opacity in `0..1`; omit or `1.0` for opaque
 function gfx.spr(index, x, y, alpha) end
 
+---Sprite batch: draws the sprite at `index` once per point of
+---`positions`, a flat `{x1, y1, x2, y2, ...}` table of top-left corners
+---in game-space pixels, rounded as `gfx.spr` rounds them. One call
+---instead of one `gfx.spr` per copy. An empty table draws nothing; an
+---odd number of values, or a value that isn't a number, raises an error.
+---@param index     integer   one-based sprite index (1 = top-left cell); out of range draws nothing
+---@param positions number[]  flat list of x, y pairs
+function gfx.spr_batch(index, positions) end
+
 ---Extended `spr`: draws a sprite with required flip flags, rotation,
 ---tint, and alpha. Rotation pivots around the center of the sprite;
 ---(x, y) stays the top-left of the unrotated bounding box.
@@ -206,6 +215,19 @@ function gfx.spr(index, x, y, alpha) end
 ---@param tint     integer  palette color to multiply over the sprite; `gfx.COLOR_TRUE_WHITE` for none
 ---@param alpha    number   opacity in `0..1`; `1.0` is opaque
 function gfx.spr_ex(index, x, y, flip_x, flip_y, rotation, tint, alpha) end
+
+---Extended sprite batch: `gfx.spr_batch` with `gfx.spr_ex`'s flip,
+---rotation, tint and alpha, shared by every copy in the call. Each copy
+---rotates around its own centre; each point is the top-left of its
+---unrotated bounding box. All seven args required.
+---@param index     integer   one-based sprite index (1 = top-left cell); out of range draws nothing
+---@param positions number[]  flat list of x, y pairs, as in `gfx.spr_batch`
+---@param flip_x    boolean   flip horizontally (mirror left/right) when true
+---@param flip_y    boolean   flip vertically (mirror top/bottom) when true
+---@param rotation  number    rotation in radians; `0` for none
+---@param tint      integer   palette color to multiply over the sprite; `gfx.COLOR_TRUE_WHITE` for none
+---@param alpha     number    opacity in `0..1`; `1.0` is opaque
+function gfx.spr_batch_ex(index, positions, flip_x, flip_y, rotation, tint, alpha) end
 
 ---Reads a pixel from `sprites.png`. `index` selects a sprite cell
 ---(1-based, same shape as `gfx.spr`); `(x, y)` is the offset inside

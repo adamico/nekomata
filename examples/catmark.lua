@@ -1,41 +1,56 @@
 -- catmark: a bunnymark for sprite throughput. Spawn batches of cats
 -- (sprite 1 from sprites.png) that fall and bounce, and watch the frame
--- time climb. Every cat is one plain gfx.spr call, so this is the
--- "before" number for sprite batching to beat.
+-- time climb. By default every cat is one plain gfx.spr call: the
+-- comparable number across releases. Batched mode draws them all with
+-- one gfx.spr_batch call (a sprite batch), with the same physics.
 --
 -- Controls:
 --   left/right       move the spawner crosshair
 --   btn1 (Z / pad-A) spawn a batch  (held)
 --   btn2 (X / pad-B) remove a batch (held)
+--   btn3 (C / pad-Y) switch between plain and batched drawing
 --   ` (backtick)     debug overlay: cat count and smoothed frame time
 --                    (dev mode only: `just example catmark`)
 --
--- Baseline, 2026-12-08, release builds, 60 Hz budget (16.7 ms).
+-- Baseline, 2026-12-08, release builds, 60 Hz budget (16.7 ms), with
+-- the generated per-binding argument validators (#60).
 -- Stats come from the verbose log (NEKOMATA_VERBOSE=1 natively,
 -- ?verbose on the web), one line per 1-second window (~60 frames):
 -- average, p99 and how many frames went over 16.7 ms. A script added
--- cats in steps (native 1,000, web 500) every 3 seconds; native was run
--- twice. Two criteria, side by side:
---   p99: the highest count where frames stay within budget, judged by
---     each window's p99 and over-budget tally
---   avg: the highest count where every window's average stays within
---     budget (vsync pins it at 16.67 ms until frames are late)
+-- cats in steps (native 1,000, web 500) every 3 seconds, ignoring the
+-- first window after each step; each target was run twice. Two
+-- criteria, side by side:
+--   p99: the highest count before every later step has more than 3
+--     late frames a second
+--   avg: the highest count before every later step has a window
+--     averaging over 16.75 ms (vsync pins it at 16.67 ms until frames
+--     are late)
 -- Machine: AMD Ryzen AI 9 HX 370, Radeon 890M, Arch Linux (Wayland).
---   native (`nekomata run`):
---     p99: on budget at 30,000 (a stray late frame now and then, at
---       most 3 a second); 31,000-35,000 a few late frames a second,
---       p99 spikes to 20-28 ms; over at 36,000-37,000 (a third or more
---       of frames late); every frame late by 38,000
---     avg: on budget at 35,000; over at 36,000-37,000 (16.7-17.0 ms);
---       17.2 ms at 38,000. An earlier run in 5,000-cat steps put this
---       at 25,000 / ~30,000; the finer steps did not reproduce it.
+--   native (`nekomata run`, on a headless 1920x1080@60 output):
+--     p99: on budget at 76,000 in both runs; from 66,000 up, a few
+--       windows had 4-12 late frames and there were one-off hitches;
+--       over from 77,000 (8-37 of 60 frames late); nearly every frame
+--       late by 80,000-82,000
+--     avg: on budget at 76,000 / 79,000; over at 77,000-81,000
+--       (16.8-17.5 ms); 18-19 ms at 83,000-85,000
+--     Before #60, on the same output: p99 30,000 / 29,000, avg
+--       36,000 / 33,000.
 --   web (Chromium 155 headless, GPU via ANGLE/Vulkan on the 890M):
 --     browser frame timing jitters around 16.7 ms, so even at 500 cats
 --     ~40% of frames read 16.8 ms and p99 is 18-25 ms. Judged against
---     that floor:
---     p99: on budget at 11,500; over at 12,000 (57 of 58 frames late)
---     avg: on budget at 11,500; over at 12,000 (17.4 ms); 22 ms at
---       15,000
+--     that floor (20-30 of 60 frames late):
+--     p99: on budget at 27,000 / 28,500; over at 27,500 / 29,000 (55-57
+--       of 60 frames late)
+--     avg: on budget at 26,500 / 28,000; over at 27,000 / 28,500
+--       (17.0-17.5 ms); ~20 ms at 31,500-32,000
+--     Before #60: 12,000 on both criteria.
+-- Batched mode (btn3), 2026-12-08, same method, same machine; plain was
+-- re-measured alongside in the same sessions:
+--   native: p99 96,000 / 98,000, avg 96,000 / 101,000 (plain: p99
+--     72,000 / 74,000, avg 75,000 / 74,000). Both runs had a burst of
+--     late frames at 84,000-86,000, then settled; over from 99,000-101,000
+--   web: p99 50,000 / 50,000, avg 49,500 / 50,000 (plain: p99 27,500 /
+--     27,500, avg 27,500 / 27,000); over from 50,500 (43-57 of 60 late)
 -- The on-screen "frame ms" is a smoothed average of _update's dt (see
 -- FRAME_SMOOTHING), not the 1-second windows above.
 
@@ -94,6 +109,9 @@ function _init()
     frame_ms = 1000 / 60,
     bound_r = neko.GAME_W - neko.SPRITE_SIZE,
     bound_b = neko.GAME_H - neko.SPRITE_SIZE,
+    batched = false,
+    -- Batched mode's positions {x1, y1, x2, y2, ...}, reused every frame.
+    positions = {},
   }
   spawn_batch()
 end
@@ -108,6 +126,8 @@ function _update(dt)
   if dx ~= 0 then
     State.spawner_x = util.clamp(State.spawner_x + dx, 0, neko.GAME_W)
   end
+
+  if input.pressed(input.BTN3) then State.batched = not State.batched end
 
   -- Spawn / despawn while held, throttled by cooldown.
   if State.cooldown > 0 then
@@ -173,10 +193,24 @@ function _draw(_)
 
   local bs = State.cats
   local floor = math.floor
-  local spr = gfx.spr
-  for i = 1, State.count do
-    local b = bs[i]
-    spr(1, floor(b.x), floor(b.y))
+  if State.batched then
+    -- Same pixels as plain mode: floor here, as plain mode does.
+    local pos = State.positions
+    for i = 1, State.count do
+      local b = bs[i]
+      pos[2 * i - 1] = floor(b.x)
+      pos[2 * i] = floor(b.y)
+    end
+    for i = #pos, 2 * State.count + 1, -1 do
+      pos[i] = nil
+    end
+    gfx.spr_batch(1, pos)
+  else
+    local spr = gfx.spr
+    for i = 1, State.count do
+      local b = bs[i]
+      spr(1, floor(b.x), floor(b.y))
+    end
   end
 
   -- Spawner crosshair on the horizontal track.
@@ -185,6 +219,7 @@ function _draw(_)
   gfx.line(sx, SPAWN_Y - 5, sx, SPAWN_Y + 5, gfx.COLOR_WHITE)
 
   -- The overlay is dev-only, so the count stays on screen for release runs.
-  gfx.rect_fill(0, neko.GAME_H - 14, 100, 14, gfx.COLOR_WHITE)
-  gfx.text("Cats: " .. State.count, 4, neko.GAME_H - 12, gfx.COLOR_BLACK)
+  local label = "Cats: " .. State.count .. (State.batched and " batched" or " plain")
+  gfx.rect_fill(0, neko.GAME_H - 14, 140, 14, gfx.COLOR_WHITE)
+  gfx.text(label, 4, neko.GAME_H - 12, gfx.COLOR_BLACK)
 end

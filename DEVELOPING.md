@@ -514,3 +514,7 @@ Each ported commit carries a `Ported-from: usagi <sha>` or
 `Ported-from: rlyrvra/usagi <sha>` trailer and credits the original author
 as co-author. `usagi` identifiers are renamed with no compatibility aliases.
 To see what is already in: `git log --grep "Ported-from"`.
+
+A commit that re-implements a rlyrvra design without copying its code
+carries a `Based-on: rlyrvra/usagi <sha>` trailer instead, still with zeafy
+as co-author. `Ported-from:` stays reserved for code that came across.
