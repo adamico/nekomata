@@ -143,9 +143,9 @@ pub struct OverlayPresses {
     /// (the first finger down on an empty screen), so the left mouse
     /// button's down, pressed and released should be hidden.
     pub owns_mouse: bool,
-    /// An owned finger went onto the pause button this frame. The
-    /// session counts it as the pause menu's toggle, like Esc; it sets
-    /// no action bit, so the game can't read it.
+    /// A finger landed on the pause button this frame (one sliding onto
+    /// it doesn't count). The session counts it as the pause menu's
+    /// toggle, like Esc; it sets no action bit, so the game can't read it.
     pub pause_pressed: bool,
 }
 
@@ -237,6 +237,7 @@ impl TouchOverlay {
 
         let mut held = 0;
         let mut pause_held = false;
+        let mut pause_landed = false;
         for (i, p) in touches.iter().enumerate() {
             let bit = 1u8 << i;
             let Some(p) = p else {
@@ -253,7 +254,10 @@ impl TouchOverlay {
             if self.owned & bit != 0 && p.held {
                 match layout.button_at(p.pos) {
                     Some(OverlayButton::Action(a)) => held |= 1 << (a - 1),
-                    Some(OverlayButton::Pause) => pause_held = true,
+                    Some(OverlayButton::Pause) => {
+                        pause_held = true;
+                        pause_landed |= p.pressed;
+                    }
                     None => {}
                 }
             }
@@ -265,7 +269,7 @@ impl TouchOverlay {
             released: self.held & !held,
             owned: self.owned,
             owns_mouse: self.primary.is_some_and(|i| self.owned & (1 << i) != 0),
-            pause_pressed: pause_held && !self.pause_held,
+            pause_pressed: pause_landed && !self.pause_held,
         };
         self.held = held;
         self.pause_held = pause_held;
@@ -697,6 +701,22 @@ mod tests {
         assert!(!p.pause_pressed);
         assert!(!rig.overlay.pause_held());
         assert_eq!((p.held, p.pressed, p.released), (0, 0, 0));
+    }
+
+    /// Only a finger landing on the pause button toggles the menu; one
+    /// sliding onto it from another button doesn't, so a thumb dragged
+    /// across the screen can't pause the game by accident.
+    #[test]
+    fn a_finger_sliding_onto_the_pause_button_does_not_press_it() {
+        let mut rig = Rig::revealed(ALL);
+        let pause = centre(pause_rect(&rig.layout).expect("pause button"));
+        let btn3 = rig.at(ACTION_BTN3);
+        rig.frame(&[(1, btn3)]);
+        let p = rig.frame(&[(1, pause)]);
+        assert!(!p.pause_pressed);
+        assert_eq!(p.owned, 0b1);
+        let p = rig.frame(&[(1, pause)]);
+        assert!(!p.pause_pressed);
     }
 
     /// Two fingers on one button hold it until the last one lifts.
