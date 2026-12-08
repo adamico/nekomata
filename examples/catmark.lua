@@ -10,32 +10,38 @@
 --   ` (backtick)     debug overlay: cat count and smoothed frame time
 --                    (dev mode only: `just example catmark`)
 --
--- Baseline, 2026-12-08, release builds, 60 Hz budget (16.7 ms).
+-- Baseline, 2026-12-08, release builds, 60 Hz budget (16.7 ms), with
+-- the generated per-binding argument validators (#60).
 -- Stats come from the verbose log (NEKOMATA_VERBOSE=1 natively,
 -- ?verbose on the web), one line per 1-second window (~60 frames):
 -- average, p99 and how many frames went over 16.7 ms. A script added
--- cats in steps (native 1,000, web 500) every 3 seconds; native was run
--- twice. Two criteria, side by side:
---   p99: the highest count where frames stay within budget, judged by
---     each window's p99 and over-budget tally
---   avg: the highest count where every window's average stays within
---     budget (vsync pins it at 16.67 ms until frames are late)
+-- cats in steps (native 1,000, web 500) every 3 seconds, ignoring the
+-- first window after each step; each target was run twice. Two
+-- criteria, side by side:
+--   p99: the highest count before every later step has more than 3
+--     late frames a second
+--   avg: the highest count before every later step has a window
+--     averaging over 16.75 ms (vsync pins it at 16.67 ms until frames
+--     are late)
 -- Machine: AMD Ryzen AI 9 HX 370, Radeon 890M, Arch Linux (Wayland).
---   native (`nekomata run`):
---     p99: on budget at 30,000 (a stray late frame now and then, at
---       most 3 a second); 31,000-35,000 a few late frames a second,
---       p99 spikes to 20-28 ms; over at 36,000-37,000 (a third or more
---       of frames late); every frame late by 38,000
---     avg: on budget at 35,000; over at 36,000-37,000 (16.7-17.0 ms);
---       17.2 ms at 38,000. An earlier run in 5,000-cat steps put this
---       at 25,000 / ~30,000; the finer steps did not reproduce it.
+--   native (`nekomata run`, on a headless 1920x1080@60 output):
+--     p99: on budget at 76,000 in both runs; from 66,000 up, a few
+--       windows had 4-12 late frames and there were one-off hitches;
+--       over from 77,000 (8-37 of 60 frames late); nearly every frame
+--       late by 80,000-82,000
+--     avg: on budget at 76,000 / 79,000; over at 77,000-81,000
+--       (16.8-17.5 ms); 18-19 ms at 83,000-85,000
+--     Before #60, on the same output: p99 30,000 / 29,000, avg
+--       36,000 / 33,000.
 --   web (Chromium 155 headless, GPU via ANGLE/Vulkan on the 890M):
 --     browser frame timing jitters around 16.7 ms, so even at 500 cats
 --     ~40% of frames read 16.8 ms and p99 is 18-25 ms. Judged against
---     that floor:
---     p99: on budget at 11,500; over at 12,000 (57 of 58 frames late)
---     avg: on budget at 11,500; over at 12,000 (17.4 ms); 22 ms at
---       15,000
+--     that floor (20-30 of 60 frames late):
+--     p99: on budget at 27,000 / 28,500; over at 27,500 / 29,000 (55-57
+--       of 60 frames late)
+--     avg: on budget at 26,500 / 28,000; over at 27,000 / 28,500
+--       (17.0-17.5 ms); ~20 ms at 31,500-32,000
+--     Before #60: 12,000 on both criteria.
 -- The on-screen "frame ms" is a smoothed average of _update's dt (see
 -- FRAME_SMOOTHING), not the 1-second windows above.
 
