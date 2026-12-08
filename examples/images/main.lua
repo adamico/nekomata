@@ -14,6 +14,10 @@ local FRAME_W, FRAME_H = 256, 256
 local DISPLAY_SIZE = 32
 -- Seconds per animation frame.
 local FRAME_TIME = 0.10
+-- Walking speed in game pixels per second.
+local MOVE_SPEED = 90
+-- Actors stay in the top band, above the text and arrow demos.
+local PLAY_AREA_H = 90
 
 function _config()
   return { name = "Images" }
@@ -26,7 +30,7 @@ local function new_actor(name, x, y)
     name = name,
     x = x,
     y = y,
-    speed = 90,
+    speed = MOVE_SPEED,
     frames = w // FRAME_W,
     frame = 1,
     anim_t = 0,
@@ -51,7 +55,7 @@ local function update_actor(actor, dt, left, right, up, down)
   if dx ~= 0 then actor.flip_x = dx < 0 end
 
   actor.x = util.clamp(actor.x + dx * actor.speed * dt, 0, neko.GAME_W - DISPLAY_SIZE)
-  actor.y = util.clamp(actor.y + dy * actor.speed * dt, 0, 90 - DISPLAY_SIZE)
+  actor.y = util.clamp(actor.y + dy * actor.speed * dt, 0, PLAY_AREA_H - DISPLAY_SIZE)
 
   if dx ~= 0 or dy ~= 0 then
     actor.anim_t = actor.anim_t + dt

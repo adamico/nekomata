@@ -3,7 +3,7 @@
 -- (`just example debug`), in the order each key was first set. F5
 -- (reset) clears them; saving the file (live reload) keeps them.
 
-local R = 4
+local BALL_RADIUS = 4
 
 function _config()
   return { name = "debug overlay" }
@@ -23,15 +23,15 @@ function _update(dt)
   State.x = State.x + State.vx * dt
   State.y = State.y + State.vy * dt
 
-  local max_x = neko.GAME_W - R
-  local max_y = neko.GAME_H - R
-  if State.x < R or State.x > max_x then
-    State.x = util.clamp(State.x, R, max_x)
+  local max_x = neko.GAME_W - BALL_RADIUS
+  local max_y = neko.GAME_H - BALL_RADIUS
+  if State.x < BALL_RADIUS or State.x > max_x then
+    State.x = util.clamp(State.x, BALL_RADIUS, max_x)
     State.vx = -State.vx
     State.bounces = State.bounces + 1
   end
-  if State.y < R or State.y > max_y then
-    State.y = util.clamp(State.y, R, max_y)
+  if State.y < BALL_RADIUS or State.y > max_y then
+    State.y = util.clamp(State.y, BALL_RADIUS, max_y)
     State.vy = -State.vy
     State.bounces = State.bounces + 1
   end
@@ -45,5 +45,5 @@ end
 function _draw(_dt)
   gfx.clear(gfx.COLOR_BLACK)
   gfx.text("Press ` for the debug overlay", 4, neko.GAME_H - 12, gfx.COLOR_WHITE)
-  gfx.circ_fill(State.x, State.y, R, gfx.COLOR_PINK)
+  gfx.circ_fill(State.x, State.y, BALL_RADIUS, gfx.COLOR_PINK)
 end
