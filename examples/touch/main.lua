@@ -1,10 +1,25 @@
--- Raw touch points. Run the web build on a phone or tablet, or in
--- Chromium with DevTools touch emulation: each finger gets a numbered
--- ring that keeps its number until the finger lifts. Native desktop
--- reports no touch points.
+-- Raw touch points and the touch overlay. Run the web build on a phone
+-- or tablet, or in Chromium with DevTools touch emulation: each finger
+-- gets a numbered ring that keeps its number until the finger lifts.
+-- The first touch reveals on-screen buttons (default look, no art
+-- needed) that move the player dot like a gamepad would. Fingers on the
+-- buttons don't show up as touch points. Native desktop reports no
+-- touch points and never shows the buttons; the keyboard still moves
+-- the player dot.
 
 function _config()
-  return { name = "Touch" }
+  return {
+    name = "Touch",
+    touch_buttons = {
+      input.LEFT,
+      input.RIGHT,
+      input.UP,
+      input.DOWN,
+      input.BTN1,
+      input.BTN2,
+      input.BTN3,
+    },
+  }
 end
 
 -- One color per touch index, so a finger keeps its color too.
@@ -22,12 +37,20 @@ local TOUCH_COLORS = {
 -- How long a burst ring stays on screen after a press or lift.
 local RING_LIFE = 0.4
 
+-- Player dot speed in pixels per second.
+local SPEED = 60
+
+local BUTTONS = { "BTN1", "BTN2", "BTN3" }
+
 function _init()
   State = {
     -- Expanding rings marking where fingers landed and lifted.
     rings = {},
     presses = 0,
     mouse_presses = 0,
+    player = { x = neko.GAME_W / 2, y = neko.GAME_H / 2 },
+    -- Last face button pressed, through keys, pad or the overlay.
+    last_button = "none",
   }
 end
 
@@ -48,7 +71,30 @@ function _update(dt)
     end
   end
 
-  -- A tap still counts as a mouse press on the web.
+  -- Overlay buttons read like any other input action.
+  local player = State.player
+  if input.held(input.LEFT) then
+    player.x = player.x - SPEED * dt
+  end
+  if input.held(input.RIGHT) then
+    player.x = player.x + SPEED * dt
+  end
+  if input.held(input.UP) then
+    player.y = player.y - SPEED * dt
+  end
+  if input.held(input.DOWN) then
+    player.y = player.y + SPEED * dt
+  end
+  player.x = math.max(0, math.min(neko.GAME_W, player.x))
+  player.y = math.max(0, math.min(neko.GAME_H, player.y))
+  for i, name in ipairs(BUTTONS) do
+    if input.pressed(input["BTN" .. i]) then
+      State.last_button = name
+      add_ring(player.x, player.y, gfx.COLOR_YELLOW)
+    end
+  end
+
+  -- A tap outside the overlay still counts as a mouse press on the web.
   if input.mouse_pressed(input.MOUSE_LEFT) then
     State.mouse_presses = State.mouse_presses + 1
   end
@@ -64,6 +110,8 @@ end
 
 function _draw(_dt)
   gfx.clear(gfx.COLOR_DARK_BLUE)
+
+  gfx.circ_fill(State.player.x, State.player.y, 5, gfx.COLOR_PEACH)
 
   for _, r in ipairs(State.rings) do
     gfx.circ(r.x, r.y, 6 + r.t * 40, r.color)
@@ -83,4 +131,5 @@ function _draw(_dt)
   gfx.text("Fingers down: " .. down, 4, 14, gfx.COLOR_LIGHT_GRAY)
   gfx.text("Touch presses: " .. State.presses, 4, 24, gfx.COLOR_LIGHT_GRAY)
   gfx.text("Mouse presses: " .. State.mouse_presses, 4, 34, gfx.COLOR_LIGHT_GRAY)
+  gfx.text("Last button: " .. State.last_button, 4, 44, gfx.COLOR_LIGHT_GRAY)
 end
