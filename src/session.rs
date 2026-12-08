@@ -4287,6 +4287,38 @@ mod tests {
     }
 
     #[test]
+    fn debug_rejects_a_non_string_key_with_a_catchable_lua_error() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init()
+              SetOk, SetErr = pcall(neko.debug.set, nil, 1)
+              GetOk, GetErr = pcall(neko.debug.get, 5)
+              neko.debug.set("bare")
+              Bare = neko.debug.get("bare")
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, true, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        let (set_ok, set_err, get_ok, get_err, bare): (bool, String, bool, String, String) = game
+            .lua
+            .load("return SetOk, SetErr, GetOk, GetErr, Bare")
+            .eval()
+            .unwrap();
+        assert!(!set_ok && !get_ok);
+        assert!(
+            set_err.contains("bad argument #1 to 'neko.debug.set' (string expected, got nil)"),
+            "got: {set_err}"
+        );
+        assert!(
+            get_err.contains("bad argument #1 to 'neko.debug.get' (string expected, got number)"),
+            "got: {get_err}"
+        );
+        assert_eq!(bare, "nil", "a missing value still sets the row to nil");
+    }
+
+    #[test]
     fn reset_clears_debug_rows_and_keeps_neko_debug() {
         let vfs = project(&[(
             "main.lua",

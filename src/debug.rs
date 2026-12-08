@@ -1,6 +1,7 @@
 //! The **debug overlay**: the frame rate plus the named values a game
 //! sets with `neko.debug.set(key, value)`.
 
+use crate::api::wrap;
 use mlua::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -17,19 +18,20 @@ pub fn register_api(lua: &Lua, store: &DebugStore) -> LuaResult<()> {
     let table = lua.create_table()?;
 
     let rows = store.clone();
+    let set = lua.create_function(move |_, (key, value): (String, LuaValue)| {
+        rows.borrow_mut().set(&key, crate::api::text_arg(&value));
+        Ok(())
+    })?;
+    // `value` is optional so `set(key)` records nil, as `set(key, nil)` does.
     table.set(
         "set",
-        lua.create_function(move |_, (key, value): (String, LuaValue)| {
-            rows.borrow_mut().set(&key, crate::api::text_arg(&value));
-            Ok(())
-        })?,
+        wrap(lua, set, "neko.debug.set", &["string", "any?"])?,
     )?;
 
     let rows = store.clone();
-    table.set(
-        "get",
-        lua.create_function(move |_, key: String| Ok(rows.borrow().get(&key).map(str::to_string)))?,
-    )?;
+    let get =
+        lua.create_function(move |_, key: String| Ok(rows.borrow().get(&key).map(str::to_string)))?;
+    table.set("get", wrap(lua, get, "neko.debug.get", &["string"])?)?;
 
     neko.set("debug", table)
 }
