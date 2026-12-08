@@ -99,15 +99,19 @@ and `cli/` behind a `lib.rs`, and it is licensed under the Unlicense.
   the same with LuaJIT and FFI writes into the draw buffer about 570k.
   Batching is worth about 4x, and LuaJIT adds about another 4x, almost all
   of it from running the game's own Lua faster. Details are on #46.
-- **Lua 5.5 stays the only Lua.** LuaJIT's gain doesn't reach the web
-  build, would make games behave differently per platform (Lua 5.1
-  semantics, no integers, no `string.pack`), and adds a second build
-  flavor and a vendored JIT to maintain. Batching gives the same order of
-  gain on every target, and 141k sprites on a 320×180 canvas is beyond
-  what a pixel-art game draws.
+- **Lua 5.5 stays the only Lua; slow loops move into Rust.** A JIT speeds
+  up all Lua code by a constant factor, and every game pays the full cost:
+  Lua 5.1 semantics (no integers, no `string.pack`), a second build
+  flavor and a vendored JIT to maintain, and no gain on the web build.
+  A game that runs short on logic almost always has one hot loop
+  (particles, bullets, crowd movement, tile collision). A focused engine
+  feature that runs that loop in Rust removes its Lua cost entirely,
+  works on every target, and leaves the language alone. Batching applies
+  the same idea to drawing, and 141k sprites on a 320×180 canvas is
+  already beyond what a pixel-art game draws.
 - **When to reconsider.** A benchmark ratio is not the trigger, because
-  the remaining gap is the speed of Lua code, which only a JIT closes. The
-  question reopens only when a real game still misses its frame budget
-  after batching and performance work (batch 3) has landed. Even then, a
-  focused engine feature that runs the hot loop in Rust (for example
-  particles) is weighed first.
+  the remaining gap is the speed of Lua code, which only a JIT closes.
+  When a real game misses its frame budget after batching and
+  performance work (batch 3) has landed, the first answer is an engine
+  feature that moves its hot loop into Rust. LuaJIT comes back only if
+  such features demonstrably can't keep up.
