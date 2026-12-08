@@ -141,3 +141,36 @@ and `cli/` behind a `lib.rs`, and it is licensed under the Unlicense.
   `Based-on: rlyrvra/usagi <sha>` trailer and credits zeafy as co-author.
   `Ported-from:` stays reserved for code that came across, so
   `git log --grep "Ported-from"` keeps meaning that.
+
+## Amendment, 2026-12-08 (before batch 4)
+
+Batch 4 re-implements touch input from rlyrvra `72271a1` and `2eba315`
+(tracked on #66) with `Based-on:` trailers. Some of rlyrvra's behaviour
+is wrong or can't exist in nekomata, and some was changed on purpose:
+
+- **A touch point keeps its index until it lifts.** On the web, raylib
+  shifts the remaining fingers down a slot when one lifts, so rlyrvra's
+  held, pressed and released edges land on the wrong finger. The engine
+  follows each finger by raylib's id and gives it the lowest free 1-based
+  index. Because indices can have gaps, there is no `touch_count()`:
+  games loop `for i = 1, input.MAX_TOUCHES`. `MAX_TOUCHES` is 8, raylib's
+  limit in our build, not rlyrvra's 10.
+- **A lifted finger still reports where it lifted** on the frame
+  `input.touch_released(i)` is true. rlyrvra returns `nil` there.
+- **No `START` action.** nekomata has seven actions, so rlyrvra's
+  BTN4–6 have nothing to map to, and pausing belongs to the engine. The
+  touch overlay gets a built-in pause button that games can't read.
+- **The touch overlay** is a `_config()` list of actions
+  (`touch_buttons`, per ADR 0008). It stays hidden until the first real
+  touch, which is rlyrvra's later `"detect"` policy and the only
+  behaviour here. The engine draws default buttons in a fixed layout in
+  window pixels, and an image named `touch_<ACTION>` replaces one. A
+  finger that lands on a button belongs to the overlay: it isn't a raw
+  touch point or a mouse press. Overlay buttons drive the pause menu and
+  aren't remappable. `touch_scale`, `touch_opacity` and custom positions
+  are left out until a game needs them.
+- **Kept as in rlyrvra:** a web tap still counts as a mouse press,
+  `touch-action: none` in the web shell, and the pause-exit input
+  swallow covers touch. Native desktop reports no touch points, and
+  there is no mouse-as-touch emulation. Taps shorter than one frame are
+  missed.
