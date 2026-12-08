@@ -1083,6 +1083,8 @@ struct EngineLink {
     shader: Rc<std::cell::RefCell<ShaderManager>>,
     effects: Rc<std::cell::RefCell<Effects>>,
     menu_items: crate::menu_items::MenuItemStore,
+    /// Rows `neko.debug.set` writes and the **debug overlay** draws.
+    debug: crate::debug::DebugStore,
     fullscreen: Rc<std::cell::Cell<bool>>,
     quit_requested: Rc<std::cell::Cell<bool>>,
     /// Image names and sizes behind `gfx.img_size` / `gfx.has_img`.
@@ -1105,6 +1107,7 @@ impl EngineLink {
             shader: Rc::new(std::cell::RefCell::new(ShaderManager::new())),
             effects: Rc::new(std::cell::RefCell::new(Effects::new())),
             menu_items: crate::menu_items::new_store(),
+            debug: crate::debug::DebugStore::default(),
             fullscreen: Rc::new(std::cell::Cell::new(false)),
             quit_requested: Rc::new(std::cell::Cell::new(false)),
             images: Rc::default(),
@@ -1200,9 +1203,10 @@ fn build_game(
 /// **Reset**: throws away the game's Lua state and builds a fresh one
 /// through `build_game` against the same engine `link`, so no global,
 /// loaded module or upvalue from the previous run survives. Menu items
-/// registered on `old` and running effects are cleared first, so the new
-/// `_init` starts from a clean slate (and can start its own effects), and
-/// the pause menu is closed so the fresh run isn't paused behind it.
+/// registered on `old`, running effects and **debug overlay** rows are
+/// cleared first, so the new `_init` starts from a clean slate (and can
+/// start its own effects), and the pause menu is closed so the fresh run
+/// isn't paused behind it.
 /// Everything behind `link` (input, save id, audio, shader) carries over.
 fn reset_game_lua(
     pause: &mut PauseMenu,
@@ -1213,6 +1217,7 @@ fn reset_game_lua(
 ) -> crate::Result<GameLua> {
     pause.close();
     link.effects.borrow_mut().reset();
+    link.debug.borrow_mut().clear();
     crate::menu_items::drain_into_lua(&link.menu_items, old);
     build_game(vfs, dev, move |_| Ok(link))
 }
@@ -1238,6 +1243,7 @@ fn register_engine_apis(lua: &Lua, link: &EngineLink, config: &Config) -> crate:
     register_shader_api(lua, &link.shader).map_err(ctx("gfx.shader_* API"))?;
     register_effect_api(lua, &link.effects).map_err(ctx("effect.* API"))?;
     crate::menu_items::register_api(lua, &link.menu_items).map_err(ctx("neko.menu_item"))?;
+    crate::debug::register_api(lua, &link.debug).map_err(ctx("neko.debug"))?;
     register_fullscreen_api(lua, &link.fullscreen).map_err(ctx("neko.toggle_fullscreen"))?;
     register_quit_api(lua, &link.quit_requested).map_err(ctx("neko.quit"))?;
     register_image_api(lua, &link.images).map_err(ctx("gfx.img* API"))?;
@@ -1386,7 +1392,11 @@ struct Session {
     /// detection. None when the project has no palette.png (or the
     /// backend has no mtimes, e.g. bundled games).
     palette_mtime: Option<SystemTime>,
-    show_fps: bool,
+    /// Whether the **debug overlay** is showing (toggled with backtick).
+    show_debug: bool,
+    /// Rows for the **debug overlay**, shared with `neko.debug`. Cleared
+    /// on **reset**, kept across **live reload**.
+    debug: crate::debug::DebugStore,
     /// One-shot guard for the display/scaling diagnostic, logged on an
     /// early frame (once the window size settles) rather than during setup.
     display_logged: bool,
@@ -1396,6 +1406,11 @@ struct Session {
     /// `neko.elapsed` Lua field at the start of each frame, before
     /// `_update`. f64 to avoid f32 precision drift over hour-long runs.
     elapsed: f64,
+
+    /// Real time (raylib's clock, unaffected by hitstop, slow-mo or
+    /// pause) of the last keyboard reset; `None` until the first one.
+    /// Feeds the [`crate::reset_debounce`] gate.
+    last_manual_reset_at: Option<f64>,
 
     /// Engine-level juice state (hitstop, screen shake, flash, slow_mo)
     /// driven by the `effect.*` Lua API. Decayed once per frame in
@@ -1567,6 +1582,7 @@ impl Session {
             shader,
             effects,
             menu_items,
+            debug,
             fullscreen: fullscreen_state,
             quit_requested: lua_quit_requested,
             images,
@@ -1598,10 +1614,12 @@ impl Session {
             last_modified,
             last_data_mtime,
             palette_mtime,
-            show_fps: false,
+            show_debug: false,
+            debug,
             display_logged: false,
             config,
             elapsed: 0.0,
+            last_manual_reset_at: None,
             effects,
             last_clear: std::cell::Cell::new(0),
             pause: PauseMenu::new(),
@@ -1919,6 +1937,7 @@ impl Boot {
             shader: Rc::new(std::cell::RefCell::new(ShaderManager::new())),
             effects: Rc::new(std::cell::RefCell::new(Effects::new())),
             menu_items: crate::menu_items::new_store(),
+            debug: crate::debug::DebugStore::default(),
             fullscreen: Rc::new(std::cell::Cell::new(settings.fullscreen)),
             quit_requested: Rc::new(std::cell::Cell::new(false)),
             images: Rc::default(),
@@ -2303,6 +2322,7 @@ impl Session {
             shader: Rc::clone(&self.shader),
             effects: Rc::clone(&self.effects),
             menu_items: Rc::clone(&self.menu_items),
+            debug: Rc::clone(&self.debug),
             fullscreen: Rc::clone(&self.fullscreen_state),
             quit_requested: Rc::clone(&self.lua_quit_requested),
             images: Rc::clone(&self.images),
@@ -2441,9 +2461,9 @@ impl Session {
             self.toggle_fullscreen();
         }
 
-        // ~ toggles the FPS overlay.
+        // ` toggles the debug overlay.
         if self.rl.is_key_pressed(KeyboardKey::KEY_GRAVE) {
-            self.show_fps = !self.show_fps;
+            self.show_debug = !self.show_debug;
         }
 
         // F5 / Ctrl+R / Cmd+R run _init() to wipe game state. Always
@@ -2459,7 +2479,11 @@ impl Session {
         let reset = self.rl.is_key_pressed(KeyboardKey::KEY_F5)
             || (self.rl.is_key_pressed(KeyboardKey::KEY_R) && (ctrl_held || super_held));
         if reset {
-            self.reset_game();
+            let now = self.rl.get_time();
+            if crate::reset_debounce::allows(self.last_manual_reset_at, now) {
+                self.last_manual_reset_at = Some(now);
+                self.reset_game();
+            }
         }
 
         // Shift + Esc quits in dev builds
@@ -2675,7 +2699,9 @@ impl Session {
             user_font,
             draw,
             last_error,
-            show_fps,
+            show_debug,
+            debug,
+            dev,
             last_clear,
             screen_px_used,
             ..
@@ -3407,15 +3433,20 @@ impl Session {
             c.a = alpha;
             d_rt.draw_rectangle(0, 0, res.w as i32, res.h as i32, c);
         }
-        if *show_fps {
-            d_rt.draw_text_ex(
-                font,
-                &format!("FPS: {}", fps),
-                Vector2::new(0.0, 0.0),
-                crate::font::MONOGRAM_SIZE as f32,
-                0.0,
-                Color::GREEN,
-            );
+        if *show_debug {
+            // Always the engine font, so a custom font can't break the layout.
+            let font: &Font = font;
+            let size = crate::font::MONOGRAM_SIZE as f32;
+            for (i, line) in debug.borrow().overlay_lines(fps, *dev).iter().enumerate() {
+                d_rt.draw_text_ex(
+                    font,
+                    line,
+                    Vector2::new(0.0, i as f32 * size),
+                    size,
+                    0.0,
+                    Color::GREEN,
+                );
+            }
         }
         end_rt_blend();
     }
@@ -4046,7 +4077,7 @@ mod tests {
                 "input.pressed", "music.play", "synth.sfx", "pattern.play",
                 "effect.flash", "neko.menu_item", "neko.save", "neko.load",
                 "neko.read_json", "neko.measure_text", "neko.toggle_fullscreen",
-                "neko.quit", "util.clamp",
+                "neko.quit", "neko.debug.set", "neko.debug.get", "util.clamp",
               }) do has(p) end
             end
             "#,
@@ -4054,7 +4085,7 @@ mod tests {
         let game = build_game(&vfs, false, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         let present: Vec<String> = game.lua.load("return Present").eval().unwrap();
-        assert_eq!(present.len(), 22, "missing from _init: {present:?}");
+        assert_eq!(present.len(), 24, "missing from _init: {present:?}");
     }
 
     #[test]
@@ -4197,6 +4228,71 @@ mod tests {
         let game = build_game(&vfs, true, headless_link).unwrap();
         let dev: bool = game.lua.load("return neko.IS_DEV").eval().unwrap();
         assert!(dev);
+    }
+
+    #[test]
+    fn debug_set_and_get_turn_any_value_into_text_like_gfx_text() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init()
+              neko.debug.set("s", "hi")
+              neko.debug.set("i", 42)
+              neko.debug.set("f", 1.5)
+              neko.debug.set("b", false)
+              neko.debug.set("n", nil)
+              Got = {
+                neko.debug.get("s"), neko.debug.get("i"), neko.debug.get("f"),
+                neko.debug.get("b"), neko.debug.get("n"),
+              }
+              Unknown = neko.debug.get("missing")
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, true, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        let got: Vec<String> = game.lua.load("return Got").eval().unwrap();
+        assert_eq!(got, vec!["hi", "42", "1.5", "false", "nil"]);
+        let unknown: LuaValue = game.lua.load("return Unknown").eval().unwrap();
+        assert!(
+            unknown.is_nil(),
+            "unknown key reads as nil, got {unknown:?}"
+        );
+    }
+
+    #[test]
+    fn reset_clears_debug_rows_and_keeps_neko_debug() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init()
+              HasDebug = neko.debug ~= nil
+              Leftover = neko.debug.get("x")
+              neko.debug.set("y", 2)
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, true, headless_link).unwrap();
+        game.lua.load(r#"neko.debug.set("x", 1)"#).exec().unwrap();
+
+        let game = reset_game_lua(
+            &mut PauseMenu::new(),
+            &game.lua,
+            &vfs,
+            true,
+            game.link.clone(),
+        )
+        .unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        let (at_load, leftover): (bool, LuaValue) =
+            game.lua.load("return HasDebug, Leftover").eval().unwrap();
+        assert!(at_load, "neko.debug is there for _init after reset");
+        assert!(leftover.is_nil(), "rows from the old run survive");
+        assert_eq!(
+            game.link.debug.borrow().overlay_lines(60, true),
+            vec!["FPS: 60", "y: 2"],
+            "only rows the new run set are drawn"
+        );
     }
 
     #[test]

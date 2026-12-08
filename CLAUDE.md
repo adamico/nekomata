@@ -23,7 +23,6 @@ Tasks run through `just` (see `justfile`):
 - `just example <name>` — run an example in dev mode (live-reload). Flat file (`hello_nekomata`) or directory with `main.lua` (`spr`). `just examples` runs them all.
 - `just run` — runs `examples/hello_nekomata.lua` in dev mode.
 - `just tools [path]` — open the in-engine tools window (tilepicker, jukebox, save inspector, palette, etc.).
-- `just loveify` — regenerate `examples/loveify/notetris/` after editing notetris or the Love shim.
 - `just cat-art` — regenerate the cat pixel art (`assets/icon.png`, `docs/images/card-logo.png`, example sprite tiles) from `scripts/gen_cat_art.py` (needs Pillow).
 - `just licenses` — regenerate `THIRD_PARTY_LICENSES.md` (needs `cargo-about`). Done at release prep; CI does not check it.
 - `just changelog` — regenerate `CHANGELOG.md` from Conventional Commits since the fork point (needs `git-cliff`, full history + tags); `just ok` and CI fail if it drifts.
@@ -35,7 +34,7 @@ Web (wasm) build, `target_os = "emscripten"`, needs `emcc` on PATH:
 - `just serve-web` — serve `target/web/` on :3535.
 
 CLI subcommands (`src/main.rs` `Command` enum): `run`, `dev`, `init`, `tools`,
-`templates {list,clear}`, `export`, `update`, `loveify`.
+`templates {list,clear}`, `export`, `update`, `refresh`, `font`.
 
 ## Architecture
 
@@ -50,7 +49,7 @@ The Rust source is flat under `src/` with a few subdirs. Key modules:
 - `pause/` + `menu_items.rs` — built-in pause menu (settings, input config) and Lua-registered custom menu items (`neko.menu_item`).
 - `save.rs` / `settings.rs` / `game_id.rs` — per-game persistence. `game_id` namespaces save data across every target (native data dir, web localStorage, macOS CFBundleIdentifier).
 - `tools/` — in-engine dev tools (tilepicker, jukebox, save_inspector, color_palette). Native-only (`not(target_os = "emscripten")`).
-- `capture.rs`, `loveify.rs`, `font_bake.rs`, `macos_app.rs`, `icon.rs` — native-only utilities (gated off web).
+- `capture.rs`, `font_bake.rs`, `macos_app.rs`, `icon.rs` — native-only utilities (gated off web).
 
 `runtime/nekomata.lua` + `runtime/util.lua` are Lua shipped into every game.
 
@@ -59,7 +58,7 @@ The Rust source is flat under `src/` with a few subdirs. Key modules:
 Web (`target_os = "emscripten"`) is a real build target and a frequent source of
 breakage. Anything filesystem-, CLI-, or native-toolchain-bound is gated with
 `#[cfg(not(target_os = "emscripten"))]` (export, templates, tools, capture,
-loveify, font bake). Export-only deps are gated in `Cargo.toml` to keep the wasm
+font bake). Export-only deps are gated in `Cargo.toml` to keep the wasm
 build green (e.g. `ureq`/`ring` don't build for wasm). When adding deps or
 modules, consider whether they compile on wasm.
 
