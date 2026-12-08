@@ -89,3 +89,25 @@ and `cli/` behind a `lib.rs`, and it is licensed under the Unlicense.
   co-author.
 - **loveify is removed, following upstream (`14219b0`).** nekomata no
   longer ships the `loveify` command, the Love shim, or its examples.
+
+## Amendment, 2026-12-08 (LuaJIT measured)
+
+- **Measured.** On one machine (Ryzen AI 9 HX 370 / Radeon 890M, release
+  builds, 60 Hz), the highest sprite count whose average frame time stays
+  within budget is: nekomata with one `gfx.spr` per sprite (catmark) about
+  35k; rlyrvra/usagi v2.2.6 on Lua 5.5 with batched drawing about 141k;
+  the same with LuaJIT and FFI writes into the draw buffer about 570k.
+  Batching is worth about 4x, and LuaJIT adds about another 4x, almost all
+  of it from running the game's own Lua faster. Details are on #46.
+- **Lua 5.5 stays the only Lua.** LuaJIT's gain doesn't reach the web
+  build, would make games behave differently per platform (Lua 5.1
+  semantics, no integers, no `string.pack`), and adds a second build
+  flavor and a vendored JIT to maintain. Batching gives the same order of
+  gain on every target, and 141k sprites on a 320×180 canvas is beyond
+  what a pixel-art game draws.
+- **When to reconsider.** A benchmark ratio is not the trigger, because
+  the remaining gap is the speed of Lua code, which only a JIT closes. The
+  question reopens only when a real game still misses its frame budget
+  after batching and performance work (batch 3) has landed. Even then, a
+  focused engine feature that runs the hot loop in Rust (for example
+  particles) is weighed first.
