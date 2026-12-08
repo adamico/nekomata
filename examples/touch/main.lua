@@ -40,6 +40,7 @@ local RING_LIFE = 0.4
 -- Player dot speed in pixels per second.
 local SPEED = 60
 
+-- Face buttons by their `input` field name, also shown as the last pressed.
 local BUTTONS = { "BTN1", "BTN2", "BTN3" }
 
 function _init()
@@ -87,8 +88,8 @@ function _update(dt)
   end
   player.x = math.max(0, math.min(neko.GAME_W, player.x))
   player.y = math.max(0, math.min(neko.GAME_H, player.y))
-  for i, name in ipairs(BUTTONS) do
-    if input.pressed(input["BTN" .. i]) then
+  for _, name in ipairs(BUTTONS) do
+    if input.pressed(input[name]) then
       State.last_button = name
       add_ring(player.x, player.y, gfx.COLOR_YELLOW)
     end
