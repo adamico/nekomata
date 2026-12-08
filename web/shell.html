@@ -151,6 +151,30 @@
       let runtimeReady = false;
       let started = false;
 
+      // Kick off the bundle download immediately, in parallel with the
+      // runtime's wasm download + compile, rather than waiting for the
+      // click. The click handler still owns writing the bytes into the
+      // virtual FS, so this only overlaps the two network fetches; it
+      // doesn't start the game early. A failed prefetch clears itself so
+      // clicking again retries instead of replaying the cached rejection.
+      let bundlePromise = null;
+      function fetchBundle() {
+        if (bundlePromise) return bundlePromise;
+        bundlePromise = fetch(bundleUrl).then(async (res) => {
+          if (!res.ok) {
+            throw new Error(
+              `${bundleUrl}: HTTP ${res.status} ${res.statusText}`,
+            );
+          }
+          return new Uint8Array(await res.arrayBuffer());
+        });
+        bundlePromise.catch(() => {
+          bundlePromise = null;
+        });
+        return bundlePromise;
+      }
+      fetchBundle();
+
       var Module = {
         canvas: document.getElementById("canvas"),
         // Don't auto-run main(); we drive it from the click handler so the
@@ -180,13 +204,7 @@
         startBtn.textContent = "Loading game…";
 
         try {
-          const res = await fetch(bundleUrl);
-          if (!res.ok) {
-            throw new Error(
-              `${bundleUrl}: HTTP ${res.status} ${res.statusText}`,
-            );
-          }
-          const bytes = new Uint8Array(await res.arrayBuffer());
+          const bytes = await fetchBundle();
           Module.FS.writeFile("/game.neko", bytes);
         } catch (e) {
           console.error("nekomata: bundle fetch failed", e);

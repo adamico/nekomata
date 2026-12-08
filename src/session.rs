@@ -4,8 +4,8 @@
 //! State lives on a `Session` struct so we can drive frames identically on
 //! native (a `while session.frame() {}` loop) and on emscripten (handing
 //! the struct to `emscripten_set_main_loop_arg`, which yields to the
-//! browser between frames). Avoiding a blocking native loop on emscripten
-//! is what lets us drop ASYNCIFY entirely.
+//! browser between frames). ASYNCIFY is linked only for miniaudio's
+//! one-time WebAudio init, never for frame pacing.
 
 use crate::api::{record_err, register_data_api, register_shader_api, setup_api, wrap};
 use crate::assets::{
@@ -1630,7 +1630,10 @@ impl Boot {
         // `emscripten_set_main_loop_arg` at requestAnimationFrame rate
         // (60 Hz on most monitors). Don't call `set_target_fps`: raylib's
         // implementation uses `emscripten_sleep` for the pacing wait,
-        // which requires ASYNCIFY (we deliberately don't link with it).
+        // which would park the wasm inside the frame callback (the same
+        // trap as `WindowShouldClose`; see `frame`). ASYNCIFY is linked
+        // only for miniaudio's one-time WebAudio init, not for per-frame
+        // pacing.
         #[cfg(not(target_os = "emscripten"))]
         rl.set_target_fps(60);
         // Don't let resizing shrink the window below the game's native
@@ -1767,7 +1770,21 @@ impl Session {
     /// Runs a single frame. Returns false when the user has closed the
     /// window (only meaningful on native — browsers handle close themselves).
     fn frame(&mut self) -> bool {
-        if self.rl.window_should_close() || self.should_quit || self.lua_quit_requested.get() {
+        // Do NOT call `WindowShouldClose` on emscripten: raylib's web
+        // backend implements it as `emscripten_sleep(12); return false;`.
+        // That parks the wasm for 12 ms every frame, which burns most of a
+        // 60 Hz frame budget and adds a frame of input latency. It also
+        // makes `frame` an ancestor of a suspending import, so Asyncify
+        // has to instrument this entry path. The browser owns the window
+        // lifecycle and `emscripten_set_main_loop_arg` already yields
+        // between frames, so the call carries no information on web.
+        // Quit requests still flow through the explicit flags below.
+        #[cfg(not(target_os = "emscripten"))]
+        let window_closed = self.rl.window_should_close();
+        #[cfg(target_os = "emscripten")]
+        let window_closed = false;
+
+        if window_closed || self.should_quit || self.lua_quit_requested.get() {
             return false;
         }
 
@@ -1785,7 +1802,16 @@ impl Session {
 
         let dt = crate::frame_dt::clamp(self.rl.get_frame_time());
         if self.config.pause_menu {
-            let menu_labels = crate::menu_items::snapshot_labels(&self.menu_items);
+            // The labels are only read while the overlay is open (see
+            // `PauseMenu::update_with`, which returns early when closed),
+            // so skip the per-frame Vec + String clones during gameplay.
+            // On the frame the menu opens, `draw_paused` snapshots them
+            // itself.
+            let menu_labels = if self.pause.open {
+                crate::menu_items::snapshot_labels(&self.menu_items)
+            } else {
+                Vec::new()
+            };
             let pause_action = self.pause.update(
                 &mut self.rl,
                 crate::pause::PauseFrame {
