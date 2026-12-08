@@ -20,6 +20,7 @@ mod audio_engine;
 mod bundle;
 mod cli;
 mod config;
+mod debug;
 mod diag;
 mod effect;
 mod error;

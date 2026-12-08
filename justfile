@@ -224,6 +224,7 @@ examples:
     just example keyboard
     just example util
     just example effect
+    just example debug
     just example resolution/vertical
     just example resolution/high_res
     just example custom_sprite_size

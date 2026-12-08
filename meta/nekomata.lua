@@ -846,6 +846,26 @@ function neko.is_fullscreen() end
 ---menu shouldn't offer a quit option there.
 function neko.quit() end
 
+---Named values shown live in the debug overlay. The backtick key
+---toggles the overlay, which shows the frame rate and, in dev mode
+---only, one row per key in the order each key was first set. Rows
+---clear on reset (F5) and survive live reload.
+---@class Nekomata.Debug
+neko.debug = {}
+
+---Sets the row for `key`, adding it at the bottom the first time.
+---`value` is turned into text the same way `gfx.text` does it, so
+---numbers, booleans and nil need no `tostring`. Works in shipped games
+---too; the rows just aren't drawn there.
+---@param key string
+---@param value any
+function neko.debug.set(key, value) end
+
+---Returns the text last set for `key`, or nil if it was never set.
+---@param key string
+---@return string?
+function neko.debug.get(key) end
+
 ---Config table returned by `_config()`. All fields optional except
 ---`game_id`, which is only required if you call `neko.save` /
 ---`neko.load`. Missing fields fall back to engine defaults.
