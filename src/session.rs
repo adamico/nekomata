@@ -4166,10 +4166,6 @@ mod tests {
         (buttons, err)
     }
 
-    const fn bit(action: u32) -> u32 {
-        1 << (action - 1)
-    }
-
     #[test]
     fn config_touch_buttons_reads_a_list_of_actions() {
         let (buttons, err) = touch_buttons_of(
@@ -4177,7 +4173,9 @@ mod tests {
         );
         assert_eq!(
             buttons,
-            bit(input::ACTION_LEFT) | bit(input::ACTION_RIGHT) | bit(input::ACTION_BTN1)
+            input::action_bit(input::ACTION_LEFT)
+                | input::action_bit(input::ACTION_RIGHT)
+                | input::action_bit(input::ACTION_BTN1)
         );
         assert!(err.is_none());
 
@@ -4203,7 +4201,10 @@ mod tests {
         let (buttons, err) = touch_buttons_of(
             "function _config() return { touch_buttons = { input.BTN2, input.BTN2, input.UP } } end",
         );
-        assert_eq!(buttons, bit(input::ACTION_BTN2) | bit(input::ACTION_UP));
+        assert_eq!(
+            buttons,
+            input::action_bit(input::ACTION_BTN2) | input::action_bit(input::ACTION_UP)
+        );
         assert!(err.is_none());
     }
 
@@ -4215,7 +4216,7 @@ mod tests {
             ));
             assert_eq!(
                 buttons,
-                bit(input::ACTION_BTN1) | bit(input::ACTION_DOWN),
+                input::action_bit(input::ACTION_BTN1) | input::action_bit(input::ACTION_DOWN),
                 "entry {bad}"
             );
             let msg = err.unwrap_or_else(|| panic!("entry {bad} should be reported"));

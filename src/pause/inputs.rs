@@ -13,7 +13,7 @@
 use super::ACTION_COUNT;
 use crate::input::{
     self, ACTION_BTN1, ACTION_BTN2, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
-    AxisEdgeTracker, polled_gamepad_slots,
+    AxisEdgeTracker, action_bit, polled_gamepad_slots,
 };
 use crate::keymap::Keymap;
 use crate::pad_map::{self, PadMap};
@@ -52,7 +52,7 @@ impl MenuInputs {
     /// keys. Overlay buttons aren't remappable, so this sits beside
     /// the keymap rather than going through it.
     pub(super) fn with_overlay(self, overlay: &OverlayPresses) -> Self {
-        let pressed = |a: u32| overlay.pressed & (1 << (a - 1)) != 0;
+        let pressed = |a: u32| overlay.pressed & action_bit(a) != 0;
         Self {
             up: self.up || pressed(ACTION_UP),
             down: self.down || pressed(ACTION_DOWN),

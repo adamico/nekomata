@@ -264,7 +264,7 @@ fn touch_buttons(tbl: &LuaTable, mut error_sink: Option<&mut Option<String>>) ->
         }
         .filter(|n| (1..=action_count).contains(n));
         match action {
-            Some(n) => buttons |= 1 << (n - 1),
+            Some(n) => buttons |= crate::input::action_bit(n as u32),
             None => report(format!(
                 "_config: touch_buttons[{}] is not an input action (input.LEFT … input.BTN3), skipped",
                 i + 1

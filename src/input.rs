@@ -26,6 +26,11 @@ pub const ACTION_BTN1: u32 = 5;
 pub const ACTION_BTN2: u32 = 6;
 pub const ACTION_BTN3: u32 = 7;
 
+/// `action`'s bit in an action bitmask (bit `i` = action `i + 1`).
+pub const fn action_bit(action: u32) -> u32 {
+    1 << (action - 1)
+}
+
 // Mouse button IDs. Values match raylib's `MouseButton` enum so we can
 // cast straight through; `setup_api` exposes them as `input.MOUSE_LEFT`
 // / `input.MOUSE_RIGHT` / `input.MOUSE_MIDDLE` on the Lua side.
@@ -2014,7 +2019,7 @@ mod tests {
     /// the swallow captures the press, the apply zeros it.
     #[test]
     fn input_swallow_captures_held_actions_and_zeros_them() {
-        let btn1_bit = 1u32 << (ACTION_BTN1 - 1);
+        let btn1_bit = action_bit(ACTION_BTN1);
         let mut sampled = sampled_with(btn1_bit, 0);
         let mut swallow = InputSwallow::new();
         swallow.update(&sampled, true);
@@ -2028,7 +2033,7 @@ mod tests {
     /// and a fresh press registers as normal.
     #[test]
     fn input_swallow_drains_when_source_releases() {
-        let btn1_bit = 1u32 << (ACTION_BTN1 - 1);
+        let btn1_bit = action_bit(ACTION_BTN1);
         let sampled = sampled_with(btn1_bit, 0);
         let mut swallow = InputSwallow::new();
         swallow.update(&sampled, true);
@@ -2051,8 +2056,8 @@ mod tests {
     /// the menu is open.
     #[test]
     fn input_swallow_only_masks_currently_held_inputs() {
-        let btn1_bit = 1u32 << (ACTION_BTN1 - 1);
-        let left_bit = 1u32 << (ACTION_LEFT - 1);
+        let btn1_bit = action_bit(ACTION_BTN1);
+        let left_bit = action_bit(ACTION_LEFT);
         // Player holds BTN1 to close the menu; nothing else is down.
         let mut close_frame = sampled_with(btn1_bit, 0);
         let mut swallow = InputSwallow::new();
@@ -2149,9 +2154,9 @@ mod tests {
     /// `released` alongside keys and pads.
     #[test]
     fn overlay_presses_join_the_action_bits() {
-        let mut state = sampled_with(1 << (ACTION_LEFT - 1), 0);
-        let btn1 = 1 << (ACTION_BTN1 - 1);
-        let up = 1 << (ACTION_UP - 1);
+        let mut state = sampled_with(action_bit(ACTION_LEFT), 0);
+        let btn1 = action_bit(ACTION_BTN1);
+        let up = action_bit(ACTION_UP);
         state.apply_overlay(&overlay(btn1, btn1, up, 0));
         assert!(state.action_down(ACTION_LEFT));
         assert!(state.action_down(ACTION_BTN1) && state.action_pressed(ACTION_BTN1));
@@ -2193,7 +2198,7 @@ mod tests {
     /// like a gamepad button, because it is folded in first.
     #[test]
     fn input_swallow_masks_overlay_actions_held_at_close() {
-        let btn1 = 1 << (ACTION_BTN1 - 1);
+        let btn1 = action_bit(ACTION_BTN1);
         let mut swallow = InputSwallow::new();
         let mut closing = sampled_with(0, 0);
         closing.apply_overlay(&overlay(btn1, 0, 0, 0b1));
@@ -2257,7 +2262,7 @@ mod tests {
     /// up either. A fresh press on the very next frame reaches the game.
     #[test]
     fn input_swallow_hides_the_release_edge_of_swallowed_inputs() {
-        let btn1 = 1u32 << (ACTION_BTN1 - 1);
+        let btn1 = action_bit(ACTION_BTN1);
         let key = 0b100u128;
         let mut swallow = InputSwallow::new();
         swallow.update(&sampled_edges(btn1, key, HOLD), true);

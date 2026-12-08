@@ -9,6 +9,7 @@
 use crate::images::ImageTextures;
 use crate::input::{
     ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
+    action_bit,
 };
 use crate::touch::TouchFrame;
 use sola_raylib::prelude::*;
@@ -110,7 +111,7 @@ pub fn layout(window_w: f32, window_h: f32, actions: u32, pause: bool) -> Layout
     ];
     let mut buttons: Vec<_> = placed
         .into_iter()
-        .filter(|(a, _)| actions & (1 << (a - 1)) != 0)
+        .filter(|(a, _)| actions & action_bit(*a) != 0)
         .map(|(a, r)| (OverlayButton::Action(a), r))
         .collect();
     if pause && !buttons.is_empty() {
@@ -253,7 +254,7 @@ impl TouchOverlay {
             }
             if self.owned & bit != 0 && p.held {
                 match layout.button_at(p.pos) {
-                    Some(OverlayButton::Action(a)) => held |= 1 << (a - 1),
+                    Some(OverlayButton::Action(a)) => held |= action_bit(a),
                     Some(OverlayButton::Pause) => {
                         pause_held = true;
                         pause_landed |= p.pressed;
@@ -293,7 +294,7 @@ pub fn draw(
         let (name, down) = match *button {
             OverlayButton::Action(action) => (
                 crate::input::ACTION_NAMES[action as usize - 1],
-                held & (1 << (action - 1)) != 0,
+                held & action_bit(action) != 0,
             ),
             OverlayButton::Pause => ("PAUSE", pause_down),
         };
@@ -376,10 +377,6 @@ mod tests {
 
     const ALL: u32 = 0b111_1111;
 
-    fn bit(action: u32) -> u32 {
-        1 << (action - 1)
-    }
-
     fn actions_of(l: &Layout) -> Vec<u32> {
         l.buttons()
             .iter()
@@ -428,7 +425,7 @@ mod tests {
     #[test]
     fn the_pause_button_sits_top_centre_when_the_pause_menu_is_on() {
         for (w, h) in WINDOWS {
-            let l = layout(w, h, bit(ACTION_BTN1), true);
+            let l = layout(w, h, action_bit(ACTION_BTN1), true);
             let r = pause_rect(&l).unwrap_or_else(|| panic!("no pause button in {w}x{h}"));
             let (x, y) = centre(r);
             assert!((x - w / 2.0).abs() < 0.5, "pause not centred in {w}x{h}");
@@ -440,7 +437,7 @@ mod tests {
     #[test]
     fn there_is_no_pause_button_without_the_pause_menu_or_any_button() {
         assert_eq!(
-            pause_rect(&layout(1280.0, 720.0, bit(ACTION_BTN1), false)),
+            pause_rect(&layout(1280.0, 720.0, action_bit(ACTION_BTN1), false)),
             None
         );
         assert!(layout(1280.0, 720.0, 0, true).buttons().is_empty());
@@ -448,7 +445,12 @@ mod tests {
 
     #[test]
     fn only_the_listed_buttons_are_laid_out() {
-        let l = layout(1280.0, 720.0, bit(ACTION_LEFT) | bit(ACTION_BTN2), false);
+        let l = layout(
+            1280.0,
+            720.0,
+            action_bit(ACTION_LEFT) | action_bit(ACTION_BTN2),
+            false,
+        );
         let mut got = actions_of(&l);
         got.sort();
         assert_eq!(got, vec![ACTION_LEFT, ACTION_BTN2]);
@@ -513,7 +515,12 @@ mod tests {
     #[test]
     fn the_layout_is_fixed_whichever_buttons_are_listed() {
         let all = layout(844.0, 390.0, ALL, true);
-        let some = layout(844.0, 390.0, bit(ACTION_UP) | bit(ACTION_BTN3), true);
+        let some = layout(
+            844.0,
+            390.0,
+            action_bit(ACTION_UP) | action_bit(ACTION_BTN3),
+            true,
+        );
         assert_eq!(rect_of(&some, ACTION_UP), rect_of(&all, ACTION_UP));
         assert_eq!(rect_of(&some, ACTION_BTN3), rect_of(&all, ACTION_BTN3));
     }
@@ -590,7 +597,7 @@ mod tests {
         rig.frame(&[]);
         assert!(rig.overlay.visible());
         let p = rig.frame(&[(2, btn1)]);
-        assert_eq!(p.pressed, bit(ACTION_BTN1));
+        assert_eq!(p.pressed, action_bit(ACTION_BTN1));
     }
 
     #[test]
@@ -608,16 +615,22 @@ mod tests {
         let p = rig.frame(&[(5, btn2)]);
         assert_eq!(
             (p.held, p.pressed, p.released),
-            (bit(ACTION_BTN2), bit(ACTION_BTN2), 0)
+            (action_bit(ACTION_BTN2), action_bit(ACTION_BTN2), 0)
         );
         assert_eq!(p.owned, 0b1);
         let p = rig.frame(&[(5, btn2)]);
-        assert_eq!((p.held, p.pressed, p.released), (bit(ACTION_BTN2), 0, 0));
+        assert_eq!(
+            (p.held, p.pressed, p.released),
+            (action_bit(ACTION_BTN2), 0, 0)
+        );
         assert_eq!(p.owned, 0b1);
         // The lift frame: released, and the finger is still owned so
         // its release edge stays out of input.touch.
         let p = rig.frame(&[]);
-        assert_eq!((p.held, p.pressed, p.released), (0, 0, bit(ACTION_BTN2)));
+        assert_eq!(
+            (p.held, p.pressed, p.released),
+            (0, 0, action_bit(ACTION_BTN2))
+        );
         assert_eq!(p.owned, 0b1);
         assert_eq!(rig.frame(&[]), OverlayPresses::default());
     }
@@ -630,10 +643,14 @@ mod tests {
         let p = rig.frame(&[(1, up)]);
         assert_eq!(
             (p.held, p.pressed, p.released),
-            (bit(ACTION_UP), bit(ACTION_UP), bit(ACTION_LEFT))
+            (
+                action_bit(ACTION_UP),
+                action_bit(ACTION_UP),
+                action_bit(ACTION_LEFT)
+            )
         );
         let p = rig.frame(&[(1, right)]);
-        assert_eq!(p.held, bit(ACTION_RIGHT));
+        assert_eq!(p.held, action_bit(ACTION_RIGHT));
         assert_eq!(p.owned, 0b1);
     }
 
@@ -643,13 +660,13 @@ mod tests {
         let down = rig.at(ACTION_DOWN);
         rig.frame(&[(1, down)]);
         let p = rig.frame(&[(1, NOWHERE)]);
-        assert_eq!((p.held, p.released), (0, bit(ACTION_DOWN)));
+        assert_eq!((p.held, p.released), (0, action_bit(ACTION_DOWN)));
         assert_eq!(p.owned, 0b1);
         let p = rig.frame(&[(1, NOWHERE)]);
         assert_eq!(p.owned, 0b1);
         // Sliding back on presses again.
         let p = rig.frame(&[(1, down)]);
-        assert_eq!(p.pressed, bit(ACTION_DOWN));
+        assert_eq!(p.pressed, action_bit(ACTION_DOWN));
     }
 
     #[test]
@@ -672,11 +689,11 @@ mod tests {
         rig.frame(&[(1, left)]);
         let p = rig.frame(&[(1, left), (2, NOWHERE)]);
         assert_eq!(p.owned, 0b01);
-        assert_eq!(p.held, bit(ACTION_LEFT));
+        assert_eq!(p.held, action_bit(ACTION_LEFT));
         // The d-pad finger lifts; the game finger keeps index 2.
         let p = rig.frame(&[(2, NOWHERE)]);
         assert_eq!(p.owned, 0b01);
-        assert_eq!(p.released, bit(ACTION_LEFT));
+        assert_eq!(p.released, action_bit(ACTION_LEFT));
         let p = rig.frame(&[(2, NOWHERE), (3, left)]);
         assert_eq!(p.owned, 0b01, "the new d-pad finger takes index 1");
     }
@@ -726,11 +743,11 @@ mod tests {
         let btn1 = rig.at(ACTION_BTN1);
         rig.frame(&[(1, btn1)]);
         let p = rig.frame(&[(1, btn1), (2, btn1)]);
-        assert_eq!((p.held, p.pressed), (bit(ACTION_BTN1), 0));
+        assert_eq!((p.held, p.pressed), (action_bit(ACTION_BTN1), 0));
         let p = rig.frame(&[(2, btn1)]);
-        assert_eq!((p.held, p.released), (bit(ACTION_BTN1), 0));
+        assert_eq!((p.held, p.released), (action_bit(ACTION_BTN1), 0));
         let p = rig.frame(&[]);
-        assert_eq!(p.released, bit(ACTION_BTN1));
+        assert_eq!(p.released, action_bit(ACTION_BTN1));
     }
 
     /// The web's synthesised mouse follows the first finger down on an
