@@ -4454,7 +4454,7 @@ mod tests {
         );
         assert_eq!(
             nan_err,
-            "gfx.spr_batch: positions[2] is a string; expected a number"
+            "bad positions[2] to 'gfx.spr_batch' (number expected, got string)"
         );
         assert!(
             arg_err.contains("bad argument #2 to 'gfx.spr_batch' (table expected, got number)"),

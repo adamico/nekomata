@@ -43,7 +43,7 @@ pub fn points<'a>(
     }
     if let Some((i, v)) = values.iter().enumerate().find(|(_, v)| coord(v).is_none()) {
         return Err(format!(
-            "{name}: positions[{}] is a {}; expected a number",
+            "bad positions[{}] to '{name}' (number expected, got {})",
             i + 1,
             v.type_name()
         ));
@@ -130,7 +130,7 @@ mod tests {
         ];
         assert_eq!(
             pts(&values),
-            Err("gfx.spr_batch: positions[3] is a boolean; expected a number".to_string())
+            Err("bad positions[3] to 'gfx.spr_batch' (number expected, got boolean)".to_string())
         );
     }
 }
