@@ -17,6 +17,7 @@ use crate::input::{
 };
 use crate::keymap::Keymap;
 use crate::pad_map::{self, PadMap};
+use crate::touch_overlay::OverlayPresses;
 use sola_raylib::prelude::*;
 
 /// Per-frame navigation inputs for the menu. `toggle` (Esc / P /
@@ -43,6 +44,26 @@ pub(super) struct MenuInputs {
     /// like Esc (Esc is swallowed by web fullscreen), except in the
     /// capture views, where it undoes the last binding instead.
     pub backspace: bool,
+}
+
+impl MenuInputs {
+    /// Folds this frame's touch overlay presses in: the pause button
+    /// is the toggle, and the d-pad and BTN1/BTN2 navigate like their
+    /// keys. Overlay buttons aren't remappable, so this sits beside
+    /// the keymap rather than going through it.
+    pub(super) fn with_overlay(self, overlay: &OverlayPresses) -> Self {
+        let pressed = |a: u32| overlay.pressed & (1 << (a - 1)) != 0;
+        Self {
+            up: self.up || pressed(ACTION_UP),
+            down: self.down || pressed(ACTION_DOWN),
+            left: self.left || pressed(ACTION_LEFT),
+            right: self.right || pressed(ACTION_RIGHT),
+            btn1: self.btn1 || pressed(ACTION_BTN1),
+            btn2: self.btn2 || pressed(ACTION_BTN2),
+            toggle: self.toggle || overlay.pause_pressed,
+            ..self
+        }
+    }
 }
 
 /// Raw key state for the Key Config capture/undo gestures. Bundled to
@@ -139,15 +160,18 @@ pub(super) fn read_inputs(
 
 /// Snapshots which actions are currently held, for the Tester rects to
 /// light up. Returned as a fixed-size array so `draw` can read it
-/// without a raylib handle.
+/// without a raylib handle. `overlay_held` (action bits) adds the touch
+/// overlay's held buttons.
 pub(super) fn snapshot_tester(
     rl: &RaylibHandle,
     keymap: &Keymap,
     pad_map: &PadMap,
+    overlay_held: u32,
 ) -> [bool; ACTION_COUNT] {
     let mut out = [false; ACTION_COUNT];
     for (i, slot) in out.iter_mut().enumerate() {
-        *slot = input::action_down(rl, keymap, pad_map, (i + 1) as u32);
+        *slot =
+            input::action_down(rl, keymap, pad_map, (i + 1) as u32) || overlay_held & (1 << i) != 0;
     }
     out
 }

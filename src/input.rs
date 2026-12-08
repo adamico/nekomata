@@ -2124,6 +2124,7 @@ mod tests {
             released,
             owned,
             owns_mouse: false,
+            pause_pressed: false,
         }
     }
 
@@ -2185,6 +2186,16 @@ mod tests {
         swallow.update(&next, false);
         swallow.apply(&mut next);
         assert!(!next.action_down(ACTION_BTN1));
+        // Lifted, then a fresh press reaches the game.
+        let mut lifted = sampled_with(0, 0);
+        lifted.apply_overlay(&overlay(0, 0, btn1, 0b1));
+        swallow.update(&lifted, false);
+        swallow.apply(&mut lifted);
+        let mut again = sampled_with(0, 0);
+        again.apply_overlay(&overlay(btn1, btn1, 0, 0b1));
+        swallow.update(&again, false);
+        swallow.apply(&mut again);
+        assert!(again.action_pressed(ACTION_BTN1));
     }
 
     #[test]

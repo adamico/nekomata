@@ -1743,7 +1743,10 @@ impl Session {
             debug,
             display_logged: false,
             // Read before `config` moves into the struct.
-            touch_overlay: crate::touch_overlay::TouchOverlay::new(config.touch_buttons),
+            touch_overlay: crate::touch_overlay::TouchOverlay::new(
+                config.touch_buttons,
+                config.pause_menu,
+            ),
             config,
             elapsed: 0.0,
             last_manual_reset_at: None,
@@ -2131,6 +2134,19 @@ impl Session {
         self.handle_global_shortcuts();
 
         let dt = crate::frame_dt::clamp(self.rl.get_frame_time());
+
+        // Track fingers and hit-test the touch overlay before the pause
+        // menu reads its inputs: the pause button is its toggle and the
+        // overlay's d-pad and buttons navigate it.
+        let touches = self
+            .finger_tracker
+            .update(input::RawTouches::read(&self.rl).as_slice());
+        let overlay_layout = self.touch_overlay.layout(
+            self.rl.get_screen_width() as f32,
+            self.rl.get_screen_height() as f32,
+        );
+        let overlay_presses = self.touch_overlay.update(&overlay_layout, &touches);
+
         if self.config.pause_menu {
             // The labels are only read while the overlay is open (see
             // `PauseMenu::update_with`, which returns early when closed),
@@ -2153,6 +2169,7 @@ impl Session {
                     menu_items: &menu_labels,
                 },
                 &self.axis_edges,
+                &overlay_presses,
                 dt,
             );
             if let Some(action) = pause_action {
@@ -2210,9 +2227,6 @@ impl Session {
                 prior_pad: prior_state.last_pad(),
             },
         );
-        let touches = self
-            .finger_tracker
-            .update(input::RawTouches::read(&self.rl).as_slice());
         sampled.set_touches(
             &touches,
             self.rl.get_screen_width(),
@@ -2225,8 +2239,6 @@ impl Session {
         // Fingers on overlay buttons press actions and leave the
         // game's touch points (and mouse) before the swallow sees them,
         // so a held overlay button is swallowed like a pad button.
-        let overlay_layout = self.touch_overlay.layout(screen_w as f32, screen_h as f32);
-        let overlay_presses = self.touch_overlay.update(&overlay_layout, &touches);
         sampled.apply_overlay(&overlay_presses);
         // Refresh the swallow mask while the menu is up or just
         // closed; otherwise drain it as the player releases each
@@ -3725,6 +3737,7 @@ impl Session {
                 &mut d,
                 &self.touch_overlay.layout(screen_w as f32, screen_h as f32),
                 self.touch_overlay.held(),
+                self.touch_overlay.pause_held(),
                 &self.image_textures,
             );
         }

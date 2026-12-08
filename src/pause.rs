@@ -43,6 +43,7 @@ use crate::palette;
 use crate::palette::Pal;
 #[cfg(test)]
 use crate::settings::Settings;
+use crate::touch_overlay::OverlayPresses;
 use inputs::{
     CaptureInputs, KeyConfigInputs, MenuInputs, PadConfigInputs, first_bindable_button_pressed,
     gamepad_select_pressed, read_inputs, snapshot_tester,
@@ -147,17 +148,23 @@ impl PauseMenu {
         }
     }
 
+    /// `overlay` is this frame's touch overlay presses: the pause button
+    /// toggles the menu, the d-pad and BTN1/BTN2 navigate it, and held
+    /// buttons light up the Input Tester.
     pub fn update(
         &mut self,
         rl: &mut RaylibHandle,
         frame: PauseFrame<'_>,
         axes: &AxisEdgeTracker,
+        overlay: &OverlayPresses,
         dt: f32,
     ) -> Option<PauseAction> {
-        let menu_inputs = read_inputs(rl, frame.maps.keymap, frame.maps.pad_map, axes, self.open);
+        let menu_inputs = read_inputs(rl, frame.maps.keymap, frame.maps.pad_map, axes, self.open)
+            .with_overlay(overlay);
 
         // Snapshot the held actions so `draw` doesn't need `rl`.
-        self.tester_input = snapshot_tester(rl, frame.maps.keymap, frame.maps.pad_map);
+        self.tester_input =
+            snapshot_tester(rl, frame.maps.keymap, frame.maps.pad_map, overlay.held);
 
         // Only drain raylib's key queue while capturing, so presses
         // on other views aren't silently consumed.
@@ -706,6 +713,24 @@ mod tests {
         assert_eq!(m.view, View::Top);
         assert_eq!(action, None);
         let action = step(&mut m, &s, &k, toggle());
+        assert!(!m.open);
+        assert_eq!(action, Some(PauseAction::Resume));
+    }
+
+    /// The touch overlay's pause button is the menu toggle, like Esc.
+    #[test]
+    fn the_pause_button_opens_and_closes_menu() {
+        let mut m = PauseMenu::new();
+        let s = Settings::default();
+        let k = Keymap::default();
+        let pause_button = MenuInputs::default().with_overlay(&OverlayPresses {
+            pause_pressed: true,
+            ..OverlayPresses::default()
+        });
+        let action = step(&mut m, &s, &k, pause_button);
+        assert!(m.open);
+        assert_eq!(action, None);
+        let action = step(&mut m, &s, &k, pause_button);
         assert!(!m.open);
         assert_eq!(action, Some(PauseAction::Resume));
     }
