@@ -47,6 +47,8 @@ mod session;
 mod shader;
 mod sprite_batch;
 mod synth;
+mod touch;
+mod touch_overlay;
 mod vfs;
 
 // `tools` don't run on web

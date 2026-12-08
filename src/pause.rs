@@ -43,6 +43,7 @@ use crate::palette;
 use crate::palette::Pal;
 #[cfg(test)]
 use crate::settings::Settings;
+use crate::touch_overlay::OverlayPresses;
 use inputs::{
     CaptureInputs, KeyConfigInputs, MenuInputs, PadConfigInputs, first_bindable_button_pressed,
     gamepad_select_pressed, read_inputs, snapshot_tester,
@@ -128,6 +129,9 @@ pub struct PauseMenu {
     key_config: Option<KeyConfigState>,
     /// Capture state while in `View::PadConfig`; `None` otherwise.
     pad_config: Option<PadConfigState>,
+    /// Whether the touch overlay made the most recent press, so the
+    /// hint footer can name its buttons (see [`touch_pressed_last`]).
+    touch_last: bool,
 }
 
 impl PauseMenu {
@@ -144,20 +148,33 @@ impl PauseMenu {
             tester_input: [false; ACTION_COUNT],
             key_config: None,
             pad_config: None,
+            touch_last: false,
         }
     }
 
+    /// Whether the touch overlay made the most recent press.
+    pub fn touch_pressed_last(&self) -> bool {
+        self.touch_last
+    }
+
+    /// `overlay` is this frame's touch overlay presses: the pause button
+    /// toggles the menu, the d-pad and BTN1/BTN2 navigate it, and held
+    /// buttons light up the Input Tester.
     pub fn update(
         &mut self,
         rl: &mut RaylibHandle,
         frame: PauseFrame<'_>,
         axes: &AxisEdgeTracker,
+        overlay: &OverlayPresses,
         dt: f32,
     ) -> Option<PauseAction> {
-        let menu_inputs = read_inputs(rl, frame.maps.keymap, frame.maps.pad_map, axes, self.open);
+        let device_inputs = read_inputs(rl, frame.maps.keymap, frame.maps.pad_map, axes, self.open);
+        self.touch_last = touch_pressed_last(self.touch_last, &device_inputs, overlay);
+        let menu_inputs = device_inputs.with_overlay(overlay);
 
         // Snapshot the held actions so `draw` doesn't need `rl`.
-        self.tester_input = snapshot_tester(rl, frame.maps.keymap, frame.maps.pad_map);
+        self.tester_input =
+            snapshot_tester(rl, frame.maps.keymap, frame.maps.pad_map, overlay.held);
 
         // Only drain raylib's key queue while capturing, so presses
         // on other views aren't silently consumed.
@@ -318,7 +335,7 @@ impl PauseMenu {
         font: &Font,
         frame: PauseFrame<'_>,
         gamepad_family: GamepadFamily,
-        last_source: crate::input::InputSource,
+        hint: HintSource,
         res: crate::config::Resolution,
     ) {
         let PauseFrame {
@@ -382,7 +399,7 @@ impl PauseMenu {
         // the default resolution: on shorter games (e.g. 128x128) the
         // footer crowds the menu, so hide it.
         if self.view == View::Top && res.h >= crate::config::Resolution::DEFAULT.h {
-            draw_hint_footer(d, font, maps, gamepad_family, last_source, res);
+            draw_hint_footer(d, font, maps, gamepad_family, hint, res);
         }
     }
 }
@@ -398,16 +415,40 @@ impl Default for PauseMenu {
 /// vertical games) without clipping into the indicator on the left or
 /// running into the right edge with long labels. Clamped to a floor
 /// so it doesn't crowd the indicator at extreme widths.
+/// Which controls the hint footer names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HintSource {
+    /// The player's keyboard or gamepad bindings.
+    Device(crate::input::InputSource),
+    /// The touch overlay's BTN1 and BTN2, labeled "1" and "2" on screen.
+    Touch,
+}
+
+/// Whether the touch overlay made the most recent press, given the
+/// previous answer and this frame's key/pad (`keys`) and overlay
+/// presses. An overlay press claims it, a key or pad press hands it
+/// back, and a frame with neither keeps it.
+fn touch_pressed_last(prev: bool, keys: &MenuInputs, overlay: &OverlayPresses) -> bool {
+    if overlay.pressed != 0 || overlay.pause_pressed {
+        true
+    } else if keys.any() {
+        false
+    } else {
+        prev
+    }
+}
+
 /// Text for the Top view's confirm/back hint footer, labeled for the
-/// player's current confirm (BTN1) and back (BTN2) bindings on `source`.
-fn hint_text(
-    maps: Maps<'_>,
-    family: GamepadFamily,
-    source: crate::input::InputSource,
-) -> Option<String> {
+/// player's current confirm (BTN1) and back (BTN2) controls.
+fn hint_text(maps: Maps<'_>, family: GamepadFamily, hint: HintSource) -> Option<String> {
     use crate::input::{ACTION_BTN1, ACTION_BTN2, mapping_for};
-    let confirm = mapping_for(ACTION_BTN1, maps.keymap, maps.pad_map, source, family)?;
-    let back = mapping_for(ACTION_BTN2, maps.keymap, maps.pad_map, source, family)?;
+    let (confirm, back) = match hint {
+        HintSource::Touch => ("1", "2"),
+        HintSource::Device(source) => (
+            mapping_for(ACTION_BTN1, maps.keymap, maps.pad_map, source, family)?,
+            mapping_for(ACTION_BTN2, maps.keymap, maps.pad_map, source, family)?,
+        ),
+    };
     Some(format!("Confirm: {confirm} • Back: {back}"))
 }
 
@@ -417,7 +458,7 @@ fn draw_hint_footer<D: RaylibDraw>(
     font: &Font,
     maps: Maps<'_>,
     family: GamepadFamily,
-    source: crate::input::InputSource,
+    source: HintSource,
     res: crate::config::Resolution,
 ) {
     let Some(hint) = hint_text(maps, family, source) else {
@@ -706,6 +747,24 @@ mod tests {
         assert_eq!(m.view, View::Top);
         assert_eq!(action, None);
         let action = step(&mut m, &s, &k, toggle());
+        assert!(!m.open);
+        assert_eq!(action, Some(PauseAction::Resume));
+    }
+
+    /// The touch overlay's pause button is the menu toggle, like Esc.
+    #[test]
+    fn the_pause_button_opens_and_closes_menu() {
+        let mut m = PauseMenu::new();
+        let s = Settings::default();
+        let k = Keymap::default();
+        let pause_button = MenuInputs::default().with_overlay(&OverlayPresses {
+            pause_pressed: true,
+            ..OverlayPresses::default()
+        });
+        let action = step(&mut m, &s, &k, pause_button);
+        assert!(m.open);
+        assert_eq!(action, None);
+        let action = step(&mut m, &s, &k, pause_button);
         assert!(!m.open);
         assert_eq!(action, Some(PauseAction::Resume));
     }
@@ -1437,7 +1496,7 @@ mod tests {
             pad_map: &p,
         };
         assert_eq!(
-            hint_text(maps, xbox, InputSource::Gamepad).as_deref(),
+            hint_text(maps, xbox, HintSource::Device(InputSource::Gamepad)).as_deref(),
             Some("Confirm: A • Back: B"),
         );
 
@@ -1450,17 +1509,68 @@ mod tests {
             pad_map: &p,
         };
         assert_eq!(
-            hint_text(maps, xbox, InputSource::Keyboard).as_deref(),
+            hint_text(maps, xbox, HintSource::Device(InputSource::Keyboard)).as_deref(),
             Some("Confirm: U • Back: I"),
         );
         assert_eq!(
-            hint_text(maps, xbox, InputSource::Gamepad).as_deref(),
+            hint_text(maps, xbox, HintSource::Device(InputSource::Gamepad)).as_deref(),
             Some("Confirm: Y • Back: X"),
         );
         assert_eq!(
-            hint_text(maps, GamepadFamily::PlayStation, InputSource::Gamepad).as_deref(),
+            hint_text(
+                maps,
+                GamepadFamily::PlayStation,
+                HintSource::Device(InputSource::Gamepad)
+            )
+            .as_deref(),
             Some("Confirm: Triangle • Back: Square"),
         );
+    }
+
+    #[test]
+    fn hint_footer_names_the_overlay_buttons_for_touch_players() {
+        let k = Keymap::default();
+        let p = PadMap::default();
+        let maps = Maps {
+            keymap: &k,
+            pad_map: &p,
+        };
+        assert_eq!(
+            hint_text(maps, GamepadFamily::Xbox, HintSource::Touch).as_deref(),
+            Some("Confirm: 1 • Back: 2"),
+        );
+    }
+
+    #[test]
+    fn the_hint_follows_whichever_device_pressed_last() {
+        let quiet = MenuInputs::default();
+        let key = MenuInputs {
+            down: true,
+            ..MenuInputs::default()
+        };
+        let none = OverlayPresses::default();
+        let tap = OverlayPresses {
+            pressed: crate::input::action_bit(crate::input::ACTION_BTN1),
+            ..OverlayPresses::default()
+        };
+        let pause_tap = OverlayPresses {
+            pause_pressed: true,
+            ..OverlayPresses::default()
+        };
+        let hold = OverlayPresses {
+            held: crate::input::action_bit(crate::input::ACTION_BTN1),
+            ..OverlayPresses::default()
+        };
+
+        assert!(touch_pressed_last(false, &quiet, &tap));
+        assert!(touch_pressed_last(false, &quiet, &pause_tap));
+        // Nothing new pressed: keep whatever was last.
+        assert!(touch_pressed_last(true, &quiet, &none));
+        assert!(touch_pressed_last(true, &quiet, &hold));
+        assert!(!touch_pressed_last(false, &quiet, &hold));
+        // A key or pad press hands the hint back.
+        assert!(!touch_pressed_last(true, &key, &none));
+        assert!(!touch_pressed_last(true, &key, &hold));
     }
 
     #[test]

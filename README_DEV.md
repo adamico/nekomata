@@ -448,10 +448,12 @@ Supported fields:
   pixel-fixed and may overflow at very small sizes or look sparse at very large
   ones. Sprite size (`neko.SPRITE_SIZE`, 16) and the bundled font (5x7) don't
   scale with the resolution, so a 1280x720 game has tiny sprites and tiny text
-  relative to the screen. The web export templates the canvas backing-store and
-  aspect ratio from the configured resolution, so non-16:9 / non-default games
-  ship correctly with the default shell (no `--web-shell` needed) and embed
-  cleanly in itch at any iframe size. Optional.
+  relative to the screen. On the web the canvas covers the page and the engine
+  letterboxes the game inside it, as in a native window, so non-16:9 /
+  non-default games ship correctly with the default shell (no `--web-shell`
+  needed) and embed cleanly in itch at any iframe size. A custom shell's canvas
+  gets a backing store that follows whatever box its CSS gives the canvas.
+  Optional.
 - `pause_menu` (default `true`): when `true`, the engine intercepts Esc / P /
   Enter / gamepad Start to open the built-in pause overlay. Set to `false` and
   those keys flow through to user code so the game can roll its own menu with
@@ -473,6 +475,19 @@ Supported fields:
   default is kept. On the web, audio is also suspended while the browser tab is
   hidden and resumes when the player returns, whatever this field says.
   Optional.
+- `touch_buttons` (default none): a list of input actions, e.g.
+  `{ input.LEFT, input.RIGHT, input.BTN1 }`, to show as on-screen buttons for
+  touch players. Any of `LEFT`, `RIGHT`, `UP`, `DOWN`, `BTN1`, `BTN2` and `BTN3`;
+  the d-pad sits bottom-left and BTN1–3 bottom-right, sized from the window's
+  short side. The overlay stays hidden until the first touch, then stays for
+  the run (native desktop never shows it). A button press reads through
+  `input.held` / `pressed` / `released` like a gamepad press. A finger that lands
+  on a button belongs to the overlay until it lifts: it's absent from
+  `input.touch` and doesn't press the mouse, and as it slides it presses
+  whichever button it's over. An image named `touch_<ACTION>` (e.g.
+  `images/touch_BTN1.png`) replaces that button's default look, stretched to its
+  rectangle. A bad entry is reported and skipped; duplicates are ignored.
+  Optional.
 
 ```lua
 function _config()
@@ -487,6 +502,7 @@ function _config()
     -- pause_menu = false, -- optional; default true
     -- initial_fullscreen = true, -- optional; default false
     -- pause_on_focus_lost = false, -- optional; default true
+    -- touch_buttons = { input.LEFT, input.RIGHT, input.BTN1 }, -- optional
   }
 end
 ```

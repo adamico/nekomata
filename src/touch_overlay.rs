@@ -1,0 +1,811 @@
+//! The **touch overlay**: on-screen buttons a touch point presses like
+//! gamepad buttons.
+//!
+//! Pure core: [`layout`] places the buttons in window pixels and
+//! [`TouchOverlay::update`] hit-tests the finger tracker's touch points
+//! against them. [`TouchOverlay::draw`] is a thin raylib layer over the
+//! layout; the session folds the presses into the input snapshot.
+
+use crate::images::ImageTextures;
+use crate::input::{
+    ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
+    action_bit,
+};
+use crate::touch::TouchFrame;
+use sola_raylib::prelude::*;
+
+/// A rectangle in window pixels.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Rect {
+    pub fn contains(&self, (x, y): (f32, f32)) -> bool {
+        x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
+    }
+}
+
+/// What an overlay button does when a finger is on it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum OverlayButton {
+    /// Presses input action `ACTION_*`, as a key or gamepad button would.
+    Action(u32),
+    /// Opens and closes the pause menu, like Esc. Invisible to the game.
+    Pause,
+}
+
+/// The overlay's buttons for one window size, in window pixels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Layout {
+    buttons: Vec<(OverlayButton, Rect)>,
+}
+
+impl Layout {
+    pub fn buttons(&self) -> &[(OverlayButton, Rect)] {
+        &self.buttons
+    }
+
+    /// The button under window position `pos`, if any.
+    pub fn button_at(&self, pos: (f32, f32)) -> Option<OverlayButton> {
+        self.buttons
+            .iter()
+            .find(|(_, r)| r.contains(pos))
+            .map(|(b, _)| *b)
+    }
+}
+
+/// Places the buttons for `actions` (an action bitmask, bit `i` = action
+/// `i + 1`) in a `window_w` x `window_h` window: the d-pad bottom-left,
+/// BTN1–3 bottom-right, and the pause button top-centre when `pause` is
+/// set (the game has the pause menu on). Sizes come from the window's
+/// short side, so the buttons stay thumb-sized in either orientation.
+/// Only the listed actions get a button; the others leave a gap in the
+/// fixed layout. No actions means no overlay, so no pause button either.
+pub fn layout(window_w: f32, window_h: f32, actions: u32, pause: bool) -> Layout {
+    let short = window_w.min(window_h);
+    // Proportions of the short side. The d-pad (3 cells) plus the face
+    // cluster (2 buttons and a gap) plus both margins take 0.77 of it,
+    // so the two clusters never meet, even in a window as narrow as it
+    // is short.
+    let margin = short * 0.05;
+    let cell = short * 0.12;
+    let face = short * 0.14;
+    let gap = short * 0.03;
+
+    let pad_x = margin;
+    let pad_y = window_h - margin - 3.0 * cell;
+    let pad = |col: f32, row: f32| Rect {
+        x: pad_x + col * cell,
+        y: pad_y + row * cell,
+        w: cell,
+        h: cell,
+    };
+    // Face buttons in a staircase: BTN1 low, BTN2 to its right and
+    // raised half a button, BTN3 above BTN1.
+    let left_col = window_w - margin - 2.0 * face - gap;
+    let right_col = window_w - margin - face;
+    let face_at = |x: f32, y: f32| Rect {
+        x,
+        y,
+        w: face,
+        h: face,
+    };
+    let placed = [
+        (ACTION_LEFT, pad(0.0, 1.0)),
+        (ACTION_RIGHT, pad(2.0, 1.0)),
+        (ACTION_UP, pad(1.0, 0.0)),
+        (ACTION_DOWN, pad(1.0, 2.0)),
+        (ACTION_BTN1, face_at(left_col, window_h - margin - face)),
+        (
+            ACTION_BTN2,
+            face_at(right_col, window_h - margin - 1.5 * face),
+        ),
+        (
+            ACTION_BTN3,
+            face_at(left_col, window_h - margin - 2.0 * face - gap),
+        ),
+    ];
+    let mut buttons: Vec<_> = placed
+        .into_iter()
+        .filter(|(a, _)| actions & action_bit(*a) != 0)
+        .map(|(a, r)| (OverlayButton::Action(a), r))
+        .collect();
+    if pause && !buttons.is_empty() {
+        let (pw, ph) = (short * 0.12, short * 0.08);
+        buttons.push((
+            OverlayButton::Pause,
+            Rect {
+                x: (window_w - pw) / 2.0,
+                y: margin,
+                w: pw,
+                h: ph,
+            },
+        ));
+    }
+    Layout { buttons }
+}
+
+/// What the overlay did with this frame's touch points.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct OverlayPresses {
+    /// Action bits (bit `i` = action `i + 1`) held, pressed and released
+    /// through the overlay this frame, ready to OR into the snapshot.
+    pub held: u32,
+    pub pressed: u32,
+    pub released: u32,
+    /// Touch indices (bit `i` = index `i + 1`) the overlay owns this
+    /// frame, release frame included. The game never sees them.
+    pub owned: u8,
+    /// The overlay owns the finger driving the web's synthesised mouse
+    /// (the first finger down on an empty screen), so the left mouse
+    /// button's down, pressed and released should be hidden.
+    pub owns_mouse: bool,
+    /// A finger landed on the pause button this frame (one sliding onto
+    /// it doesn't count). The session counts it as the pause menu's
+    /// toggle, like Esc; it sets no action bit, so the game can't read it.
+    pub pause_pressed: bool,
+}
+
+/// The overlay's state across frames: which actions it shows, whether
+/// a touch has revealed it yet, and which fingers it owns.
+pub struct TouchOverlay {
+    buttons: u32,
+    pause: bool,
+    visible: bool,
+    owned: u8,
+    primary: Option<usize>,
+    held: u32,
+    pause_held: bool,
+}
+
+impl TouchOverlay {
+    /// An overlay showing buttons for `buttons` (an action bitmask),
+    /// plus the pause button when `pause` is set. No buttons means no
+    /// overlay: it never appears or owns a finger.
+    pub fn new(buttons: u32, pause: bool) -> Self {
+        Self {
+            buttons,
+            pause,
+            visible: false,
+            owned: 0,
+            primary: None,
+            held: 0,
+            pause_held: false,
+        }
+    }
+
+    /// Hidden until the first touch, then visible for good.
+    #[cfg(test)]
+    fn visible(&self) -> bool {
+        self.visible
+    }
+
+    /// Whether an owned finger was on the pause button at the last
+    /// update.
+    #[cfg(test)]
+    fn pause_held(&self) -> bool {
+        self.pause_held
+    }
+
+    /// Whether the overlay shows a button for `action`.
+    pub fn has_button(&self, action: u32) -> bool {
+        self.buttons & action_bit(action) != 0
+    }
+
+    /// The buttons for a `window_w` x `window_h` window.
+    pub fn layout(&self, window_w: f32, window_h: f32) -> Layout {
+        layout(window_w, window_h, self.buttons, self.pause)
+    }
+
+    /// Draws the overlay over a `window_w` x `window_h` window, once a
+    /// touch has revealed it, with the buttons held on the last update
+    /// drawn pressed. Skins come from `images` (see [`draw_layout`]).
+    pub fn draw(
+        &self,
+        d: &mut impl RaylibDraw,
+        window_w: f32,
+        window_h: f32,
+        images: &ImageTextures,
+    ) {
+        if !self.visible {
+            return;
+        }
+        let layout = self.layout(window_w, window_h);
+        draw_layout(d, &layout, self.held, self.pause_held, images);
+    }
+
+    /// Hit-tests one frame of tracked touch points (window pixels)
+    /// against `layout`. A finger that lands on a button is owned until
+    /// it lifts, and presses whichever button it is over as it slides.
+    /// A finger that lands anywhere else is never owned. The touch that
+    /// first reveals the overlay is an ordinary touch point, since the
+    /// player couldn't see the buttons yet.
+    pub fn update(&mut self, layout: &Layout, touches: &TouchFrame) -> OverlayPresses {
+        if self.buttons == 0 {
+            return OverlayPresses::default();
+        }
+        if !self.visible {
+            self.visible = touches.iter().any(Option::is_some);
+            return OverlayPresses::default();
+        }
+
+        // The first finger down on an empty screen drives the web's
+        // synthesised mouse until it lifts.
+        let others_down = |i: usize| {
+            touches
+                .iter()
+                .enumerate()
+                .any(|(j, p)| j != i && p.is_some_and(|p| p.held && !p.pressed))
+        };
+        if self
+            .primary
+            .is_some_and(|i| touches[i].is_none_or(|p| p.pressed))
+        {
+            self.primary = None;
+        }
+        if self.primary.is_none() {
+            self.primary = touches
+                .iter()
+                .enumerate()
+                .position(|(i, p)| p.is_some_and(|p| p.pressed) && !others_down(i));
+        }
+
+        let mut held = 0;
+        let mut pause_held = false;
+        let mut pause_landed = false;
+        for (i, p) in touches.iter().enumerate() {
+            let bit = 1u8 << i;
+            let Some(p) = p else {
+                self.owned &= !bit;
+                continue;
+            };
+            if p.pressed {
+                // A new finger: owned only if it landed on a button.
+                self.owned &= !bit;
+                if layout.button_at(p.pos).is_some() {
+                    self.owned |= bit;
+                }
+            }
+            if self.owned & bit != 0 && p.held {
+                match layout.button_at(p.pos) {
+                    Some(OverlayButton::Action(a)) => held |= action_bit(a),
+                    Some(OverlayButton::Pause) => {
+                        pause_held = true;
+                        pause_landed |= p.pressed;
+                    }
+                    None => {}
+                }
+            }
+        }
+
+        let presses = OverlayPresses {
+            held,
+            pressed: held & !self.held,
+            released: self.held & !held,
+            owned: self.owned,
+            owns_mouse: self.primary.is_some_and(|i| self.owned & (1 << i) != 0),
+            pause_pressed: pause_landed && !self.pause_held,
+        };
+        self.held = held;
+        self.pause_held = pause_held;
+        presses
+    }
+}
+
+/// Draws `layout` in window pixels. A button with an image named
+/// `touch_<ACTION>` (e.g. `touch_BTN1`) draws it stretched to its
+/// rectangle; any other button gets the default shape. The pause
+/// button's image is `touch_PAUSE`. Buttons in `held` (action bits)
+/// draw pressed, and the pause button while `pause_down`.
+fn draw_layout(
+    d: &mut impl RaylibDraw,
+    layout: &Layout,
+    held: u32,
+    pause_down: bool,
+    images: &ImageTextures,
+) {
+    for (button, r) in layout.buttons() {
+        let (name, down) = match *button {
+            OverlayButton::Action(action) => (
+                crate::input::ACTION_NAMES[action as usize - 1],
+                held & action_bit(action) != 0,
+            ),
+            OverlayButton::Pause => ("PAUSE", pause_down),
+        };
+        let dest = Rectangle::new(r.x, r.y, r.w, r.h);
+        if let Some(tex) = images.find(&format!("touch_{name}")) {
+            let src = Rectangle::new(0.0, 0.0, tex.width as f32, tex.height as f32);
+            let tint = if down { Color::LIGHTGRAY } else { Color::WHITE };
+            d.draw_texture_pro(tex, src, dest, Vector2::zero(), 0.0, tint);
+            continue;
+        }
+        let fill = Color::new(255, 255, 255, if down { 150 } else { 70 });
+        let mark = Color::new(255, 255, 255, if down { 230 } else { 160 });
+        let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        let OverlayButton::Action(action) = *button else {
+            // Pause: a pill with two bars, like a media pause icon.
+            d.draw_rectangle_rounded(dest, 0.5, 6, fill);
+            let (bw, bh) = (r.h * 0.14, r.h * 0.5);
+            for dx in [-bw * 1.5, bw * 0.5] {
+                d.draw_rectangle_v(
+                    Vector2::new(cx + dx, cy - bh / 2.0),
+                    Vector2::new(bw, bh),
+                    mark,
+                );
+            }
+            continue;
+        };
+        match face(action) {
+            Face::Arrow(dir) => {
+                d.draw_rectangle_rounded(dest, 0.25, 6, fill);
+                let [a, b, c] = arrow_triangle((cx, cy), dir, r.w.min(r.h) * 0.28);
+                d.draw_triangle(a, b, c, mark);
+            }
+            Face::Label(label) => {
+                let radius = r.w.min(r.h) / 2.0;
+                d.draw_circle_v(Vector2::new(cx, cy), radius, fill);
+                // raylib's default font is about half as wide as it is
+                // tall.
+                let size = (radius * 0.9) as i32;
+                d.draw_text(
+                    label,
+                    (cx - size as f32 * 0.25) as i32,
+                    (cy - size as f32 * 0.5) as i32,
+                    size,
+                    mark,
+                );
+            }
+        }
+    }
+}
+
+/// What an action button's default look shows.
+#[derive(Copy, Clone, Debug, PartialEq)]
+enum Face {
+    /// A d-pad cell: an arrow along this unit vector.
+    Arrow((f32, f32)),
+    /// A face button: a round button with this label.
+    Label(&'static str),
+}
+
+fn face(action: u32) -> Face {
+    match action {
+        ACTION_LEFT => Face::Arrow((-1.0, 0.0)),
+        ACTION_RIGHT => Face::Arrow((1.0, 0.0)),
+        ACTION_UP => Face::Arrow((0.0, -1.0)),
+        ACTION_DOWN => Face::Arrow((0.0, 1.0)),
+        ACTION_BTN1 => Face::Label("1"),
+        ACTION_BTN2 => Face::Label("2"),
+        ACTION_BTN3 => Face::Label("3"),
+        _ => Face::Label("?"),
+    }
+}
+
+/// A triangle centred on `c` pointing along unit vector `dir`, its
+/// vertices in raylib's counter-clockwise (on screen) order.
+fn arrow_triangle(c: (f32, f32), dir: (f32, f32), size: f32) -> [Vector2; 3] {
+    let (dx, dy) = dir;
+    let (px, py) = (-dy, dx);
+    let tip = Vector2::new(c.0 + dx * size, c.1 + dy * size);
+    let back = (c.0 - dx * size * 0.7, c.1 - dy * size * 0.7);
+    let b1 = Vector2::new(back.0 + px * size, back.1 + py * size);
+    let b2 = Vector2::new(back.0 - px * size, back.1 - py * size);
+    let cross = (b1.x - tip.x) * (b2.y - tip.y) - (b1.y - tip.y) * (b2.x - tip.x);
+    if cross < 0.0 {
+        [tip, b1, b2]
+    } else {
+        [tip, b2, b1]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::touch::{FingerTracker, RawTouch};
+
+    const ALL: u32 = 0b111_1111;
+
+    #[test]
+    fn the_overlay_reports_which_actions_it_has_buttons_for() {
+        let overlay = TouchOverlay::new(action_bit(ACTION_LEFT) | action_bit(ACTION_BTN1), true);
+        assert!(overlay.has_button(ACTION_LEFT));
+        assert!(overlay.has_button(ACTION_BTN1));
+        assert!(!overlay.has_button(ACTION_BTN2));
+    }
+
+    fn actions_of(l: &Layout) -> Vec<u32> {
+        l.buttons()
+            .iter()
+            .filter_map(|(b, _)| match b {
+                OverlayButton::Action(a) => Some(*a),
+                OverlayButton::Pause => None,
+            })
+            .collect()
+    }
+
+    fn rect_of(l: &Layout, action: u32) -> Rect {
+        l.buttons()
+            .iter()
+            .find(|(b, _)| *b == OverlayButton::Action(action))
+            .map(|(_, r)| *r)
+            .unwrap_or_else(|| panic!("no button for action {action}"))
+    }
+
+    fn centre(r: Rect) -> (f32, f32) {
+        (r.x + r.w / 2.0, r.y + r.h / 2.0)
+    }
+
+    fn overlaps(a: Rect, b: Rect) -> bool {
+        a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+    }
+
+    /// Phone portrait and landscape, tablet, desktop-ish, and a tiny or
+    /// extremely narrow window.
+    const WINDOWS: [(f32, f32); 7] = [
+        (390.0, 844.0),
+        (844.0, 390.0),
+        (1024.0, 768.0),
+        (1280.0, 720.0),
+        (320.0, 180.0),
+        (200.0, 1000.0),
+        (1000.0, 200.0),
+    ];
+
+    fn pause_rect(l: &Layout) -> Option<Rect> {
+        l.buttons()
+            .iter()
+            .find(|(b, _)| *b == OverlayButton::Pause)
+            .map(|(_, r)| *r)
+    }
+
+    #[test]
+    fn the_pause_button_sits_top_centre_when_the_pause_menu_is_on() {
+        for (w, h) in WINDOWS {
+            let l = layout(w, h, action_bit(ACTION_BTN1), true);
+            let r = pause_rect(&l).unwrap_or_else(|| panic!("no pause button in {w}x{h}"));
+            let (x, y) = centre(r);
+            assert!((x - w / 2.0).abs() < 0.5, "pause not centred in {w}x{h}");
+            assert!(y < h / 2.0, "pause not at the top in {w}x{h}");
+            assert!(r.y >= 0.0 && r.y + r.h <= h && r.x >= 0.0 && r.x + r.w <= w);
+        }
+    }
+
+    #[test]
+    fn there_is_no_pause_button_without_the_pause_menu_or_any_button() {
+        assert_eq!(
+            pause_rect(&layout(1280.0, 720.0, action_bit(ACTION_BTN1), false)),
+            None
+        );
+        assert!(layout(1280.0, 720.0, 0, true).buttons().is_empty());
+    }
+
+    #[test]
+    fn only_the_listed_buttons_are_laid_out() {
+        let l = layout(
+            1280.0,
+            720.0,
+            action_bit(ACTION_LEFT) | action_bit(ACTION_BTN2),
+            false,
+        );
+        let mut got = actions_of(&l);
+        got.sort();
+        assert_eq!(got, vec![ACTION_LEFT, ACTION_BTN2]);
+        assert!(layout(1280.0, 720.0, 0, false).buttons().is_empty());
+        assert_eq!(layout(1280.0, 720.0, ALL, false).buttons().len(), 7);
+    }
+
+    #[test]
+    fn buttons_stay_inside_the_window_and_never_overlap() {
+        for (w, h) in WINDOWS {
+            let l = layout(w, h, ALL, true);
+            for (b, r) in l.buttons() {
+                assert!(
+                    r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= w && r.y + r.h <= h,
+                    "{b:?} {r:?} outside {w}x{h}"
+                );
+                assert!(r.w > 0.0 && r.h > 0.0, "{b:?} is empty in {w}x{h}");
+            }
+            for (i, (a, ra)) in l.buttons().iter().enumerate() {
+                for (b, rb) in &l.buttons()[i + 1..] {
+                    assert!(!overlaps(*ra, *rb), "{a:?} overlaps {b:?} in {w}x{h}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_d_pad_sits_bottom_left_and_the_face_buttons_bottom_right() {
+        for (w, h) in WINDOWS {
+            let l = layout(w, h, ALL, true);
+            for a in [ACTION_LEFT, ACTION_RIGHT, ACTION_UP, ACTION_DOWN] {
+                let (x, y) = centre(rect_of(&l, a));
+                assert!(x < w / 2.0 && y > h / 2.0, "action {a} in {w}x{h}");
+            }
+            for a in [ACTION_BTN1, ACTION_BTN2, ACTION_BTN3] {
+                let (x, y) = centre(rect_of(&l, a));
+                assert!(x > w / 2.0 && y > h / 2.0, "action {a} in {w}x{h}");
+            }
+            let (lx, ly) = centre(rect_of(&l, ACTION_LEFT));
+            let (rx, ry) = centre(rect_of(&l, ACTION_RIGHT));
+            let (ux, uy) = centre(rect_of(&l, ACTION_UP));
+            let (dx, dy) = centre(rect_of(&l, ACTION_DOWN));
+            assert!(lx < ux && ux < rx && ly == ry, "d-pad row in {w}x{h}");
+            assert!(uy < ly && ly < dy && ux == dx, "d-pad column in {w}x{h}");
+        }
+    }
+
+    /// The same short side gives the same button size, whatever the
+    /// orientation, and a bigger short side gives bigger buttons.
+    #[test]
+    fn button_size_follows_the_short_side() {
+        let portrait = rect_of(&layout(390.0, 844.0, ALL, true), ACTION_BTN1);
+        let landscape = rect_of(&layout(844.0, 390.0, ALL, true), ACTION_BTN1);
+        let wide = rect_of(&layout(2000.0, 390.0, ALL, true), ACTION_BTN1);
+        assert_eq!((portrait.w, portrait.h), (landscape.w, landscape.h));
+        assert_eq!((portrait.w, portrait.h), (wide.w, wide.h));
+        let tablet = rect_of(&layout(1024.0, 768.0, ALL, true), ACTION_BTN1);
+        assert!(tablet.w > portrait.w);
+    }
+
+    /// Leaving a button out doesn't move the others.
+    #[test]
+    fn the_layout_is_fixed_whichever_buttons_are_listed() {
+        let all = layout(844.0, 390.0, ALL, true);
+        let some = layout(
+            844.0,
+            390.0,
+            action_bit(ACTION_UP) | action_bit(ACTION_BTN3),
+            true,
+        );
+        assert_eq!(rect_of(&some, ACTION_UP), rect_of(&all, ACTION_UP));
+        assert_eq!(rect_of(&some, ACTION_BTN3), rect_of(&all, ACTION_BTN3));
+    }
+
+    #[test]
+    fn button_at_finds_the_button_under_a_point() {
+        let l = layout(1280.0, 720.0, ALL, true);
+        let btn1 = rect_of(&l, ACTION_BTN1);
+        assert_eq!(
+            l.button_at(centre(btn1)),
+            Some(OverlayButton::Action(ACTION_BTN1))
+        );
+        assert_eq!(l.button_at((640.0, 360.0)), None);
+    }
+
+    /// Drives the real finger tracker into the overlay, one frame per
+    /// call, with fingers as `(raylib id, window position)`.
+    struct Rig {
+        tracker: FingerTracker,
+        overlay: TouchOverlay,
+        layout: Layout,
+    }
+
+    impl Rig {
+        fn new(buttons: u32) -> Self {
+            let overlay = TouchOverlay::new(buttons, true);
+            let layout = overlay.layout(1280.0, 720.0);
+            Self {
+                tracker: FingerTracker::new(),
+                overlay,
+                layout,
+            }
+        }
+
+        /// A visible overlay: one tap elsewhere has revealed it.
+        fn revealed(buttons: u32) -> Self {
+            let mut rig = Self::new(buttons);
+            rig.frame(&[(99, NOWHERE)]);
+            rig.frame(&[]);
+            rig.frame(&[]);
+            assert!(rig.overlay.visible());
+            rig
+        }
+
+        fn at(&self, action: u32) -> (f32, f32) {
+            centre(rect_of(&self.layout, action))
+        }
+
+        fn frame(&mut self, fingers: &[(i32, (f32, f32))]) -> OverlayPresses {
+            let raw: Vec<RawTouch> = fingers
+                .iter()
+                .map(|&(id, (x, y))| RawTouch { id, x, y })
+                .collect();
+            let touches = self.tracker.update(&raw);
+            self.overlay.update(&self.layout, &touches)
+        }
+    }
+
+    /// Middle of the 1280x720 window: no button there.
+    const NOWHERE: (f32, f32) = (640.0, 360.0);
+
+    #[test]
+    fn the_overlay_is_hidden_until_the_first_touch_then_stays() {
+        let mut rig = Rig::new(ALL);
+        assert!(!rig.overlay.visible());
+        rig.frame(&[]);
+        assert!(!rig.overlay.visible());
+        // The revealing finger lands on BTN1, unseen: an ordinary touch.
+        let btn1 = rig.at(ACTION_BTN1);
+        let p = rig.frame(&[(1, btn1)]);
+        assert!(rig.overlay.visible());
+        assert_eq!(p, OverlayPresses::default());
+        rig.frame(&[]);
+        rig.frame(&[]);
+        assert!(rig.overlay.visible());
+        let p = rig.frame(&[(2, btn1)]);
+        assert_eq!(p.pressed, action_bit(ACTION_BTN1));
+    }
+
+    #[test]
+    fn with_no_buttons_the_overlay_never_appears() {
+        let mut rig = Rig::new(0);
+        let p = rig.frame(&[(1, (100.0, 600.0))]);
+        assert!(!rig.overlay.visible());
+        assert_eq!(p, OverlayPresses::default());
+    }
+
+    #[test]
+    fn a_finger_on_a_button_presses_holds_and_releases_its_action() {
+        let mut rig = Rig::revealed(ALL);
+        let btn2 = rig.at(ACTION_BTN2);
+        let p = rig.frame(&[(5, btn2)]);
+        assert_eq!(
+            (p.held, p.pressed, p.released),
+            (action_bit(ACTION_BTN2), action_bit(ACTION_BTN2), 0)
+        );
+        assert_eq!(p.owned, 0b1);
+        let p = rig.frame(&[(5, btn2)]);
+        assert_eq!(
+            (p.held, p.pressed, p.released),
+            (action_bit(ACTION_BTN2), 0, 0)
+        );
+        assert_eq!(p.owned, 0b1);
+        // The lift frame: released, and the finger is still owned so
+        // its release edge stays out of input.touch.
+        let p = rig.frame(&[]);
+        assert_eq!(
+            (p.held, p.pressed, p.released),
+            (0, 0, action_bit(ACTION_BTN2))
+        );
+        assert_eq!(p.owned, 0b1);
+        assert_eq!(rig.frame(&[]), OverlayPresses::default());
+    }
+
+    #[test]
+    fn a_finger_sliding_across_the_d_pad_changes_the_held_direction() {
+        let mut rig = Rig::revealed(ALL);
+        let (left, up, right) = (rig.at(ACTION_LEFT), rig.at(ACTION_UP), rig.at(ACTION_RIGHT));
+        rig.frame(&[(1, left)]);
+        let p = rig.frame(&[(1, up)]);
+        assert_eq!(
+            (p.held, p.pressed, p.released),
+            (
+                action_bit(ACTION_UP),
+                action_bit(ACTION_UP),
+                action_bit(ACTION_LEFT)
+            )
+        );
+        let p = rig.frame(&[(1, right)]);
+        assert_eq!(p.held, action_bit(ACTION_RIGHT));
+        assert_eq!(p.owned, 0b1);
+    }
+
+    #[test]
+    fn a_finger_sliding_off_every_button_holds_nothing_but_stays_owned() {
+        let mut rig = Rig::revealed(ALL);
+        let down = rig.at(ACTION_DOWN);
+        rig.frame(&[(1, down)]);
+        let p = rig.frame(&[(1, NOWHERE)]);
+        assert_eq!((p.held, p.released), (0, action_bit(ACTION_DOWN)));
+        assert_eq!(p.owned, 0b1);
+        let p = rig.frame(&[(1, NOWHERE)]);
+        assert_eq!(p.owned, 0b1);
+        // Sliding back on presses again.
+        let p = rig.frame(&[(1, down)]);
+        assert_eq!(p.pressed, action_bit(ACTION_DOWN));
+    }
+
+    #[test]
+    fn a_finger_that_lands_outside_is_never_owned() {
+        let mut rig = Rig::revealed(ALL);
+        let p = rig.frame(&[(1, NOWHERE)]);
+        assert_eq!(p, OverlayPresses::default());
+        // Even sliding onto a button.
+        let btn1 = rig.at(ACTION_BTN1);
+        let p = rig.frame(&[(1, btn1)]);
+        assert_eq!(p, OverlayPresses::default());
+    }
+
+    /// A thumb on the d-pad and a finger on the game: only the d-pad
+    /// finger is owned, by its own index.
+    #[test]
+    fn overlay_and_game_fingers_mix() {
+        let mut rig = Rig::revealed(ALL);
+        let left = rig.at(ACTION_LEFT);
+        rig.frame(&[(1, left)]);
+        let p = rig.frame(&[(1, left), (2, NOWHERE)]);
+        assert_eq!(p.owned, 0b01);
+        assert_eq!(p.held, action_bit(ACTION_LEFT));
+        // The d-pad finger lifts; the game finger keeps index 2.
+        let p = rig.frame(&[(2, NOWHERE)]);
+        assert_eq!(p.owned, 0b01);
+        assert_eq!(p.released, action_bit(ACTION_LEFT));
+        let p = rig.frame(&[(2, NOWHERE), (3, left)]);
+        assert_eq!(p.owned, 0b01, "the new d-pad finger takes index 1");
+    }
+
+    /// The pause button reports a press on the frame a finger lands on
+    /// it, sets no action bit, and owns the finger so the game never
+    /// sees it.
+    #[test]
+    fn the_pause_button_reports_a_press_and_sets_no_action_bit() {
+        let mut rig = Rig::revealed(ALL);
+        let pause = centre(pause_rect(&rig.layout).expect("pause button"));
+        let p = rig.frame(&[(1, pause)]);
+        assert!(p.pause_pressed);
+        assert_eq!((p.held, p.pressed, p.released), (0, 0, 0));
+        assert_eq!(p.owned, 0b1);
+        assert!(rig.overlay.pause_held());
+        // Holding it doesn't press again.
+        let p = rig.frame(&[(1, pause)]);
+        assert!(!p.pause_pressed);
+        assert_eq!(p.owned, 0b1);
+        let p = rig.frame(&[]);
+        assert!(!p.pause_pressed);
+        assert!(!rig.overlay.pause_held());
+        assert_eq!((p.held, p.pressed, p.released), (0, 0, 0));
+    }
+
+    /// Only a finger landing on the pause button toggles the menu; one
+    /// sliding onto it from another button doesn't, so a thumb dragged
+    /// across the screen can't pause the game by accident.
+    #[test]
+    fn a_finger_sliding_onto_the_pause_button_does_not_press_it() {
+        let mut rig = Rig::revealed(ALL);
+        let pause = centre(pause_rect(&rig.layout).expect("pause button"));
+        let btn3 = rig.at(ACTION_BTN3);
+        rig.frame(&[(1, btn3)]);
+        let p = rig.frame(&[(1, pause)]);
+        assert!(!p.pause_pressed);
+        assert_eq!(p.owned, 0b1);
+        let p = rig.frame(&[(1, pause)]);
+        assert!(!p.pause_pressed);
+    }
+
+    /// Two fingers on one button hold it until the last one lifts.
+    #[test]
+    fn an_action_stays_held_while_any_owned_finger_is_on_it() {
+        let mut rig = Rig::revealed(ALL);
+        let btn1 = rig.at(ACTION_BTN1);
+        rig.frame(&[(1, btn1)]);
+        let p = rig.frame(&[(1, btn1), (2, btn1)]);
+        assert_eq!((p.held, p.pressed), (action_bit(ACTION_BTN1), 0));
+        let p = rig.frame(&[(2, btn1)]);
+        assert_eq!((p.held, p.released), (action_bit(ACTION_BTN1), 0));
+        let p = rig.frame(&[]);
+        assert_eq!(p.released, action_bit(ACTION_BTN1));
+    }
+
+    /// The web's synthesised mouse follows the first finger down on an
+    /// empty screen. Only that finger being owned hides the mouse.
+    #[test]
+    fn the_overlay_owns_the_mouse_only_through_the_first_finger() {
+        let mut rig = Rig::revealed(ALL);
+        let btn1 = rig.at(ACTION_BTN1);
+        assert!(rig.frame(&[(1, btn1)]).owns_mouse);
+        assert!(rig.frame(&[(1, btn1), (2, NOWHERE)]).owns_mouse);
+        // Lift frame still hides the mouse release.
+        assert!(rig.frame(&[(2, NOWHERE)]).owns_mouse);
+        assert!(!rig.frame(&[(2, NOWHERE)]).owns_mouse);
+        // A button finger joining a game finger isn't the mouse.
+        assert!(!rig.frame(&[(2, NOWHERE), (3, btn1)]).owns_mouse);
+        rig.frame(&[]);
+        rig.frame(&[]);
+        // Outside first finger: the mouse belongs to the game.
+        assert!(!rig.frame(&[(4, NOWHERE)]).owns_mouse);
+    }
+}

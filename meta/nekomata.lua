@@ -612,6 +612,10 @@ function pattern.step(handle) end
 ---- MOUSE_RIGHT:  right mouse button
 ---- MOUSE_MIDDLE: middle mouse button (wheel click)
 ---
+---Touch points (see `input.touch`):
+---
+---- MAX_TOUCHES: how many touch points the engine tracks (8)
+---
 ---Source identifiers for `input.last_source()` and the source-aware
 ---`input.mapping_for`:
 ---
@@ -628,6 +632,7 @@ function pattern.step(handle) end
 ---@field MOUSE_LEFT       integer
 ---@field MOUSE_RIGHT      integer
 ---@field MOUSE_MIDDLE     integer
+---@field MAX_TOUCHES      integer
 ---@field SOURCE_KEYBOARD  string
 ---@field SOURCE_GAMEPAD   string
 ---@field KEY_A            integer
@@ -784,6 +789,36 @@ function input.mouse_released(button) end
 ---/ `< 0` rather than equality with 1 / -1.
 ---@return number
 function input.mouse_scroll() end
+
+---Position of touch point `i` in game-space pixels, or `nil` when no
+---finger has that index. Each finger keeps its 1-based index until it
+---lifts, even when another finger lifts first; a new finger takes the
+---lowest free index. On the frame a finger lifts, this still returns
+---where it lifted. Positions use the same letterbox inversion as
+---`input.mouse`, so a touch on the bars falls outside
+---`0..neko.GAME_W` / `0..neko.GAME_H`. Indices outside
+---`1..input.MAX_TOUCHES` read as no touch. Native desktop reports no
+---touch points. Loop `for i = 1, input.MAX_TOUCHES` to visit them all.
+---@param i integer  touch index, 1..input.MAX_TOUCHES
+---@return integer? x  game-space x in pixels, nil when no touch
+---@return integer? y  game-space y in pixels
+function input.touch(i) end
+
+---Returns true while touch point `i` is down.
+---@param i integer  touch index, 1..input.MAX_TOUCHES
+---@return boolean
+function input.touch_held(i) end
+
+---Returns true only on the frame touch point `i`'s finger lands.
+---@param i integer  touch index, 1..input.MAX_TOUCHES
+---@return boolean
+function input.touch_pressed(i) end
+
+---Returns true only on the frame touch point `i`'s finger lifts.
+---`input.touch(i)` still reports the lift position on that frame.
+---@param i integer  touch index, 1..input.MAX_TOUCHES
+---@return boolean
+function input.touch_released(i) end
 
 ---Returns true while the given keyboard key is held.
 ---
@@ -968,6 +1003,7 @@ function neko.debug.get(key) end
 ---@field pause_menu? boolean  true (default) = engine handles Esc/P/Enter/Start to open the built-in pause overlay; false = those keys flow through to user code so games can roll their own menu. With it off you also give up keyboard remap UI, the Input Tester, and gamepad-driven menu nav. `neko.menu_item` registrations no longer render. Suitable for keyboard-driven prototypes.
 ---@field initial_fullscreen? boolean  false (default) = launch windowed; true = launch fullscreen on a player's first run. Only the default: once the player toggles fullscreen, their saved choice wins.
 ---@field pause_on_focus_lost? boolean  true (default) = `_update` stops while the window is unfocused, resuming on refocus; `_draw` keeps running and audio keeps playing. false = keep updating in the background (e.g. idle games). Either way the gamepad is ignored while unfocused.
+---@field touch_buttons? integer[]  input actions (`input.LEFT` … `input.BTN3`) to show as on-screen touch buttons: a d-pad bottom-left and BTN1–3 bottom-right, appearing on the first touch and pressing actions like a gamepad. A finger that lands on a button is absent from `input.touch` and the mouse. An image named `touch_<ACTION>` (e.g. `touch_BTN1`) replaces that button's default look, stretched to fit. With the pause menu on, a pause button sits top-centre and opens it like Esc (skin: `touch_PAUSE`); the overlay d-pad and BTN1/BTN2 navigate the menu. Missing or empty = no overlay
 
 ---Optional. Returns engine config read once before the window opens.
 ---Omit if the defaults are fine.

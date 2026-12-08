@@ -298,6 +298,7 @@ pub fn setup_api(lua: &Lua, dev: bool) -> LuaResult<()> {
     input.set("MOUSE_LEFT", MOUSE_LEFT)?;
     input.set("MOUSE_RIGHT", MOUSE_RIGHT)?;
     input.set("MOUSE_MIDDLE", MOUSE_MIDDLE)?;
+    input.set("MAX_TOUCHES", crate::touch::MAX_TOUCHES)?;
     // Direct keyboard constants (escape hatch — bypasses keymap and
     // gamepad). See `KEY_TABLE` in `crate::input` for the full list and
     // the rationale for only exposing common keys.
@@ -1046,7 +1047,10 @@ mod tests {
         let mut checked = 0;
         for pair in input.pairs::<String, mlua::Value>() {
             let (name, value) = pair.unwrap();
-            if name.starts_with("MOUSE_") || name.starts_with("SOURCE_") || name.starts_with("KEY_")
+            if name.starts_with("MOUSE_")
+                || name.starts_with("SOURCE_")
+                || name.starts_with("KEY_")
+                || name == "MAX_TOUCHES"
             {
                 continue;
             }

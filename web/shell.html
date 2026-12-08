@@ -17,32 +17,31 @@
         display: grid;
         place-items: center;
       }
-      /* Scale the canvas to fill the viewport while preserving its
-      configured aspect ratio. `--game-aspect` is set from JS at load
-      time by reading the canvas's intrinsic backing-store dims, so a
-      game shipped at any `_config().game_width / game_height` lays
-      out correctly without an HTML edit. The backing store stays at
-      export-time dims; CSS just resizes the displayed pixels, with
-      `image-rendering: pixelated` keeping the upscale crisp.
-      The `min()` pair gives the largest box that fits the viewport
-      while keeping aspect: width is whichever is smaller of the
-      viewport's width or the height-derived width, and vice versa.
-      This is what makes itch.io's fullscreen button work: when itch
-      fullscreens its iframe, our canvas inside grows to fill it
-      instead of staying at backing-store size in the middle of a
-      black void. The same rule helps when the embed iframe's size
-      doesn't exactly match the exported game dims. */
+      /* Touching the game must not scroll, pan or zoom the page. Taps
+      still reach raylib, and the browser still synthesises a mouse
+      press from them. */
+      body,
+      canvas {
+        touch-action: none;
+      }
+      /* The canvas covers the whole viewport. Each frame the engine
+      resizes its backing store to this box and letterboxes the game
+      inside it, as in a native window, so any
+      `_config().game_width / game_height` keeps its aspect ratio
+      without an HTML edit. Covering the viewport is what puts the touch
+      overlay in the bars around the game on a portrait phone, sized
+      from the phone's real short side. It also makes itch.io's
+      fullscreen button and odd-sized embed iframes just work.
+      The backing store is at device pixels, so the browser only scales
+      it when the box is smaller than the game; `image-rendering:
+      pixelated` keeps that crisp. */
       canvas {
         display: block;
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
         image-rendering: pixelated;
-        /* `--game-aspect` is a single number (W / H precomputed in
-        JS), not a `W / H` ratio expression. That keeps the CSS
-        unambiguous: `100vw / var(--game-aspect)` evaluates as
-        `100vw / 1.778` rather than `(100vw / W) / H`, which is
-        what would happen if `var()` substituted a ratio expression
-        as raw text. */
-        width: min(100vw, 100vh * var(--game-aspect, 1.778));
-        height: min(100vh, 100vw / var(--game-aspect, 1.778));
       }
       #overlay {
         position: fixed;
@@ -84,21 +83,6 @@
   </head>
   <body>
     <canvas id="canvas" width="640" height="360"></canvas>
-    <script>
-      // `--game-aspect` is a single number, not a `W / H` ratio:
-      // var() substitutes raw text, so a ratio would produce
-      // `(100vw / W) / H` (near-zero, black screen). Re-run after
-      // callMain since raylib's emscripten canvas resize doesn't
-      // fire DOM mutation events.
-      function _nekomata_update_aspect() {
-        const c = document.getElementById("canvas");
-        document.documentElement.style.setProperty(
-          "--game-aspect",
-          c.width / c.height,
-        );
-      }
-      _nekomata_update_aspect();
-    </script>
     <script>
       // Stop game-input keys from triggering the host page's default
       // scroll. Without this, Down/Space scroll the surrounding page
@@ -232,10 +216,6 @@
         } catch (e) {
           console.error("nekomata: main() threw", e);
         }
-
-        // raylib resized the canvas backing-store inside callMain;
-        // re-derive --game-aspect from the post-init dims.
-        _nekomata_update_aspect();
       }
 
       overlay.addEventListener("click", start);

@@ -476,6 +476,37 @@ fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
         wrap(lua, key_released, "input.key_released", &["u32"])?,
     )?;
 
+    // Touch indices are plain numbers rather than `u32`, so an index
+    // outside 1..MAX_TOUCHES (negative included) reads as no touch
+    // instead of raising.
+    let s = Rc::clone(&bridge.state);
+    let touch = lua.create_function(move |lua, i: f64| match s.get().touch(i) {
+        Some(pos) => pos.into_lua_multi(lua),
+        None => Ok(LuaMultiValue::from_iter([LuaValue::Nil])),
+    })?;
+    input.set("touch", wrap(lua, touch, "input.touch", &["number"])?)?;
+
+    let s = Rc::clone(&bridge.state);
+    let touch_held = lua.create_function(move |_, i: f64| Ok(s.get().touch_held(i)))?;
+    input.set(
+        "touch_held",
+        wrap(lua, touch_held, "input.touch_held", &["number"])?,
+    )?;
+
+    let s = Rc::clone(&bridge.state);
+    let touch_pressed = lua.create_function(move |_, i: f64| Ok(s.get().touch_pressed(i)))?;
+    input.set(
+        "touch_pressed",
+        wrap(lua, touch_pressed, "input.touch_pressed", &["number"])?,
+    )?;
+
+    let s = Rc::clone(&bridge.state);
+    let touch_released = lua.create_function(move |_, i: f64| Ok(s.get().touch_released(i)))?;
+    input.set(
+        "touch_released",
+        wrap(lua, touch_released, "input.touch_released", &["number"])?,
+    )?;
+
     let cv = Rc::clone(&bridge.cursor_visible);
     let pc = Rc::clone(&bridge.pending_cursor);
     let set_visible = lua.create_function(move |_, visible: bool| {
@@ -1536,6 +1567,14 @@ struct Session {
     /// `InputState` until each release, so a BTN1/BTN2 press that
     /// exits the menu doesn't fire in `_update` the same frame.
     input_swallow: input::InputSwallow,
+    /// Follows fingers across frames so each touch point keeps its
+    /// index until it lifts. Fed raylib's touch points once per frame.
+    finger_tracker: crate::touch::FingerTracker,
+    /// The **touch overlay** from `_config().touch_buttons`: hit-tested
+    /// every frame between the touch points and the swallow, drawn over
+    /// the window once a touch has revealed it. Lives on the session, so
+    /// it stays visible across live reloads and resets.
+    touch_overlay: crate::touch_overlay::TouchOverlay,
     /// In-game rolling GIF recorder: always holding the last ~5s of
     /// rendered frames in memory; F9 / Cmd+G writes the current buffer
     /// out. Dev mode only (`None` otherwise, so the hotkey does
@@ -1703,6 +1742,11 @@ impl Session {
             show_debug: false,
             debug,
             display_logged: false,
+            // Read before `config` moves into the struct.
+            touch_overlay: crate::touch_overlay::TouchOverlay::new(
+                config.touch_buttons,
+                config.pause_menu,
+            ),
             config,
             elapsed: 0.0,
             last_manual_reset_at: None,
@@ -1713,6 +1757,7 @@ impl Session {
             gamepad_probe: input::GamepadProbe::new(),
             axis_edges,
             input_swallow: input::InputSwallow::new(),
+            finger_tracker: crate::touch::FingerTracker::new(),
             #[cfg(not(target_os = "emscripten"))]
             recorder: Recorder::for_mode(dev),
             // Captures (gifs + screenshots) land in the user's
@@ -1834,15 +1879,14 @@ impl Boot {
         // integer scale once the window exists; see below.
         let win_scale = 2.0;
 
-        // `.highdpi()` and `.resizable()` are desktop-only: on emscripten
-        // they fight the JS shell's CSS scaling. `.highdpi()` doubles the
-        // canvas backing-store via devicePixelRatio. `.resizable()` makes
-        // raylib's emscripten resize callback set the canvas backing-store
-        // to `window.innerWidth × window.innerHeight` on every resize event
-        // (and one fires at page load), stretching the framebuffer to
-        // viewport dims and breaking aspect ratio. On web we keep the
-        // backing-store at res.w*win_scale × res.h*win_scale and let the
-        // shell's CSS upscale via `image-rendering: pixelated`.
+        // `.highdpi()` and `.resizable()` are desktop-only. `.highdpi()`
+        // doubles the canvas backing-store via devicePixelRatio.
+        // `.resizable()` makes raylib's emscripten resize callback set the
+        // backing-store to `window.innerWidth × window.innerHeight`, which
+        // stretches a custom shell's aspect-fit canvas. On web the
+        // backing-store starts at res.w*win_scale × res.h*win_scale and
+        // `fit_canvas_to_css_box` then follows the canvas's CSS box each
+        // frame; the engine letterboxes inside it like a native window.
         let mut builder = sola_raylib::init();
         builder
             .size((res.w * win_scale) as i32, (res.h * win_scale) as i32)
@@ -2076,6 +2120,9 @@ impl Session {
             return false;
         }
 
+        #[cfg(target_os = "emscripten")]
+        self.fit_canvas_to_css_box();
+
         // Logs gamepad connect / disconnect once each, so a misdetected
         // controller (e.g. Switch Pro showing as "Wireless Gamepad" and
         // falling back to the Xbox face layout) is debuggable from the
@@ -2089,6 +2136,19 @@ impl Session {
         self.handle_global_shortcuts();
 
         let dt = crate::frame_dt::clamp(self.rl.get_frame_time());
+
+        // Track fingers and hit-test the touch overlay before the pause
+        // menu reads its inputs: the pause button is its toggle and the
+        // overlay's d-pad and buttons navigate it.
+        let touches = self
+            .finger_tracker
+            .update(input::RawTouches::read(&self.rl).as_slice());
+        let overlay_layout = self.touch_overlay.layout(
+            self.rl.get_screen_width() as f32,
+            self.rl.get_screen_height() as f32,
+        );
+        let overlay_presses = self.touch_overlay.update(&overlay_layout, &touches);
+
         if self.config.pause_menu {
             // The labels are only read while the overlay is open (see
             // `PauseMenu::update_with`, which returns early when closed),
@@ -2111,6 +2171,7 @@ impl Session {
                     menu_items: &menu_labels,
                 },
                 &self.axis_edges,
+                &overlay_presses,
                 dt,
             );
             if let Some(action) = pause_action {
@@ -2168,6 +2229,19 @@ impl Session {
                 prior_pad: prior_state.last_pad(),
             },
         );
+        sampled.set_touches(
+            &touches,
+            self.rl.get_screen_width(),
+            self.rl.get_screen_height(),
+            input::SampleConfig {
+                res: self.config.resolution,
+                pixel_perfect: self.config.pixel_perfect,
+            },
+        );
+        // Fingers on overlay buttons press actions and leave the
+        // game's touch points (and mouse) before the swallow sees them,
+        // so a held overlay button is swallowed like a pad button.
+        sampled.apply_overlay(&overlay_presses);
         // Refresh the swallow mask while the menu is up or just
         // closed; otherwise drain it as the player releases each
         // suppressed input. Apply before storing so user Lua never
@@ -2298,7 +2372,16 @@ impl Session {
     /// out so the borrow-splitting destructure stays local.
     fn draw_paused(&mut self) {
         let family = self.input_bridge.state.get().gamepad_family();
-        let last_source = self.input_bridge.state.get().last_source();
+        // Name the overlay's "1" / "2" when the player is pressing it,
+        // as long as it has both buttons to confirm and back out with.
+        let hint = if self.pause.touch_pressed_last()
+            && self.touch_overlay.has_button(input::ACTION_BTN1)
+            && self.touch_overlay.has_button(input::ACTION_BTN2)
+        {
+            crate::pause::HintSource::Touch
+        } else {
+            crate::pause::HintSource::Device(self.input_bridge.state.get().last_source())
+        };
         let res = self.config.resolution;
         let Self {
             rl,
@@ -2319,7 +2402,7 @@ impl Session {
             maps: crate::pause::Maps { keymap, pad_map },
             menu_items: &menu_labels,
         };
-        pause.draw(&mut d_rt, font, frame, family, last_source, res);
+        pause.draw(&mut d_rt, font, frame, family, hint, res);
     }
 
     fn maybe_reload_assets(&mut self) {
@@ -3597,6 +3680,34 @@ impl Session {
     }
 
     /// draw the renter target to the screen, on top of a true black bg
+    /// Resizes the window (the canvas backing store) to the box CSS lays
+    /// the canvas out in, at device pixels (see
+    /// `render::canvas_backing_size`). The default shell lays it out over the whole
+    /// viewport, so the engine letterboxes the game and the touch overlay
+    /// sizes itself from the screen the player holds. Custom shells that
+    /// still aspect-fit the canvas get a matching backing store and render
+    /// as before. Polled each frame because raylib's own web resize hook
+    /// (`.resizable()`) sizes to `window.innerWidth/innerHeight`, which
+    /// would stretch an aspect-fit canvas.
+    #[cfg(target_os = "emscripten")]
+    fn fit_canvas_to_css_box(&mut self) {
+        let (mut css_w, mut css_h) = (0.0, 0.0);
+        // SAFETY: a NUL-terminated selector and two valid out-pointers.
+        let res =
+            unsafe { emscripten_get_element_css_size(c"#canvas".as_ptr(), &mut css_w, &mut css_h) };
+        if res != 0 {
+            return;
+        }
+        // SAFETY: no arguments; reads `window.devicePixelRatio`.
+        let dpr = unsafe { emscripten_get_device_pixel_ratio() };
+        let current = (self.rl.get_screen_width(), self.rl.get_screen_height());
+        if let Some((w, h)) =
+            crate::render::canvas_backing_size(css_w, css_h, dpr, self.config.resolution, current)
+        {
+            self.rl.set_window_size(w, h);
+        }
+    }
+
     fn blit_and_overlay(&mut self, screen_w: i32, screen_h: i32) {
         // Shake offset is sampled here (post-update, post-draw) so the
         // RT itself stays unshaken; only the blit's dest rect moves.
@@ -3658,6 +3769,14 @@ impl Session {
                 );
             }
         }
+        // Window pixels, over everything the game and pause menu drew,
+        // letterbox included.
+        self.touch_overlay.draw(
+            &mut d,
+            screen_w as f32,
+            screen_h as f32,
+            &self.image_textures,
+        );
         if let Some(ref err) = self.last_error {
             draw_error_overlay(&mut d, self.font, err, screen_w, screen_h);
         }
@@ -3704,6 +3823,15 @@ unsafe extern "C" {
     /// Fullscreen API since raylib's desktop fullscreen calls don't
     /// work on emscripten.
     fn neko_fullscreen_toggle();
+    /// Emscripten's HTML5 API: the size, in CSS pixels, of the box the
+    /// page lays the element matching `target` out in.
+    fn emscripten_get_element_css_size(
+        target: *const std::ffi::c_char,
+        width: *mut f64,
+        height: *mut f64,
+    ) -> i32;
+    /// Emscripten's HTML5 API: `window.devicePixelRatio`.
+    fn emscripten_get_device_pixel_ratio() -> f64;
 }
 
 #[cfg(target_os = "emscripten")]
@@ -3911,6 +4039,60 @@ mod tests {
         .unwrap();
     }
 
+    /// `input.touch*` read the snapshot's touch points by 1-based index.
+    /// Indices out of range read as no touch; a non-number index is the
+    /// usual argument error.
+    #[test]
+    fn input_touch_api_reads_touch_points_by_index() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let bridge = InputBridge::new();
+        let mut frame: crate::touch::TouchFrame = [None; crate::touch::MAX_TOUCHES];
+        frame[1] = Some(crate::touch::TouchPoint {
+            held: true,
+            pressed: true,
+            released: false,
+            pos: (640.0, 360.0),
+        });
+        let mut state = input::InputState::default();
+        state.set_touches(
+            &frame,
+            1280,
+            720,
+            input::SampleConfig {
+                res: crate::config::Resolution::DEFAULT,
+                pixel_perfect: false,
+            },
+        );
+        bridge.state.set(state);
+        register_input_api(&lua, &bridge).unwrap();
+        lua.load(
+            r#"
+            assert(input.MAX_TOUCHES == 8)
+            assert(input.touch(1) == nil)
+            assert(select('#', input.touch(1)) == 1)
+            local x, y = input.touch(2)
+            assert(x == 160 and y == 90)
+            assert(input.touch_held(2) == true)
+            assert(input.touch_pressed(2) == true)
+            assert(input.touch_released(2) == false)
+            assert(input.touch_held(1) == false)
+            for _, i in ipairs({ 0, -1, 9, 2.5, 1e300 }) do
+              assert(input.touch(i) == nil)
+              assert(input.touch_held(i) == false)
+              assert(input.touch_pressed(i) == false)
+              assert(input.touch_released(i) == false)
+            end
+            for _, f in ipairs({ input.touch, input.touch_held, input.touch_pressed, input.touch_released }) do
+              local ok, err = pcall(f, "1")
+              assert(not ok and err:find("number expected"), err)
+            end
+            "#,
+        )
+        .exec()
+        .unwrap();
+    }
+
     /// With the cursor outside the window raylib keeps reporting the
     /// last in-window position, so `mouse_over` must say false there.
     #[test]
@@ -4018,6 +4200,81 @@ mod tests {
             .unwrap();
         assert!(read_config(&lua, &mut err).pause_on_focus_lost);
         assert!(err.is_none());
+    }
+
+    fn touch_buttons_of(src: &str) -> (u32, Option<String>) {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        lua.load(src).exec().unwrap();
+        let mut err = None;
+        let buttons = read_config(&lua, &mut err).touch_buttons;
+        (buttons, err)
+    }
+
+    #[test]
+    fn config_touch_buttons_reads_a_list_of_actions() {
+        let (buttons, err) = touch_buttons_of(
+            "function _config() return { touch_buttons = { input.LEFT, input.RIGHT, input.BTN1 } } end",
+        );
+        assert_eq!(
+            buttons,
+            input::action_bit(input::ACTION_LEFT)
+                | input::action_bit(input::ACTION_RIGHT)
+                | input::action_bit(input::ACTION_BTN1)
+        );
+        assert!(err.is_none());
+
+        let (all, _) = touch_buttons_of(
+            "function _config() return { touch_buttons = { input.LEFT, input.RIGHT, input.UP, \
+             input.DOWN, input.BTN1, input.BTN2, input.BTN3 } } end",
+        );
+        assert_eq!(all, 0b111_1111);
+    }
+
+    #[test]
+    fn config_touch_buttons_missing_or_empty_means_no_overlay() {
+        let (missing, err) = touch_buttons_of("function _config() return {} end");
+        assert_eq!(missing, 0);
+        assert!(err.is_none());
+        let (empty, err) = touch_buttons_of("function _config() return { touch_buttons = {} } end");
+        assert_eq!(empty, 0);
+        assert!(err.is_none());
+    }
+
+    #[test]
+    fn config_touch_buttons_ignores_duplicates() {
+        let (buttons, err) = touch_buttons_of(
+            "function _config() return { touch_buttons = { input.BTN2, input.BTN2, input.UP } } end",
+        );
+        assert_eq!(
+            buttons,
+            input::action_bit(input::ACTION_BTN2) | input::action_bit(input::ACTION_UP)
+        );
+        assert!(err.is_none());
+    }
+
+    #[test]
+    fn config_touch_buttons_reports_and_skips_a_bad_entry() {
+        for bad in ["0", "8", "1.5", "'BTN1'", "input.MOUSE_LEFT + 100"] {
+            let (buttons, err) = touch_buttons_of(&format!(
+                "function _config() return {{ touch_buttons = {{ input.BTN1, {bad}, input.DOWN }} }} end"
+            ));
+            assert_eq!(
+                buttons,
+                input::action_bit(input::ACTION_BTN1) | input::action_bit(input::ACTION_DOWN),
+                "entry {bad}"
+            );
+            let msg = err.unwrap_or_else(|| panic!("entry {bad} should be reported"));
+            assert!(msg.contains("touch_buttons"), "{msg}");
+        }
+    }
+
+    #[test]
+    fn config_touch_buttons_that_is_not_a_list_is_reported() {
+        let (buttons, err) =
+            touch_buttons_of("function _config() return { touch_buttons = input.BTN1 } end");
+        assert_eq!(buttons, 0);
+        assert!(err.expect("should be reported").contains("touch_buttons"));
     }
 
     #[test]
