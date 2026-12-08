@@ -191,6 +191,11 @@ impl TouchOverlay {
         self.pause_held
     }
 
+    /// Whether the overlay shows a button for `action`.
+    pub fn has_button(&self, action: u32) -> bool {
+        self.buttons & action_bit(action) != 0
+    }
+
     /// The buttons for a `window_w` x `window_h` window.
     pub fn layout(&self, window_w: f32, window_h: f32) -> Layout {
         layout(window_w, window_h, self.buttons, self.pause)
@@ -403,6 +408,14 @@ mod tests {
     use crate::touch::{FingerTracker, RawTouch};
 
     const ALL: u32 = 0b111_1111;
+
+    #[test]
+    fn the_overlay_reports_which_actions_it_has_buttons_for() {
+        let overlay = TouchOverlay::new(action_bit(ACTION_LEFT) | action_bit(ACTION_BTN1), true);
+        assert!(overlay.has_button(ACTION_LEFT));
+        assert!(overlay.has_button(ACTION_BTN1));
+        assert!(!overlay.has_button(ACTION_BTN2));
+    }
 
     fn actions_of(l: &Layout) -> Vec<u32> {
         l.buttons()

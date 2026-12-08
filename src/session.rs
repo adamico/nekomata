@@ -2372,7 +2372,16 @@ impl Session {
     /// out so the borrow-splitting destructure stays local.
     fn draw_paused(&mut self) {
         let family = self.input_bridge.state.get().gamepad_family();
-        let last_source = self.input_bridge.state.get().last_source();
+        // Name the overlay's "1" / "2" when the player is pressing it,
+        // as long as it has both buttons to confirm and back out with.
+        let hint = if self.pause.touch_pressed_last()
+            && self.touch_overlay.has_button(input::ACTION_BTN1)
+            && self.touch_overlay.has_button(input::ACTION_BTN2)
+        {
+            crate::pause::HintSource::Touch
+        } else {
+            crate::pause::HintSource::Device(self.input_bridge.state.get().last_source())
+        };
         let res = self.config.resolution;
         let Self {
             rl,
@@ -2393,7 +2402,7 @@ impl Session {
             maps: crate::pause::Maps { keymap, pad_map },
             menu_items: &menu_labels,
         };
-        pause.draw(&mut d_rt, font, frame, family, last_source, res);
+        pause.draw(&mut d_rt, font, frame, family, hint, res);
     }
 
     fn maybe_reload_assets(&mut self) {

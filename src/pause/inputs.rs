@@ -47,6 +47,22 @@ pub(super) struct MenuInputs {
 }
 
 impl MenuInputs {
+    /// True if anything was pressed this frame.
+    pub(super) fn any(&self) -> bool {
+        let Self {
+            up,
+            down,
+            left,
+            right,
+            btn1,
+            btn2,
+            toggle,
+            start_press,
+            backspace,
+        } = *self;
+        up || down || left || right || btn1 || btn2 || toggle || start_press || backspace
+    }
+
     /// Folds this frame's touch overlay presses in: the pause button
     /// is the toggle, and the d-pad and BTN1/BTN2 navigate like their
     /// keys. Overlay buttons aren't remappable, so this sits beside
