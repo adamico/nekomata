@@ -61,6 +61,10 @@ type SsprExArgs = (
 /// rotation_rad, tint_idx, alpha)`.
 type SprExArgs = (i32, f32, f32, bool, bool, f32, i32, f32);
 
+/// Argument tuple for `gfx.spr_batch_ex`: `(idx, positions, flip_x,
+/// flip_y, rotation_rad, tint_idx, alpha)`.
+type SprBatchExArgs = (i32, LuaTable, bool, bool, f32, i32, f32);
+
 /// Argument tuple for `gfx.img_ex`: `(name, x, y, flip_x, flip_y,
 /// rotation_rad, tint_idx, alpha)`.
 type ImgExArgs = (LuaString, f32, f32, bool, bool, f32, i32, f32);
@@ -1270,7 +1274,7 @@ fn register_engine_apis(lua: &Lua, link: &EngineLink, config: &Config) -> crate:
     register_fullscreen_api(lua, &link.fullscreen).map_err(ctx("neko.toggle_fullscreen"))?;
     register_quit_api(lua, &link.quit_requested).map_err(ctx("neko.quit"))?;
     register_image_api(lua, &link.images).map_err(ctx("gfx.img* API"))?;
-    register_sprite_batch_api(lua).map_err(ctx("gfx.spr_batch"))?;
+    register_sprite_batch_api(lua).map_err(ctx("gfx.spr_batch*"))?;
 
     let neko: LuaTable = lua.globals().get("neko")?;
     neko.set("GAME_W", config.resolution.w)?;
@@ -1322,9 +1326,9 @@ fn register_image_api(lua: &Lua, images: &Rc<std::cell::RefCell<ImageIndex>>) ->
     Ok(())
 }
 
-/// Registers `gfx.spr_batch` for outside `_draw`, where it draws
-/// nothing (`_draw` re-registers it against the render target each
-/// frame). It still checks `positions`, so a bad table raises the same
+/// Registers `gfx.spr_batch` and `gfx.spr_batch_ex` for outside
+/// `_draw`, where they draw nothing (`_draw` re-registers them against
+/// the render target each frame). It still checks `positions`, so a bad table raises the same
 /// error wherever it is called.
 fn register_sprite_batch_api(lua: &Lua) -> LuaResult<()> {
     let gfx: LuaTable = lua.globals().get("gfx")?;
@@ -1342,6 +1346,22 @@ fn register_sprite_batch_api(lua: &Lua) -> LuaResult<()> {
             spr_batch,
             "gfx.spr_batch",
             crate::sprite_batch::GFX_SPR_BATCH_ARGS,
+        )?,
+    )?;
+    let spr_batch_ex = lua.create_function(|_, args: SprBatchExArgs| {
+        let mut buf = Vec::new();
+        crate::sprite_batch::read_positions(&args.1, &mut buf)?;
+        let err = crate::sprite_batch::points("gfx.spr_batch_ex", &buf).err();
+        Ok((LuaValue::Nil, err))
+    })?;
+    let spr_batch_ex = crate::api::fallible(lua, spr_batch_ex)?;
+    gfx.set(
+        "spr_batch_ex",
+        wrap(
+            lua,
+            spr_batch_ex,
+            "gfx.spr_batch_ex",
+            crate::sprite_batch::GFX_SPR_BATCH_EX_ARGS,
         )?,
     )
 }
@@ -3156,6 +3176,48 @@ impl Session {
                             Ok((LuaValue::Nil, err))
                         })?;
                     let spr_batch = crate::api::fallible(lua, spr_batch)?;
+                    let spr_batch_ex = scope.create_function(
+                        |_,
+                         (idx, positions, flip_x, flip_y, rotation, tint_idx, alpha): SprBatchExArgs| {
+                            let mut buf = batch_buf.borrow_mut();
+                            crate::sprite_batch::read_positions(&positions, &mut buf)?;
+                            let err = match crate::sprite_batch::points("gfx.spr_batch_ex", &buf) {
+                                Err(e) => Some(e),
+                                Ok(points) => {
+                                    if let Some(tex) = sprites_ref
+                                        && let Some((col, row, cell)) =
+                                            cell_for(tex, idx, sprite_size)
+                                    {
+                                        let size = cell as f32;
+                                        let src = SrcRect {
+                                            x: (col * cell) as f32,
+                                            y: (row * cell) as f32,
+                                            w: size,
+                                            h: size,
+                                        };
+                                        let mut d = d_rt_cell.borrow_mut();
+                                        for (x, y) in points {
+                                            draw_texture_ex(
+                                                *d,
+                                                tex,
+                                                src,
+                                                (x, y, size, size),
+                                                flip_x,
+                                                flip_y,
+                                                rotation,
+                                                tint_idx,
+                                                alpha,
+                                            );
+                                        }
+                                    }
+                                    None
+                                }
+                            };
+                            buf.clear();
+                            Ok((LuaValue::Nil, err))
+                        },
+                    )?;
+                    let spr_batch_ex = crate::api::fallible(lua, spr_batch_ex)?;
                     let sspr = scope.create_function(
                         |_,
                          (sx, sy, sw, sh, dx, dy, a): (
@@ -3445,6 +3507,15 @@ impl Session {
                             spr_batch,
                             "gfx.spr_batch",
                             crate::sprite_batch::GFX_SPR_BATCH_ARGS,
+                        )?,
+                    )?;
+                    gfx_tbl.set(
+                        "spr_batch_ex",
+                        wrap(
+                            lua,
+                            spr_batch_ex,
+                            "gfx.spr_batch_ex",
+                            crate::sprite_batch::GFX_SPR_BATCH_EX_ARGS,
                         )?,
                     )?;
                     gfx_tbl.set(
@@ -4167,7 +4238,7 @@ mod tests {
                 "effect.flash", "neko.menu_item", "neko.save", "neko.load",
                 "neko.read_json", "neko.measure_text", "neko.toggle_fullscreen",
                 "neko.quit", "neko.debug.set", "neko.debug.get", "util.clamp",
-                "gfx.spr_batch",
+                "gfx.spr_batch", "gfx.spr_batch_ex",
               }) do has(p) end
             end
             "#,
@@ -4175,7 +4246,7 @@ mod tests {
         let game = build_game(&vfs, false, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         let present: Vec<String> = game.lua.load("return Present").eval().unwrap();
-        assert_eq!(present.len(), 25, "missing from _init: {present:?}");
+        assert_eq!(present.len(), 26, "missing from _init: {present:?}");
     }
 
     #[test]
@@ -4388,6 +4459,49 @@ mod tests {
         assert!(
             arg_err.contains("bad argument #2 to 'gfx.spr_batch' (table expected, got number)"),
             "got: {arg_err}"
+        );
+    }
+
+    #[test]
+    fn sprite_batch_ex_checks_all_seven_arguments_and_its_positions() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            local W = gfx.COLOR_TRUE_WHITE
+            function _init()
+              EmptyOk = pcall(gfx.spr_batch_ex, 1, {}, true, false, 1.5, W, 0.5)
+              PairsOk = pcall(gfx.spr_batch_ex, 99, {1, 2, 3.5, 4}, false, true, 0, 8, 1)
+              OddOk, OddErr = pcall(gfx.spr_batch_ex, 1, {1, 2, 3}, false, false, 0, W, 1)
+              TypeOk, TypeErr = pcall(gfx.spr_batch_ex, 1, {1, 2}, "no", false, 0, W, 1)
+              MissOk, MissErr = pcall(gfx.spr_batch_ex, 1, {1, 2}, false, false, 0, W)
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, true, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        type Got = (bool, bool, bool, String, bool, String, bool, String);
+        let (empty_ok, pairs_ok, odd_ok, odd_err, type_ok, type_err, miss_ok, miss_err): Got = game
+            .lua
+            .load("return EmptyOk, PairsOk, OddOk, OddErr, TypeOk, TypeErr, MissOk, MissErr")
+            .eval()
+            .unwrap();
+        assert!(
+            empty_ok && pairs_ok,
+            "valid batches draw (nothing, headless)"
+        );
+        assert!(!odd_ok && !type_ok && !miss_ok);
+        assert_eq!(
+            odd_err,
+            "gfx.spr_batch_ex: positions has 3 values; expected x, y pairs"
+        );
+        assert!(
+            type_err
+                .contains("bad argument #3 to 'gfx.spr_batch_ex' (boolean expected, got string)"),
+            "got: {type_err}"
+        );
+        assert!(
+            miss_err.contains("bad argument #7 to 'gfx.spr_batch_ex' (number expected, got nil)"),
+            "got: {miss_err}"
         );
     }
 

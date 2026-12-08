@@ -235,6 +235,7 @@ gfx.get_px(x, y) -- read screen pixel: r, g, b, palette_index; expensive on web
 gfx.spr(index, x, y, alpha?)
 gfx.spr_batch(index, positions) -- one sprite at many {x1, y1, x2, y2, ...}
 gfx.spr_ex(index, x, y, flip_x, flip_y, rotation, tint, alpha)
+gfx.spr_batch_ex(index, positions, flip_x, flip_y, rotation, tint, alpha)
 gfx.get_spr_px(index, x, y) -- read sprite-sheet pixel: r, g, b, palette_index
 gfx.sspr(sx, sy, sw, sh, dx, dy, alpha?)
 gfx.sspr_ex(sx, sy, sw, sh, dx, dy, dw, dh, flip_x, flip_y, rotation, tint, alpha)
@@ -617,6 +618,16 @@ Every `gfx` drawing call below takes an optional trailing `alpha` (opacity in
     through unchanged. Multiplicative semantics, so this can't produce a
     full-white silhouette: for that, use a shader or draw a colored rect on top.
   - `alpha` (number) — opacity in `0..1`. `1.0` is opaque, `0.0` is invisible.
+- `gfx.spr_batch_ex(index, positions, flip_x, flip_y, rotation, tint, alpha)` —
+  extended sprite batch: `gfx.spr_batch`'s `positions` with `gfx.spr_ex`'s
+  flip, rotation, tint and alpha, shared by every copy in the call. Each copy
+  looks exactly like `gfx.spr_ex` with the same values at that point: it
+  rotates around its own centre, and its point is the top-left of the unrotated
+  bounding box. All seven args required. `positions` follows the
+  `gfx.spr_batch` rules (rounding, empty table, odd-count error).
+  ```lua
+  gfx.spr_batch_ex(SPARK, State.spark_pos, false, false, neko.elapsed, gfx.COLOR_YELLOW, 0.6)
+  ```
 - `gfx.get_spr_px(index, x, y)` returns `(r, g, b, palette_index)` for a pixel
   inside the `index` sprite cell on `sprites.png`. `index` is 1-based (same
   shape as `gfx.spr`); `(x, y)` is the offset inside the cell, with `(0, 0)` as
