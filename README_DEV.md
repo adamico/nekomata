@@ -121,6 +121,8 @@ my_game/
     dialog.txt       -- optional: text data, loadable with `neko.read_text("dialog.txt")
   scenes/
     main_menu.lua    -- optional: require "scenes.main_menu" - source code can be in folders
+  images/            -- optional: .png images of any size, file stems become image names
+    title.png
   sfx/               -- optional: .wav files, file stems become sfx names
     jump.wav
     coin.wav
@@ -141,9 +143,9 @@ Run with:
 
 - `nekomata init path/to/new_game` bootstraps a project (main.lua stub,
   `.luarc.json`, `.gitignore`, LSP stubs, `NEKOMATA.md` docs, and empty
-  `sfx/`, `music/`, `data/` folders).
-- `nekomata dev path/to/my_game` for live-reload development (script, sprites, and
-  sfx reload on save; [Reset](#reset) re-runs `_init`).
+  `sfx/`, `music/`, `data/`, `images/` folders).
+- `nekomata dev path/to/my_game` for live-reload development (script, sprites,
+  images and sfx reload on save; [Reset](#reset) re-runs `_init`).
 - `nekomata run path/to/my_game` to run without live-reload.
 - Pass `--fullscreen` to `nekomata dev` or `nekomata run` (or to an exported
   game, `./my_game --fullscreen`) to launch fullscreen, overriding the player's
@@ -233,6 +235,12 @@ gfx.spr_ex(index, x, y, flip_x, flip_y, rotation, tint, alpha)
 gfx.get_spr_px(index, x, y) -- read sprite-sheet pixel: r, g, b, palette_index
 gfx.sspr(sx, sy, sw, sh, dx, dy, alpha?)
 gfx.sspr_ex(sx, sy, sw, sh, dx, dy, dw, dh, flip_x, flip_y, rotation, tint, alpha)
+gfx.img(name, x, y, alpha?) -- draw images/<name>.png
+gfx.img_ex(name, x, y, flip_x, flip_y, rotation, tint, alpha)
+gfx.img_sspr(name, sx, sy, sw, sh, dx, dy, alpha?)
+gfx.img_sspr_ex(name, sx, sy, sw, sh, dx, dy, dw, dh, flip_x, flip_y, rotation, tint, alpha)
+gfx.img_size(name) -- w, h, or nil, nil
+gfx.has_img(name)
 gfx.shader_set(name)
 gfx.shader_uniform(name, value)
 
@@ -607,6 +615,27 @@ Every `gfx` drawing call below takes an optional trailing `alpha` (opacity in
   — extended `sspr`: stretches to `(dw, dh)`, flips per the booleans, then
   rotates / tints / sets alpha. Same semantics as `spr_ex`. All thirteen args
   required.
+- **Images**: PNGs of any size in an `images/` folder, drawn by name with no
+  grid and no sprite index. The name is the file name without `.png`, so
+  `images/title.png` is `"title"`. Use them for backgrounds, title cards,
+  portraits and anything not cut to the sprite grid. The draw calls mirror the
+  sprite ones and share their filtering, tint, alpha, flip and rotation around
+  the centre. Drawing a missing image does nothing. Names are case-sensitive;
+  in dev mode a name that only matches with different casing logs a warning.
+  - `gfx.img(name, x, y, alpha?)` — draw the whole image at its native size.
+  - `gfx.img_ex(name, x, y, flip_x, flip_y, rotation, tint, alpha)` — like
+    `spr_ex`, for an image.
+  - `gfx.img_sspr(name, sx, sy, sw, sh, dx, dy, alpha?)` — like `sspr`: a
+    source rect of the image at 1:1.
+  - `gfx.img_sspr_ex(name, sx, sy, sw, sh, dx, dy, dw, dh, flip_x, flip_y, rotation, tint, alpha)`
+    — like `sspr_ex`, for an image.
+  - `gfx.img_size(name)` — the image's width and height, or `nil, nil` when
+    there's no such image.
+  - `gfx.has_img(name)` — `true` when `images/<name>.png` exists.
+
+  Images are exported with the game. In `nekomata dev`, saving, adding or
+  deleting a PNG reloads only that image. See
+  [`examples/images`](https://github.com/nekomata-engine/nekomata/tree/main/examples/images).
 - `gfx.COLOR_BLACK`, `COLOR_DARK_BLUE`, `COLOR_DARK_PURPLE`, `COLOR_DARK_GREEN`,
   `COLOR_BROWN`, `COLOR_DARK_GRAY`, `COLOR_LIGHT_GRAY`, `COLOR_WHITE`,
   `COLOR_RED`, `COLOR_ORANGE`, `COLOR_YELLOW`, `COLOR_GREEN`, `COLOR_BLUE`,

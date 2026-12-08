@@ -58,9 +58,9 @@ pub(crate) fn template_files() -> Vec<TemplateFile> {
     ]
 }
 
-/// Asset dirs created empty at init so new users know where sound and
+/// Asset dirs created empty at init so new users know where sound, image and
 /// save files go. Harmless if unused; users can delete them.
-const ASSET_DIRS: &[&str] = &["sfx", "music", "data"];
+const ASSET_DIRS: &[&str] = &["sfx", "music", "data", "images"];
 
 /// Writes the bootstrap files into `path`. Skips files that already
 /// exist so re-running on an in-progress project never clobbers user
@@ -160,10 +160,10 @@ mod tests {
     }
 
     #[test]
-    fn creates_sfx_music_and_data_dirs() {
+    fn creates_sfx_music_data_and_images_dirs() {
         let dir = tempdir().unwrap();
         run(dir.path().to_str().unwrap()).unwrap();
-        for d in ["sfx", "music", "data"] {
+        for d in ["sfx", "music", "data", "images"] {
             assert!(dir.path().join(d).is_dir(), "{d}/ should exist");
         }
     }

@@ -38,6 +38,16 @@ pub trait VirtualFs {
     fn read_music(&self, stem: &str, ext: &str) -> Option<Vec<u8>>;
     fn music_manifest(&self) -> HashMap<String, SystemTime>;
 
+    /// Names of every **image** in the project's `images/` dir: the
+    /// file name without `.png`, so `images/title.png` is `"title"`.
+    fn image_names(&self) -> Vec<String>;
+    /// Bytes of `images/<name>.png`. None when the image is missing or
+    /// the name is unsafe (see `safe_image_name`).
+    fn read_image(&self, name: &str) -> Option<Vec<u8>>;
+    /// Image name to mtime, for **live reload**. Empty on backends
+    /// without mtimes (bundles), so they never reload.
+    fn image_manifest(&self) -> HashMap<String, SystemTime>;
+
     /// Resolves a Lua module name (e.g. `"enemies"` or `"world.tiles"`) to
     /// `(bytes, chunk_name)`. Tries `name.lua` first, then `name/init.lua`,
     /// matching stock Lua's `?.lua;?/init.lua` convention. The chunk name is
@@ -53,6 +63,16 @@ pub trait VirtualFs {
     /// Always None for backends that are already case-exact (bundles) or
     /// that weren't asked to check (outside dev mode).
     fn take_case_warning(&self, _mod_name: &str) -> Option<String> {
+        None
+    }
+
+    /// Dev-mode image casing check, the image counterpart of
+    /// `take_case_warning`: when `name` misses but an image whose name
+    /// differs only in letter case exists, returns a warning naming the
+    /// real file. Image names are case-exact everywhere (the bundle is
+    /// a case-exact map), so the call would draw nothing once exported.
+    /// Warns once per file.
+    fn take_image_case_warning(&self, _name: &str) -> Option<String> {
         None
     }
 
@@ -164,6 +184,20 @@ fn safe_rel_path(rel: &str) -> bool {
     }
     rel.split('/')
         .all(|seg| !seg.is_empty() && seg != "." && seg != "..")
+}
+
+/// True for image names that stay inside `images/`: not empty, and no
+/// `/`, `\` or `..`.
+fn safe_image_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains(['/', '\\']) && !name.contains("..")
+}
+
+/// Stem of `p` when it is a `.png` file, the shape an image name takes.
+fn png_stem(p: &Path) -> Option<&str> {
+    if p.extension().and_then(|e| e.to_str()) != Some("png") {
+        return None;
+    }
+    p.file_stem().and_then(|s| s.to_str())
 }
 
 /// Translates a dotted Lua module name into the relative paths that should
@@ -385,6 +419,10 @@ impl FsBacked {
     fn data_dir(&self) -> PathBuf {
         self.root.join("data")
     }
+
+    fn images_dir(&self) -> PathBuf {
+        self.root.join("images")
+    }
 }
 
 impl VirtualFs for FsBacked {
@@ -512,6 +550,41 @@ impl VirtualFs for FsBacked {
         out
     }
 
+    fn image_names(&self) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(self.images_dir()) else {
+            return Vec::new();
+        };
+        entries
+            .flatten()
+            .filter_map(|e| png_stem(&e.path()).map(String::from))
+            .collect()
+    }
+
+    fn read_image(&self, name: &str) -> Option<Vec<u8>> {
+        if !safe_image_name(name) {
+            return None;
+        }
+        std::fs::read(self.images_dir().join(format!("{name}.png"))).ok()
+    }
+
+    fn image_manifest(&self) -> HashMap<String, SystemTime> {
+        let Ok(entries) = std::fs::read_dir(self.images_dir()) else {
+            return HashMap::new();
+        };
+        let mut out = HashMap::new();
+        for entry in entries.flatten() {
+            let p = entry.path();
+            let Some(name) = png_stem(&p) else {
+                continue;
+            };
+            let Ok(mtime) = entry.metadata().and_then(|m| m.modified()) else {
+                continue;
+            };
+            out.insert(name.to_string(), mtime);
+        }
+        out
+    }
+
     fn read_module(&self, mod_name: &str) -> Option<(Vec<u8>, String)> {
         let candidates = module_candidates(mod_name)?;
         for rel in candidates {
@@ -553,6 +626,21 @@ impl VirtualFs for FsBacked {
             }
         }
         None
+    }
+
+    fn take_image_case_warning(&self, name: &str) -> Option<String> {
+        let warned = self.case_warned.as_ref()?;
+        if !safe_image_name(name) {
+            return None;
+        }
+        let actual = on_disk_case(&self.root, &format!("images/{name}.png"))?;
+        if !warned.borrow_mut().insert(actual.clone()) {
+            return None;
+        }
+        Some(format!(
+            "image \"{name}\" has no exact match; the file is \"{actual}\". \
+             Image names are case-sensitive: fix the case, it won't draw on Linux or once exported."
+        ))
     }
 
     fn module_mtime(&self, mod_name: &str) -> Option<SystemTime> {
@@ -715,6 +803,32 @@ impl VirtualFs for BundleBacked {
         HashMap::new()
     }
 
+    fn image_names(&self) -> Vec<String> {
+        self.bundle
+            .names()
+            .filter_map(|name| {
+                let file = name.strip_prefix("images/")?;
+                if file.contains('/') {
+                    return None;
+                }
+                file.strip_suffix(".png").map(String::from)
+            })
+            .collect()
+    }
+
+    fn read_image(&self, name: &str) -> Option<Vec<u8>> {
+        if !safe_image_name(name) {
+            return None;
+        }
+        self.bundle
+            .get(&format!("images/{name}.png"))
+            .map(<[u8]>::to_vec)
+    }
+
+    fn image_manifest(&self) -> HashMap<String, SystemTime> {
+        HashMap::new()
+    }
+
     fn read_module(&self, mod_name: &str) -> Option<(Vec<u8>, String)> {
         let candidates = module_candidates(mod_name)?;
         for rel in candidates {
@@ -792,6 +906,132 @@ mod tests {
         assert_eq!(stems, vec!["coin".to_string(), "jump".to_string()]);
         assert_eq!(vfs.read_sfx("jump").as_deref(), Some(b"wav".as_slice()));
         assert!(vfs.read_sfx("missing").is_none());
+    }
+
+    #[test]
+    fn fs_backed_lists_and_reads_images() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        fs::write(root.join("main.lua"), b"").unwrap();
+        fs::create_dir(root.join("images")).unwrap();
+        fs::write(root.join("images/hero.png"), b"hero png").unwrap();
+        fs::write(root.join("images/title.png"), b"title png").unwrap();
+        fs::write(root.join("images/notes.txt"), b"not an image").unwrap();
+        let vfs = FsBacked::from_script_path(&root.join("main.lua"));
+        let mut names = vfs.image_names();
+        names.sort();
+        assert_eq!(names, vec!["hero".to_string(), "title".to_string()]);
+        assert_eq!(
+            vfs.read_image("hero").as_deref(),
+            Some(b"hero png".as_slice())
+        );
+        assert!(vfs.read_image("missing").is_none());
+        assert!(vfs.read_image("notes").is_none());
+    }
+
+    #[test]
+    fn bundle_backed_lists_and_reads_images() {
+        let mut b = Bundle::new();
+        b.insert("main.lua", b"".to_vec());
+        b.insert("images/hero.png", b"hero png".to_vec());
+        b.insert("images/title.png", b"title png".to_vec());
+        b.insert("hero.png", b"not in images/".to_vec());
+        let vfs = BundleBacked::new(b);
+        let mut names = vfs.image_names();
+        names.sort();
+        assert_eq!(names, vec!["hero".to_string(), "title".to_string()]);
+        assert_eq!(
+            vfs.read_image("hero").as_deref(),
+            Some(b"hero png".as_slice())
+        );
+        assert!(vfs.read_image("missing").is_none());
+    }
+
+    #[test]
+    fn image_manifest_reports_added_edited_and_removed_images() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        fs::write(root.join("main.lua"), b"").unwrap();
+        fs::create_dir(root.join("images")).unwrap();
+        let set_mtime = |name: &str, secs: u64| {
+            let f = fs::File::options()
+                .write(true)
+                .open(root.join("images").join(name))
+                .unwrap();
+            f.set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs))
+                .unwrap();
+        };
+        fs::write(root.join("images/hero.png"), b"v1").unwrap();
+        fs::write(root.join("images/old.png"), b"old").unwrap();
+        set_mtime("hero.png", 1000);
+        set_mtime("old.png", 1000);
+        let vfs = FsBacked::from_script_path(&root.join("main.lua"));
+        let before = vfs.image_manifest();
+        assert_eq!(before.len(), 2);
+
+        fs::write(root.join("images/hero.png"), b"v2").unwrap();
+        set_mtime("hero.png", 2000);
+        fs::remove_file(root.join("images/old.png")).unwrap();
+        fs::write(root.join("images/new.png"), b"new").unwrap();
+        let after = vfs.image_manifest();
+
+        let mut names: Vec<&str> = after.keys().map(String::as_str).collect();
+        names.sort();
+        assert_eq!(names, vec!["hero", "new"], "old removed, new added");
+        assert_ne!(after["hero"], before["hero"], "edit moves the mtime");
+    }
+
+    #[test]
+    fn bundle_backed_image_manifest_is_empty() {
+        let mut b = Bundle::new();
+        b.insert("images/hero.png", b"png".to_vec());
+        assert!(BundleBacked::new(b).image_manifest().is_empty());
+    }
+
+    #[test]
+    fn dev_fs_backed_warns_once_on_image_case_mismatch() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        fs::create_dir(root.join("images")).unwrap();
+        fs::write(root.join("images/Hero.png"), b"png").unwrap();
+        let vfs = FsBacked::from_script_path(&root.join("main.lua")).with_case_check();
+        let warning = vfs.take_image_case_warning("hero").expect("warns");
+        assert!(warning.contains("images/Hero.png"), "got: {warning}");
+        assert_eq!(vfs.take_image_case_warning("hero"), None, "warns once");
+        assert_eq!(vfs.take_image_case_warning("Hero"), None, "exact match");
+        assert_eq!(
+            vfs.take_image_case_warning("villain"),
+            None,
+            "no such image"
+        );
+
+        let release = FsBacked::from_script_path(&root.join("main.lua"));
+        assert_eq!(release.take_image_case_warning("hero"), None);
+    }
+
+    /// Each file below would be read if its name weren't rejected.
+    #[test]
+    fn image_names_that_leave_images_dir_are_rejected() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        fs::write(root.join("main.lua"), b"").unwrap();
+        fs::write(root.join("secret.png"), b"outside").unwrap();
+        fs::create_dir_all(root.join("images/sub")).unwrap();
+        fs::write(root.join("images/sub/deep.png"), b"nested").unwrap();
+        fs::write(root.join("images/.png"), b"empty name").unwrap();
+        let fs_vfs = FsBacked::from_script_path(&root.join("main.lua"));
+
+        let mut b = Bundle::new();
+        b.insert("secret.png", b"outside".to_vec());
+        b.insert("images/sub/deep.png", b"nested".to_vec());
+        b.insert("images/.png", b"empty name".to_vec());
+        let bundle_vfs = BundleBacked::new(b);
+
+        for vfs in [&fs_vfs as &dyn VirtualFs, &bundle_vfs] {
+            for name in ["", "../secret", "sub/deep", "sub\\deep", ".."] {
+                assert!(vfs.read_image(name).is_none(), "{name:?} was read");
+            }
+        }
     }
 
     #[test]

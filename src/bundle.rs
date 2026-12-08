@@ -110,7 +110,7 @@ impl Bundle {
     /// Builds a bundle from a game's script path. Includes the script as
     /// `main.lua`, every other `.lua` under the project root (so `require`
     /// can find them at runtime), `sprites.png` / `palette.png` /
-    /// `font.png` if present, any `sfx/*.wav`, `shaders/*.fs|.vs`,
+    /// `font.png` if present, any `sfx/*.wav`, `images/*.png`, `shaders/*.fs|.vs`,
     /// recognized `music/*` files, and the entire `data/` tree (any
     /// file shape, any depth) so `neko.read_json` / `neko.read_text`
     /// resolve identically in dev and exported builds.
@@ -170,6 +170,20 @@ impl Bundle {
                     continue;
                 };
                 bundle.insert(format!("sfx/{name}"), std::fs::read(&p)?);
+            }
+        }
+
+        let images_dir = root.join("images");
+        if images_dir.is_dir() {
+            for entry in std::fs::read_dir(&images_dir)?.flatten() {
+                let p = entry.path();
+                if p.extension().and_then(|e| e.to_str()) != Some("png") {
+                    continue;
+                }
+                let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                bundle.insert(format!("images/{name}"), std::fs::read(&p)?);
             }
         }
 
@@ -390,6 +404,29 @@ mod tests {
         assert!(bundle.get("sfx/jump.wav").is_some());
         assert!(bundle.get("sfx/coin.wav").is_some());
         assert!(bundle.get("sfx/notes.txt").is_none());
+    }
+
+    #[test]
+    fn from_project_picks_up_images_and_still_skips_meta_files() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        fs::write(root.join("main.lua"), b"-- main").unwrap();
+        fs::create_dir_all(root.join("images")).unwrap();
+        fs::write(root.join("images/hero.png"), b"hero png").unwrap();
+        fs::write(root.join("images/title.png"), b"title png").unwrap();
+        // Only PNGs are images.
+        fs::write(root.join("images/hero.aseprite"), b"source").unwrap();
+        fs::create_dir_all(root.join("meta")).unwrap();
+        fs::write(root.join("meta/nekomata.lua"), b"---@meta\n").unwrap();
+
+        let bundle = Bundle::from_project(&root.join("main.lua")).unwrap();
+        assert_eq!(bundle.get("images/hero.png"), Some(b"hero png".as_slice()));
+        assert_eq!(
+            bundle.get("images/title.png"),
+            Some(b"title png".as_slice())
+        );
+        assert!(bundle.get("images/hero.aseprite").is_none());
+        assert!(bundle.get("meta/nekomata.lua").is_none());
     }
 
     #[test]

@@ -28,6 +28,7 @@ mod font;
 mod font_bake;
 mod frame_dt;
 mod icon;
+mod images;
 mod input;
 #[cfg(not(target_os = "emscripten"))]
 mod loveify;

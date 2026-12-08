@@ -262,6 +262,72 @@ function gfx.sspr(sx, sy, sw, sh, dx, dy, alpha) end
 ---@param alpha    number   opacity in `0..1`; `1.0` is opaque
 function gfx.sspr_ex(sx, sy, sw, sh, dx, dy, dw, dh, flip_x, flip_y, rotation, tint, alpha) end
 
+---Draws the image `images/<name>.png` whole, at its native size, with
+---its top-left at (x, y). `images/title.png` is the image `"title"`.
+---Drawing a missing image does nothing, like `gfx.spr` with a bad index.
+---@param name   string  image name: the file name in `images/` without `.png`
+---@param x      number  destination left edge in game-space pixels
+---@param y      number  destination top edge in game-space pixels
+---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
+function gfx.img(name, x, y, alpha) end
+
+---Extended `img`: draws an image with required flip flags, rotation,
+---tint, and alpha. Rotation pivots around the center of the image;
+---(x, y) stays the top-left of the unrotated bounding box.
+---@param name     string   image name: the file name in `images/` without `.png`
+---@param x        number   destination left edge in game-space pixels
+---@param y        number   destination top edge in game-space pixels
+---@param flip_x   boolean  flip horizontally (mirror left/right) when true
+---@param flip_y   boolean  flip vertically (mirror top/bottom) when true
+---@param rotation number   rotation in radians; use `math.rad(deg)` for literal-degree values, `0` for none
+---@param tint     integer  palette color to multiply over the image; `gfx.COLOR_TRUE_WHITE` for none
+---@param alpha    number   opacity in `0..1`; `1.0` is opaque
+function gfx.img_ex(name, x, y, flip_x, flip_y, rotation, tint, alpha) end
+
+---Draws a source rect of an image at 1:1 with its top-left at (dx, dy).
+---The image counterpart of `gfx.sspr`.
+---@param name   string  image name: the file name in `images/` without `.png`
+---@param sx     number  source rect left edge on the image (pixels)
+---@param sy     number  source rect top edge on the image (pixels)
+---@param sw     number  source rect width in pixels
+---@param sh     number  source rect height in pixels
+---@param dx     number  destination left edge in game-space pixels
+---@param dy     number  destination top edge in game-space pixels
+---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
+function gfx.img_sspr(name, sx, sy, sw, sh, dx, dy, alpha) end
+
+---Extended `img_sspr`: source rect of an image stretched to (dw, dh) with
+---required flip flags, rotation, tint, and alpha. Rotation pivots around
+---the center of the destination rect. The image counterpart of
+---`gfx.sspr_ex`.
+---@param name     string   image name: the file name in `images/` without `.png`
+---@param sx       number   source rect left edge on the image (pixels)
+---@param sy       number   source rect top edge on the image (pixels)
+---@param sw       number   source rect width in pixels
+---@param sh       number   source rect height in pixels
+---@param dx       number   destination left edge in game-space pixels
+---@param dy       number   destination top edge in game-space pixels
+---@param dw       number   destination width in pixels (stretches the source)
+---@param dh       number   destination height in pixels (stretches the source)
+---@param flip_x   boolean  flip horizontally (mirror left/right) when true
+---@param flip_y   boolean  flip vertically (mirror top/bottom) when true
+---@param rotation number   rotation in radians; use `math.rad(deg)` for literal-degree values, `0` for none
+---@param tint     integer  palette color to multiply over the image; `gfx.COLOR_TRUE_WHITE` for none
+---@param alpha    number   opacity in `0..1`; `1.0` is opaque
+function gfx.img_sspr_ex(name, sx, sy, sw, sh, dx, dy, dw, dh, flip_x, flip_y, rotation, tint, alpha) end
+
+---An image's native size in pixels, or `nil, nil` when there's no such
+---image.
+---@param name string  image name: the file name in `images/` without `.png`
+---@return integer? w
+---@return integer? h
+function gfx.img_size(name) end
+
+---True when `images/<name>.png` exists.
+---@param name string  image name: the file name in `images/` without `.png`
+---@return boolean
+function gfx.has_img(name) end
+
 ---Activates a post-process fragment shader. Loads `shaders/<name>.fs`
 ---(and optional `<name>.vs`) and runs it as the final pass when the
 ---game render target is blitted to the window. Pass nil to clear.
