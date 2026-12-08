@@ -205,6 +205,8 @@ neko.clear_menu_items()
 neko.toggle_fullscreen() -- flips fullscreen, returns the new state as bool
 neko.is_fullscreen()
 neko.quit() -- terminate the main loop (no-op visually on web)
+neko.debug.set(key, value) -- show a row on the debug overlay (dev mode only)
+neko.debug.get(key) -- the row's text, or nil
 
 -- Lifecycle callbacks
 
@@ -1222,6 +1224,24 @@ Engine-level info.
            gfx.COLOR_WHITE)
   ```
 
+- `neko.debug.set(key, value)` — show `key: value` as a row on the **debug
+  overlay** (press **~**), under the frame rate. `value` is turned into text the
+  way `gfx.text` does, so numbers, booleans and `nil` need no `tostring`. Rows
+  keep the order each key was first set; setting a key again updates its row in
+  place. Rows draw only in dev mode, so a shipped game never shows them, but
+  `set` and `get` work in every build. [Reset](#reset) clears them; live reload
+  keeps them.
+- `neko.debug.get(key)` — the text last set for `key`, or `nil`.
+
+  ```lua
+  function _update(dt)
+    neko.debug.set("x", math.floor(State.x))
+    neko.debug.set("on ground", State.on_ground)
+  end
+  ```
+
+  See
+  [`examples/debug.lua`](https://github.com/nekomata-engine/nekomata/blob/main/examples/debug.lua).
 - `neko.save(t)` — serialize a Lua table as JSON and persist it. Saves are
   per-game (namespaced by `game_id` in `_config()`) so games made with nekomata
   don't clobber each other.
@@ -1492,8 +1512,8 @@ spr(0, 20, 30)
 
 ## Shortcuts
 
-- Press **~** (grave/tilde) to toggle the FPS overlay. Hidden by default in
-  `dev`.
+- Press **~** (grave/tilde) to toggle the debug overlay: the frame rate plus,
+  in dev mode, the rows set with `neko.debug.set`. Hidden by default in `dev`.
 - Press **Alt+Enter** to toggle borderless fullscreen. Persists in
   `settings.json` and applies before the first frame on the next launch. No Lua
   or `_config` surface by design; the player owns this setting.
