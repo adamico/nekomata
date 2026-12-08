@@ -103,6 +103,11 @@ pub struct Config {
     /// keeps playing. Set via `_config().pause_on_focus_lost = false` for
     /// games that should keep running in the background, e.g. idle games.
     pub pause_on_focus_lost: bool,
+    /// Actions the **touch overlay** shows buttons for, as a bitmask in
+    /// the same layout as the input snapshot's action bits (bit `i` =
+    /// action `i + 1`). Set via `_config().touch_buttons = { input.LEFT,
+    /// … }`. Zero (the default) means no overlay.
+    pub touch_buttons: u32,
 }
 
 impl Default for Config {
@@ -117,6 +122,7 @@ impl Default for Config {
             pause_menu: true,
             initial_fullscreen: false,
             pause_on_focus_lost: true,
+            touch_buttons: 0,
         }
     }
 }
@@ -177,6 +183,7 @@ impl Config {
                 {
                     config.pause_on_focus_lost = b;
                 }
+                config.touch_buttons = touch_buttons(&tbl, error_sink.as_deref_mut());
             }
             Err(e) => {
                 let msg = format!("_config: {}", e);
@@ -222,6 +229,49 @@ impl Config {
         }
         Self::read_from_lua(&lua, None)
     }
+}
+
+/// Reads `_config().touch_buttons`, a list of action constants, into
+/// an action bitmask. An entry that isn't one of the seven actions is
+/// reported through `error_sink` and skipped; duplicates are ignored. A
+/// missing field reads as no buttons; a field that isn't a list is
+/// reported and also reads as no buttons.
+fn touch_buttons(tbl: &LuaTable, mut error_sink: Option<&mut Option<String>>) -> u32 {
+    let mut report = |msg: String| {
+        crate::msg::err!("{}", msg);
+        if let Some(sink) = error_sink.as_deref_mut() {
+            *sink = Some(msg);
+        }
+    };
+    let list = match tbl.get::<LuaValue>("touch_buttons") {
+        Ok(LuaValue::Table(list)) => list,
+        Ok(LuaValue::Nil) | Err(_) => return 0,
+        Ok(other) => {
+            report(format!(
+                "_config: touch_buttons must be a list of input actions, got {}",
+                other.type_name()
+            ));
+            return 0;
+        }
+    };
+    let action_count = crate::input::ACTION_NAMES.len() as i64;
+    let mut buttons = 0;
+    for (i, entry) in list.sequence_values::<LuaValue>().enumerate() {
+        let action = match entry {
+            Ok(LuaValue::Integer(n)) => Some(n),
+            Ok(LuaValue::Number(n)) if n.fract() == 0.0 => Some(n as i64),
+            _ => None,
+        }
+        .filter(|n| (1..=action_count).contains(n));
+        match action {
+            Some(n) => buttons |= 1 << (n - 1),
+            None => report(format!(
+                "_config: touch_buttons[{}] is not an input action (input.LEFT … input.BTN3), skipped",
+                i + 1
+            )),
+        }
+    }
+    buttons
 }
 
 /// Reads `_config().<key>` as a strict boolean. mlua's `bool` conversion

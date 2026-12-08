@@ -1003,6 +1003,7 @@ function neko.debug.get(key) end
 ---@field pause_menu? boolean  true (default) = engine handles Esc/P/Enter/Start to open the built-in pause overlay; false = those keys flow through to user code so games can roll their own menu. With it off you also give up keyboard remap UI, the Input Tester, and gamepad-driven menu nav. `neko.menu_item` registrations no longer render. Suitable for keyboard-driven prototypes.
 ---@field initial_fullscreen? boolean  false (default) = launch windowed; true = launch fullscreen on a player's first run. Only the default: once the player toggles fullscreen, their saved choice wins.
 ---@field pause_on_focus_lost? boolean  true (default) = `_update` stops while the window is unfocused, resuming on refocus; `_draw` keeps running and audio keeps playing. false = keep updating in the background (e.g. idle games). Either way the gamepad is ignored while unfocused.
+---@field touch_buttons? integer[]  input actions (`input.LEFT` … `input.BTN3`) to show as on-screen touch buttons: a d-pad bottom-left and BTN1–3 bottom-right, appearing on the first touch and pressing actions like a gamepad. A finger that lands on a button is absent from `input.touch` and the mouse. An image named `touch_<ACTION>` (e.g. `touch_BTN1`) replaces that button's default look, stretched to fit. Missing or empty = no overlay
 
 ---Optional. Returns engine config read once before the window opens.
 ---Omit if the defaults are fine.

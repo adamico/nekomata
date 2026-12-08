@@ -1570,6 +1570,11 @@ struct Session {
     /// Follows fingers across frames so each touch point keeps its
     /// index until it lifts. Fed raylib's touch points once per frame.
     finger_tracker: crate::touch::FingerTracker,
+    /// The **touch overlay** from `_config().touch_buttons`: hit-tested
+    /// every frame between the touch points and the swallow, drawn over
+    /// the window once a touch has revealed it. Lives on the session, so
+    /// it stays visible across live reloads and resets.
+    touch_overlay: crate::touch_overlay::TouchOverlay,
     /// In-game rolling GIF recorder: always holding the last ~5s of
     /// rendered frames in memory; F9 / Cmd+G writes the current buffer
     /// out. Dev mode only (`None` otherwise, so the hotkey does
@@ -1737,6 +1742,8 @@ impl Session {
             show_debug: false,
             debug,
             display_logged: false,
+            // Read before `config` moves into the struct.
+            touch_overlay: crate::touch_overlay::TouchOverlay::new(config.touch_buttons),
             config,
             elapsed: 0.0,
             last_manual_reset_at: None,
@@ -2215,6 +2222,12 @@ impl Session {
                 pixel_perfect: self.config.pixel_perfect,
             },
         );
+        // Fingers on overlay buttons press actions and leave the
+        // game's touch points (and mouse) before the swallow sees them,
+        // so a held overlay button is swallowed like a pad button.
+        let overlay_layout = self.touch_overlay.layout(screen_w as f32, screen_h as f32);
+        let overlay_presses = self.touch_overlay.update(&overlay_layout, &touches);
+        sampled.apply_overlay(&overlay_presses);
         // Refresh the swallow mask while the menu is up or just
         // closed; otherwise drain it as the player releases each
         // suppressed input. Apply before storing so user Lua never
@@ -3705,6 +3718,16 @@ impl Session {
                 );
             }
         }
+        // Window pixels, over everything the game and pause menu drew,
+        // letterbox included.
+        if self.touch_overlay.visible() {
+            crate::touch_overlay::draw(
+                &mut d,
+                &self.touch_overlay.layout(screen_w as f32, screen_h as f32),
+                self.touch_overlay.held(),
+                &self.image_textures,
+            );
+        }
         if let Some(ref err) = self.last_error {
             draw_error_overlay(&mut d, self.font, err, screen_w, screen_h);
         }
@@ -4119,6 +4142,80 @@ mod tests {
             .unwrap();
         assert!(read_config(&lua, &mut err).pause_on_focus_lost);
         assert!(err.is_none());
+    }
+
+    fn touch_buttons_of(src: &str) -> (u32, Option<String>) {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        lua.load(src).exec().unwrap();
+        let mut err = None;
+        let buttons = read_config(&lua, &mut err).touch_buttons;
+        (buttons, err)
+    }
+
+    const fn bit(action: u32) -> u32 {
+        1 << (action - 1)
+    }
+
+    #[test]
+    fn config_touch_buttons_reads_a_list_of_actions() {
+        let (buttons, err) = touch_buttons_of(
+            "function _config() return { touch_buttons = { input.LEFT, input.RIGHT, input.BTN1 } } end",
+        );
+        assert_eq!(
+            buttons,
+            bit(input::ACTION_LEFT) | bit(input::ACTION_RIGHT) | bit(input::ACTION_BTN1)
+        );
+        assert!(err.is_none());
+
+        let (all, _) = touch_buttons_of(
+            "function _config() return { touch_buttons = { input.LEFT, input.RIGHT, input.UP, \
+             input.DOWN, input.BTN1, input.BTN2, input.BTN3 } } end",
+        );
+        assert_eq!(all, 0b111_1111);
+    }
+
+    #[test]
+    fn config_touch_buttons_missing_or_empty_means_no_overlay() {
+        let (missing, err) = touch_buttons_of("function _config() return {} end");
+        assert_eq!(missing, 0);
+        assert!(err.is_none());
+        let (empty, err) = touch_buttons_of("function _config() return { touch_buttons = {} } end");
+        assert_eq!(empty, 0);
+        assert!(err.is_none());
+    }
+
+    #[test]
+    fn config_touch_buttons_ignores_duplicates() {
+        let (buttons, err) = touch_buttons_of(
+            "function _config() return { touch_buttons = { input.BTN2, input.BTN2, input.UP } } end",
+        );
+        assert_eq!(buttons, bit(input::ACTION_BTN2) | bit(input::ACTION_UP));
+        assert!(err.is_none());
+    }
+
+    #[test]
+    fn config_touch_buttons_reports_and_skips_a_bad_entry() {
+        for bad in ["0", "8", "1.5", "'BTN1'", "input.MOUSE_LEFT + 100"] {
+            let (buttons, err) = touch_buttons_of(&format!(
+                "function _config() return {{ touch_buttons = {{ input.BTN1, {bad}, input.DOWN }} }} end"
+            ));
+            assert_eq!(
+                buttons,
+                bit(input::ACTION_BTN1) | bit(input::ACTION_DOWN),
+                "entry {bad}"
+            );
+            let msg = err.unwrap_or_else(|| panic!("entry {bad} should be reported"));
+            assert!(msg.contains("touch_buttons"), "{msg}");
+        }
+    }
+
+    #[test]
+    fn config_touch_buttons_that_is_not_a_list_is_reported() {
+        let (buttons, err) =
+            touch_buttons_of("function _config() return { touch_buttons = input.BTN1 } end");
+        assert_eq!(buttons, 0);
+        assert!(err.expect("should be reported").contains("touch_buttons"));
     }
 
     #[test]

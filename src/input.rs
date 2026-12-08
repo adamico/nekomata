@@ -13,6 +13,7 @@
 use crate::keymap::Keymap;
 use crate::pad_map::PadMap;
 use crate::touch::{MAX_TOUCHES, RawTouch, TouchFrame, TouchPoint};
+use crate::touch_overlay::OverlayPresses;
 use sola_raylib::prelude::*;
 
 // Action IDs. Stable integers; `setup_api` exposes these as `input.LEFT`
@@ -1136,6 +1137,22 @@ impl InputState {
         });
     }
 
+    /// Folds the **touch overlay**'s presses into this snapshot: its
+    /// action bits join the key and pad bits, the fingers it owns
+    /// disappear from `input.touch*`, and when it owns the finger behind
+    /// the web's synthesised mouse the left button reads as untouched.
+    pub fn apply_overlay(&mut self, presses: &OverlayPresses) {
+        self.actions_down |= presses.held;
+        self.actions_pressed |= presses.pressed;
+        self.actions_released |= presses.released;
+        self.clear_touches(presses.owned);
+        if presses.owns_mouse {
+            self.mouse_left_down = false;
+            self.mouse_left_pressed = false;
+            self.mouse_left_released = false;
+        }
+    }
+
     /// Touch point at 1-based Lua index `i`. Anything that isn't a whole
     /// number in `1..=MAX_TOUCHES` reads as no touch.
     fn touch_point(&self, i: f64) -> Option<TouchPoint<(i32, i32)>> {
@@ -2100,6 +2117,76 @@ mod tests {
 
     /// A finger that lands after the menu closed isn't masked, even
     /// while a swallowed finger is still down.
+    fn overlay(held: u32, pressed: u32, released: u32, owned: u8) -> OverlayPresses {
+        OverlayPresses {
+            held,
+            pressed,
+            released,
+            owned,
+            owns_mouse: false,
+        }
+    }
+
+    /// Overlay presses read through `input.held` / `pressed` /
+    /// `released` alongside keys and pads.
+    #[test]
+    fn overlay_presses_join_the_action_bits() {
+        let mut state = sampled_with(1 << (ACTION_LEFT - 1), 0);
+        let btn1 = 1 << (ACTION_BTN1 - 1);
+        let up = 1 << (ACTION_UP - 1);
+        state.apply_overlay(&overlay(btn1, btn1, up, 0));
+        assert!(state.action_down(ACTION_LEFT));
+        assert!(state.action_down(ACTION_BTN1) && state.action_pressed(ACTION_BTN1));
+        assert!(state.action_released(ACTION_UP));
+        assert!(!state.action_down(ACTION_UP));
+    }
+
+    #[test]
+    fn overlay_owned_fingers_are_hidden_from_input_touch() {
+        let mut state = sampled_with_touches(&[at(1, PRESS), at(2, HOLD), at(3, LIFT)]);
+        state.apply_overlay(&overlay(0, 0, 0, 0b101));
+        assert_eq!(state.touch(1.0), None);
+        assert!(state.touch_held(2.0));
+        assert!(!state.touch_released(3.0));
+    }
+
+    #[test]
+    fn an_overlay_owning_the_mouse_finger_hides_the_left_button() {
+        let mut state = InputState {
+            mouse_left_down: true,
+            mouse_left_pressed: true,
+            mouse_left_released: true,
+            mouse_right_down: true,
+            ..InputState::default()
+        };
+        state.apply_overlay(&overlay(0, 0, 0, 0));
+        assert!(state.mouse_button_down(MOUSE_LEFT));
+        state.apply_overlay(&OverlayPresses {
+            owns_mouse: true,
+            ..OverlayPresses::default()
+        });
+        assert!(!state.mouse_button_down(MOUSE_LEFT));
+        assert!(!state.mouse_button_pressed(MOUSE_LEFT));
+        assert!(!state.mouse_button_released(MOUSE_LEFT));
+        assert!(state.mouse_button_down(MOUSE_RIGHT));
+    }
+
+    /// An overlay button held as the pause menu closes is swallowed
+    /// like a gamepad button, because it is folded in first.
+    #[test]
+    fn input_swallow_masks_overlay_actions_held_at_close() {
+        let btn1 = 1 << (ACTION_BTN1 - 1);
+        let mut swallow = InputSwallow::new();
+        let mut closing = sampled_with(0, 0);
+        closing.apply_overlay(&overlay(btn1, 0, 0, 0b1));
+        swallow.update(&closing, true);
+        let mut next = sampled_with(0, 0);
+        next.apply_overlay(&overlay(btn1, 0, 0, 0b1));
+        swallow.update(&next, false);
+        swallow.apply(&mut next);
+        assert!(!next.action_down(ACTION_BTN1));
+    }
+
     #[test]
     fn input_swallow_only_masks_touch_points_held_at_close() {
         let mut swallow = InputSwallow::new();
