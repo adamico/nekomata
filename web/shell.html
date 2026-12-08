@@ -17,6 +17,13 @@
         display: grid;
         place-items: center;
       }
+      /* Touching the game must not scroll, pan or zoom the page. Taps
+      still reach raylib, and the browser still synthesises a mouse
+      press from them. */
+      body,
+      canvas {
+        touch-action: none;
+      }
       /* Scale the canvas to fill the viewport while preserving its
       configured aspect ratio. `--game-aspect` is set from JS at load
       time by reading the canvas's intrinsic backing-store dims, so a
