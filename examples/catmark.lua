@@ -1,24 +1,60 @@
--- catmark: stress test for sprite throughput. Spawn batches of cats
--- (sprite 1 from sprites.png) that fall and bounce, watch the framerate
--- dive. Adapted from the Playdate SDK bunnymark.
+-- catmark: a bunnymark for sprite throughput. Spawn batches of cats
+-- (sprite 1 from sprites.png) that fall and bounce, and watch the frame
+-- time climb. Every cat is one plain gfx.spr call, so this is the
+-- "before" number for sprite batching to beat.
 --
 -- Controls:
 --   left/right       move the spawner crosshair
 --   btn1 (Z / pad-A) spawn a batch  (held)
 --   btn2 (X / pad-B) remove a batch (held)
+--   ` (backtick)     debug overlay: cat count and smoothed frame time
+--                    (dev mode only: `just example catmark`)
+--
+-- Baseline, 2026-12-08, release builds, 60 Hz budget (16.7 ms).
+-- Stats come from the verbose log (NEKOMATA_VERBOSE=1 natively,
+-- ?verbose on the web), one line per 1-second window (~60 frames):
+-- average, p99 and how many frames went over 16.7 ms. A script added
+-- cats in steps (native 1,000, web 500) every 3 seconds; native was run
+-- twice. Two criteria, side by side:
+--   p99: the highest count where frames stay within budget, judged by
+--     each window's p99 and over-budget tally
+--   avg: the highest count where every window's average stays within
+--     budget (vsync pins it at 16.67 ms until frames are late)
+-- Machine: AMD Ryzen AI 9 HX 370, Radeon 890M, Arch Linux (Wayland).
+--   native (`nekomata run`):
+--     p99: on budget at 30,000 (a stray late frame now and then, at
+--       most 3 a second); 31,000-35,000 a few late frames a second,
+--       p99 spikes to 20-28 ms; over at 36,000-37,000 (a third or more
+--       of frames late); every frame late by 38,000
+--     avg: on budget at 35,000; over at 36,000-37,000 (16.7-17.0 ms);
+--       17.2 ms at 38,000. An earlier run in 5,000-cat steps put this
+--       at 25,000 / ~30,000; the finer steps did not reproduce it.
+--   web (Chromium 155 headless, GPU via ANGLE/Vulkan on the 890M):
+--     browser frame timing jitters around 16.7 ms, so even at 500 cats
+--     ~40% of frames read 16.8 ms and p99 is 18-25 ms. Judged against
+--     that floor:
+--     p99: on budget at 11,500; over at 12,000 (57 of 58 frames late)
+--     avg: on budget at 11,500; over at 12,000 (17.4 ms); 22 ms at
+--       15,000
+-- The on-screen "frame ms" is a smoothed average of _update's dt (see
+-- FRAME_SMOOTHING), not the 1-second windows above.
 
 local SPAWN_Y = 16
 local SPAWNER_SPEED = 240 -- px/s, dpad slide rate
 local BATCH_SIZE = 500
 local BTN_COOLDOWN = 0.13 -- seconds between spawn ticks while held
+-- Weight of the newest frame in the on-screen frame-time average. It
+-- reads _update's dt, which the engine caps at 0.1 s, so the readout
+-- tops out at 100 ms however slow a frame really is.
+local FRAME_SMOOTHING = 0.05
 
 -- Physics: per-second units; original Playdate code was per-frame at 60fps.
 local GRAVITY = 1800
 local DAMPING = 0.85
 local MIN_SPEED = 30
 local INITIAL_VX_RANGE = 600 -- px/s, +/- this around 0
-local INITIAL_VY_RANGE = 600 -- px/s, biased upward (see _init)
-local BOUNCE_KICK_MIN = 180  -- px/s upward impulse on floor bounce
+local INITIAL_VY_RANGE = 600 -- px/s, biased upward (see spawn_batch)
+local BOUNCE_KICK_MIN = 180 -- px/s upward impulse on floor bounce
 local BOUNCE_KICK_RANGE = 240
 
 local function spawn_batch()
@@ -35,8 +71,7 @@ local function spawn_batch()
 end
 
 local function despawn_batch()
-  local n = State.count - BATCH_SIZE
-  if n < 0 then n = 0 end
+  local n = math.max(State.count - BATCH_SIZE, 0)
   for i = State.count, n + 1, -1 do
     State.cats[i] = nil
   end
@@ -56,6 +91,7 @@ function _init()
     count = 0,
     spawner_x = neko.GAME_W / 2,
     cooldown = 0,
+    frame_ms = 1000 / 60,
     bound_r = neko.GAME_W - neko.SPRITE_SIZE,
     bound_b = neko.GAME_H - neko.SPRITE_SIZE,
   }
@@ -63,6 +99,8 @@ function _init()
 end
 
 function _update(dt)
+  State.frame_ms = State.frame_ms + (dt * 1000 - State.frame_ms) * FRAME_SMOOTHING
+
   -- Slide spawner with left/right.
   local dx = 0
   if input.held(input.LEFT) then dx = dx - SPAWNER_SPEED * dt end
@@ -125,6 +163,9 @@ function _update(dt)
     b.x = x
     b.y = y
   end
+
+  neko.debug.set("cats", State.count)
+  neko.debug.set("frame ms", string.format("%.1f", State.frame_ms))
 end
 
 function _draw(_)
@@ -132,9 +173,10 @@ function _draw(_)
 
   local bs = State.cats
   local floor = math.floor
+  local spr = gfx.spr
   for i = 1, State.count do
     local b = bs[i]
-    gfx.spr(1, floor(b.x), floor(b.y))
+    spr(1, floor(b.x), floor(b.y))
   end
 
   -- Spawner crosshair on the horizontal track.
@@ -142,8 +184,7 @@ function _draw(_)
   gfx.line(sx - 5, SPAWN_Y, sx + 5, SPAWN_Y, gfx.COLOR_WHITE)
   gfx.line(sx, SPAWN_Y - 5, sx, SPAWN_Y + 5, gfx.COLOR_WHITE)
 
-
-  gfx.rect_fill(0, 0, 40, 12, gfx.COLOR_WHITE);
+  -- The overlay is dev-only, so the count stays on screen for release runs.
   gfx.rect_fill(0, neko.GAME_H - 14, 100, 14, gfx.COLOR_WHITE)
   gfx.text("Cats: " .. State.count, 4, neko.GAME_H - 12, gfx.COLOR_BLACK)
 end

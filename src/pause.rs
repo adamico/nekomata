@@ -1389,6 +1389,25 @@ mod tests {
     }
 
     #[test]
+    fn menu_opened_without_item_labels_still_fires_items_once_open() {
+        // The session only snapshots menu item labels while the menu is
+        // open, so the frame that opens it passes none. The items must
+        // still be reachable on the following frames.
+        let mut m = PauseMenu::new();
+        let s = Settings::default();
+        let k = Keymap::default();
+        let items = vec!["Title Screen".to_string()];
+
+        step_with_menu_items(&mut m, &s, &k, &[], toggle());
+        assert!(m.open);
+        step_with_menu_items(&mut m, &s, &k, &items, down());
+        assert_eq!(
+            step_with_menu_items(&mut m, &s, &k, &items, btn1()),
+            Some(PauseAction::FireMenuItem(0)),
+        );
+    }
+
+    #[test]
     fn top_row_count_grows_with_registered_items() {
         // Wrap-around respects the new row count, so down() from the
         // last static row wraps to Continue past the menu items.

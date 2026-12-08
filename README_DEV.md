@@ -121,6 +121,8 @@ my_game/
     dialog.txt       -- optional: text data, loadable with `neko.read_text("dialog.txt")
   scenes/
     main_menu.lua    -- optional: require "scenes.main_menu" - source code can be in folders
+  images/            -- optional: .png images of any size, file stems become image names
+    title.png
   sfx/               -- optional: .wav files, file stems become sfx names
     jump.wav
     coin.wav
@@ -141,9 +143,9 @@ Run with:
 
 - `nekomata init path/to/new_game` bootstraps a project (main.lua stub,
   `.luarc.json`, `.gitignore`, LSP stubs, `NEKOMATA.md` docs, and empty
-  `sfx/`, `music/`, `data/` folders).
-- `nekomata dev path/to/my_game` for live-reload development (script, sprites, and
-  sfx reload on save; [Reset](#reset) re-runs `_init`).
+  `sfx/`, `music/`, `data/`, `images/` folders).
+- `nekomata dev path/to/my_game` for live-reload development (script, sprites,
+  images and sfx reload on save; [Reset](#reset) re-runs `_init`).
 - `nekomata run path/to/my_game` to run without live-reload.
 - Pass `--fullscreen` to `nekomata dev` or `nekomata run` (or to an exported
   game, `./my_game --fullscreen`) to launch fullscreen, overriding the player's
@@ -203,6 +205,8 @@ neko.clear_menu_items()
 neko.toggle_fullscreen() -- flips fullscreen, returns the new state as bool
 neko.is_fullscreen()
 neko.quit() -- terminate the main loop (no-op visually on web)
+neko.debug.set(key, value) -- show a row on the debug overlay (dev mode only)
+neko.debug.get(key) -- the row's text, or nil
 
 -- Lifecycle callbacks
 
@@ -233,6 +237,12 @@ gfx.spr_ex(index, x, y, flip_x, flip_y, rotation, tint, alpha)
 gfx.get_spr_px(index, x, y) -- read sprite-sheet pixel: r, g, b, palette_index
 gfx.sspr(sx, sy, sw, sh, dx, dy, alpha?)
 gfx.sspr_ex(sx, sy, sw, sh, dx, dy, dw, dh, flip_x, flip_y, rotation, tint, alpha)
+gfx.img(name, x, y, alpha?) -- draw images/<name>.png
+gfx.img_ex(name, x, y, flip_x, flip_y, rotation, tint, alpha)
+gfx.img_sspr(name, sx, sy, sw, sh, dx, dy, alpha?)
+gfx.img_sspr_ex(name, sx, sy, sw, sh, dx, dy, dw, dh, flip_x, flip_y, rotation, tint, alpha)
+gfx.img_size(name) -- w, h, or nil, nil
+gfx.has_img(name)
 gfx.shader_set(name)
 gfx.shader_uniform(name, value)
 
@@ -607,6 +617,27 @@ Every `gfx` drawing call below takes an optional trailing `alpha` (opacity in
   — extended `sspr`: stretches to `(dw, dh)`, flips per the booleans, then
   rotates / tints / sets alpha. Same semantics as `spr_ex`. All thirteen args
   required.
+- **Images**: PNGs of any size in an `images/` folder, drawn by name with no
+  grid and no sprite index. The name is the file name without `.png`, so
+  `images/title.png` is `"title"`. Use them for backgrounds, title cards,
+  portraits and anything not cut to the sprite grid. The draw calls mirror the
+  sprite ones and share their filtering, tint, alpha, flip and rotation around
+  the centre. Drawing a missing image does nothing. Names are case-sensitive;
+  in dev mode a name that only matches with different casing logs a warning.
+  - `gfx.img(name, x, y, alpha?)` — draw the whole image at its native size.
+  - `gfx.img_ex(name, x, y, flip_x, flip_y, rotation, tint, alpha)` — like
+    `spr_ex`, for an image.
+  - `gfx.img_sspr(name, sx, sy, sw, sh, dx, dy, alpha?)` — like `sspr`: a
+    source rect of the image at 1:1.
+  - `gfx.img_sspr_ex(name, sx, sy, sw, sh, dx, dy, dw, dh, flip_x, flip_y, rotation, tint, alpha)`
+    — like `sspr_ex`, for an image.
+  - `gfx.img_size(name)` — the image's width and height, or `nil, nil` when
+    there's no such image.
+  - `gfx.has_img(name)` — `true` when `images/<name>.png` exists.
+
+  Images are exported with the game. In `nekomata dev`, saving, adding or
+  deleting a PNG reloads only that image. See
+  [`examples/images`](https://github.com/nekomata-engine/nekomata/tree/main/examples/images).
 - `gfx.COLOR_BLACK`, `COLOR_DARK_BLUE`, `COLOR_DARK_PURPLE`, `COLOR_DARK_GREEN`,
   `COLOR_BROWN`, `COLOR_DARK_GRAY`, `COLOR_LIGHT_GRAY`, `COLOR_WHITE`,
   `COLOR_RED`, `COLOR_ORANGE`, `COLOR_YELLOW`, `COLOR_GREEN`, `COLOR_BLUE`,
@@ -1193,6 +1224,24 @@ Engine-level info.
            gfx.COLOR_WHITE)
   ```
 
+- `neko.debug.set(key, value)` — show `key: value` as a row on the **debug
+  overlay** (press **~**), under the frame rate. `value` is turned into text the
+  way `gfx.text` does, so numbers, booleans and `nil` need no `tostring`. Rows
+  keep the order each key was first set; setting a key again updates its row in
+  place. Rows draw only in dev mode, so a shipped game never shows them, but
+  `set` and `get` work in every build. [Reset](#reset) clears them; live reload
+  keeps them.
+- `neko.debug.get(key)` — the text last set for `key`, or `nil`.
+
+  ```lua
+  function _update(dt)
+    neko.debug.set("x", math.floor(State.x))
+    neko.debug.set("on ground", State.on_ground)
+  end
+  ```
+
+  See
+  [`examples/debug.lua`](https://github.com/nekomata-engine/nekomata/blob/main/examples/debug.lua).
 - `neko.save(t)` — serialize a Lua table as JSON and persist it. Saves are
   per-game (namespaced by `game_id` in `_config()`) so games made with nekomata
   don't clobber each other.
@@ -1463,8 +1512,8 @@ spr(0, 20, 30)
 
 ## Shortcuts
 
-- Press **~** (grave/tilde) to toggle the FPS overlay. Hidden by default in
-  `dev`.
+- Press **~** (grave/tilde) to toggle the debug overlay: the frame rate plus,
+  in dev mode, the rows set with `neko.debug.set`. Hidden by default in `dev`.
 - Press **Alt+Enter** to toggle borderless fullscreen. Persists in
   `settings.json` and applies before the first frame on the next launch. No Lua
   or `_config` surface by design; the player owns this setting.
@@ -1753,83 +1802,6 @@ keeps its own.
 - The fuse format is simple and additive: a magic footer at the end of the exe
   points back to an appended bundle. A `.neko` file is the same bundle bytes
   without the footer; it runs on any platform via `nekomata run`.
-
-## Porting to Love2D
-
-When a project outgrows Nekomata (you want iOS / Android, four action buttons, the
-full Love2D module surface), there's a one-shot port path to
-[Love2D](https://love2d.org) 11.5.
-
-```sh
-nekomata loveify path/to/your-game path/to/your-game-love
-cd path/to/your-game-love
-love .
-```
-
-`nekomata loveify` walks the source dir, rewrites compound-assignment operators
-(`x += 1` → `x = x + (1)`) for LuaJIT compat, copies all assets verbatim, and
-drops in the Love shim runtime: `nekomata_shim.lua` (~1800 lines of pure Lua that
-reimplements `gfx.*`, `input.*`, `sfx.*`, `music.*`, `nekomata.*`, `util.*`,
-`effect.*`, and the custom font.png + palette.png paths against Love's APIs)
-plus a `conf.lua` (suppresses Love's default 800×600 window so your
-`_config().game_width / game_height` apply at boot). If your source has no
-custom `font.png`, the engine's bundled monogram font drops in too so `gfx.text`
-renders crisply out of the box. Refuses to overwrite an existing destination.
-
-This is meant to be a **one-time operation**. After porting, your game has
-"graduated" from Nekomata: you keep your gameplay code, but you own the shim file
-and the project layout, and future changes happen in your fork, not by
-re-running `loveify`. Edit the shim, gut it, replace it with idiomatic Love
-code, take it whatever direction your game needs.
-
-**Use cases the port unlocks:**
-
-- iOS / Android, via [love-android](https://github.com/love2d/love-android) and
-  [love-iOS](https://github.com/love2d/love-ios).
-- Multiple sprite files
-- Render targets, and the rest of `love.graphics`.
-- Steam / Steamworks integration via Love bindings.
-- More than 3 action buttons, custom keymapping UI, etc.
-
-**What's intentionally not carried over.** You reimplement these in your fork:
-
-- **Pause menu** (`neko.menu_item` / `clear_menu_items`). The Lua calls are
-  no-op stubs in the shim so a project that registers items doesn't fail to
-  load, but no overlay renders.
-- **Input remapping** (the keymap / pad-map override system from `nekomata tools`).
-  Roll your own remap UI on top of the shim's default bindings.
-- **Shaders** (`gfx.shader_set` / `gfx.shader_uniform`). No-op stubs. Use Love's
-  native shader API directly (`love.graphics.newShader` and friends).
-- **Synthesized sound** (`synth.*`). No-op stubs: `synth.sfx` / `synth.music`
-  return a voice id and every call is safe, but nothing sounds. Nekomata mixes
-  synth voices on its audio thread, and a faithful real-time port (oscillators,
-  envelopes, pitch slide, live retune, two volume buses) is a sizable subsystem.
-  Reimplement with Love's audio APIs (`SoundData` +
-  `love.audio.newQueueableSource`), or bake the patches to `.wav` and use
-  `sfx.play`.
-- **Hot reload (F5).** Dev-loop feature that's Nekomata-specific; shipped Love
-  games don't reload.
-- **FPS overlay.** Roll your own with `love.timer.getFPS()` and `gfx.text`.
-- **`nekomata tools`, `nekomata export`, `nekomata font bake`.** Nekomata CLI, not runtime
-  APIs. Use Love's own packaging (`love --fused`,
-  [love-release](https://github.com/MisterDA/love-release),
-  [makelove](https://github.com/pfirsich/makelove)).
-
-Web export with a loveified project is unverified. Love 11.5 doesn't ship a web
-target. You'd run the port through
-[love.js](https://github.com/Davidobot/love.js) or whatever the current best
-fork is. The shim has no web-specific code (it doesn't use threading or other
-modules that break under emscripten), so in theory it should work, but it hasn't
-been tested. Use `nekomata export --target web` if web is the primary need.
-
-The shim source is well-commented pure Lua at `<your-project>/nekomata_shim.lua`.
-When you `nekomata loveify`, it's now your code! Open it, read it, edit it. The
-original canonical copy lives in
-[`examples/loveify/`](https://github.com/nekomata-engine/nekomata/tree/main/examples/loveify)
-in the Nekomata repo. Updates to the shim ship with new Nekomata releases; once you've
-ported, you're on your own copy and that's the intended outcome. You can keep
-using the Nekomata API if you want, extend it, or move away from it. It's totally
-up to you.
 
 ## Debugging
 

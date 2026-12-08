@@ -4,8 +4,8 @@
 //! State lives on a `Session` struct so we can drive frames identically on
 //! native (a `while session.frame() {}` loop) and on emscripten (handing
 //! the struct to `emscripten_set_main_loop_arg`, which yields to the
-//! browser between frames). Avoiding a blocking native loop on emscripten
-//! is what lets us drop ASYNCIFY entirely.
+//! browser between frames). ASYNCIFY is linked only for miniaudio's
+//! one-time WebAudio init, never for frame pacing.
 
 use crate::api::{record_err, register_data_api, register_shader_api, setup_api, wrap};
 use crate::assets::{
@@ -14,6 +14,7 @@ use crate::assets::{
 #[cfg(not(target_os = "emscripten"))]
 use crate::capture::{Recorder, save_screenshot};
 use crate::effect::Effects;
+use crate::images::{ImageIndex, ImageTextures};
 use crate::input;
 use crate::palette::color;
 use crate::pause::{PauseAction, PauseMenu};
@@ -60,6 +61,14 @@ type SsprExArgs = (
 /// rotation_rad, tint_idx, alpha)`.
 type SprExArgs = (i32, f32, f32, bool, bool, f32, i32, f32);
 
+/// Argument tuple for `gfx.img_ex`: `(name, x, y, flip_x, flip_y,
+/// rotation_rad, tint_idx, alpha)`.
+type ImgExArgs = (LuaString, f32, f32, bool, bool, f32, i32, f32);
+
+/// Argument tuple for `gfx.img_sspr`: `(name, sx, sy, sw, sh, dx, dy,
+/// alpha?)`.
+type ImgSsprArgs = (LuaString, f32, f32, f32, f32, f32, f32, Option<f32>);
+
 /// Multiplies the user-supplied 0..1 alpha into a palette color's alpha
 /// channel, returning a tinted color ready for `draw_texture_pro`. The
 /// alpha float is clamped so out-of-range values can't push the byte
@@ -98,6 +107,119 @@ fn shape_color(idx: i32, alpha: Option<f32>) -> Color {
         Some(a) => tinted(idx, a),
         None => color(idx),
     }
+}
+
+/// A source rect of a texture, in texture pixels.
+#[derive(Clone, Copy)]
+struct SrcRect {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+}
+
+impl SrcRect {
+    /// All of `tex`.
+    fn whole(tex: &Texture2D) -> Self {
+        Self {
+            x: 0.0,
+            y: 0.0,
+            w: tex.width as f32,
+            h: tex.height as f32,
+        }
+    }
+}
+
+/// The `_ex` draw path shared by `gfx.spr_ex`, `gfx.sspr_ex`,
+/// `gfx.img_ex` and `gfx.img_sspr_ex`: draws `src` of `tex` into the
+/// `dw` x `dh` rect whose top-left is `(dx, dy)`, flipped, rotated
+/// around the rect's centre, and tinted.
+#[allow(clippy::too_many_arguments)]
+fn draw_texture_ex(
+    d: &mut impl RaylibDraw,
+    tex: &Texture2D,
+    src: SrcRect,
+    (dx, dy, dw, dh): (f32, f32, f32, f32),
+    flip_x: bool,
+    flip_y: bool,
+    rotation: f32,
+    tint_idx: i32,
+    alpha: f32,
+) {
+    // Negative source dimensions flip the texture in `draw_texture_pro`.
+    let source = Rectangle {
+        x: src.x,
+        y: src.y,
+        width: if flip_x { -src.w } else { src.w },
+        height: if flip_y { -src.h } else { src.h },
+    };
+    // Rotate around the center of the dest rect: shift dest by half its
+    // size so (dx, dy) stays the visual top-left at rotation 0, and pass
+    // origin = half-size as the pivot.
+    let half_w = dw / 2.0;
+    let half_h = dh / 2.0;
+    let dest = Rectangle {
+        x: dx.round() + half_w,
+        y: dy.round() + half_h,
+        width: dw,
+        height: dh,
+    };
+    d.draw_texture_pro(
+        tex,
+        source,
+        dest,
+        Vector2::new(half_w, half_h),
+        rotation.to_degrees(),
+        tinted(tint_idx, alpha),
+    );
+}
+
+/// The plain draw path shared by `gfx.spr`, `gfx.sspr`, `gfx.img` and
+/// `gfx.img_sspr`: draws `src` of `tex` at 1:1 with its top-left at
+/// `(dx, dy)`, untinted, with an optional alpha.
+fn draw_texture_plain(
+    d: &mut impl RaylibDraw,
+    tex: &Texture2D,
+    src: SrcRect,
+    dx: f32,
+    dy: f32,
+    alpha: Option<f32>,
+) {
+    let source = Rectangle {
+        x: src.x,
+        y: src.y,
+        width: src.w,
+        height: src.h,
+    };
+    d.draw_texture_rec(
+        tex,
+        source,
+        Vector2::new(dx.round(), dy.round()),
+        shape_color(0, alpha),
+    );
+}
+
+/// The lookup shared by the `gfx.img*` draw calls: finds image `name`
+/// and calls `draw` with its texture and `src` (the whole image when
+/// None). A missing image draws nothing and is noted for the dev-mode
+/// casing warning.
+fn draw_image(
+    textures: &ImageTextures,
+    index: &std::cell::RefCell<ImageIndex>,
+    name: &LuaString,
+    src: Option<(f32, f32, f32, f32)>,
+    draw: impl FnOnce(&Texture2D, SrcRect),
+) {
+    let name = name.to_string_lossy();
+    let Some(tex) = textures.find(&name) else {
+        index.borrow().note_miss(&name);
+        return;
+    };
+    let src = match src {
+        Some((x, y, w, h)) => SrcRect { x, y, w, h },
+        None => SrcRect::whole(tex),
+    };
+    draw(tex, src);
 }
 
 /// Draw semi-transparent things into the render target correctly.
@@ -984,8 +1106,14 @@ struct EngineLink {
     shader: Rc<std::cell::RefCell<ShaderManager>>,
     effects: Rc<std::cell::RefCell<Effects>>,
     menu_items: crate::menu_items::MenuItemStore,
+    /// Rows `neko.debug.set` writes and the **debug overlay** draws.
+    debug: crate::debug::DebugStore,
     fullscreen: Rc<std::cell::Cell<bool>>,
     quit_requested: Rc<std::cell::Cell<bool>>,
+    /// Image names and sizes behind `gfx.img_size` / `gfx.has_img`.
+    /// `build_game` rescans it from the project; live reload rescans it
+    /// when images change.
+    images: Rc<std::cell::RefCell<ImageIndex>>,
 }
 
 impl EngineLink {
@@ -1002,8 +1130,10 @@ impl EngineLink {
             shader: Rc::new(std::cell::RefCell::new(ShaderManager::new())),
             effects: Rc::new(std::cell::RefCell::new(Effects::new())),
             menu_items: crate::menu_items::new_store(),
+            debug: crate::debug::DebugStore::default(),
             fullscreen: Rc::new(std::cell::Cell::new(false)),
             quit_requested: Rc::new(std::cell::Cell::new(false)),
+            images: Rc::default(),
         }
     }
 }
@@ -1078,6 +1208,7 @@ fn build_game(
     let config = read_config(&lua, &mut last_error);
 
     let link = link(&config)?;
+    link.images.borrow_mut().rescan(vfs);
     register_engine_apis(&lua, &link, &config)?;
 
     if let Ok(init) = lua.globals().get::<LuaFunction>("_init") {
@@ -1095,9 +1226,10 @@ fn build_game(
 /// **Reset**: throws away the game's Lua state and builds a fresh one
 /// through `build_game` against the same engine `link`, so no global,
 /// loaded module or upvalue from the previous run survives. Menu items
-/// registered on `old` and running effects are cleared first, so the new
-/// `_init` starts from a clean slate (and can start its own effects), and
-/// the pause menu is closed so the fresh run isn't paused behind it.
+/// registered on `old`, running effects and **debug overlay** rows are
+/// cleared first, so the new `_init` starts from a clean slate (and can
+/// start its own effects), and the pause menu is closed so the fresh run
+/// isn't paused behind it.
 /// Everything behind `link` (input, save id, audio, shader) carries over.
 fn reset_game_lua(
     pause: &mut PauseMenu,
@@ -1108,6 +1240,7 @@ fn reset_game_lua(
 ) -> crate::Result<GameLua> {
     pause.close();
     link.effects.borrow_mut().reset();
+    link.debug.borrow_mut().clear();
     crate::menu_items::drain_into_lua(&link.menu_items, old);
     build_game(vfs, dev, move |_| Ok(link))
 }
@@ -1133,8 +1266,10 @@ fn register_engine_apis(lua: &Lua, link: &EngineLink, config: &Config) -> crate:
     register_shader_api(lua, &link.shader).map_err(ctx("gfx.shader_* API"))?;
     register_effect_api(lua, &link.effects).map_err(ctx("effect.* API"))?;
     crate::menu_items::register_api(lua, &link.menu_items).map_err(ctx("neko.menu_item"))?;
+    crate::debug::register_api(lua, &link.debug).map_err(ctx("neko.debug"))?;
     register_fullscreen_api(lua, &link.fullscreen).map_err(ctx("neko.toggle_fullscreen"))?;
     register_quit_api(lua, &link.quit_requested).map_err(ctx("neko.quit"))?;
+    register_image_api(lua, &link.images).map_err(ctx("gfx.img* API"))?;
 
     let neko: LuaTable = lua.globals().get("neko")?;
     neko.set("GAME_W", config.resolution.w)?;
@@ -1142,6 +1277,70 @@ fn register_engine_apis(lua: &Lua, link: &EngineLink, config: &Config) -> crate:
     neko.set("SPRITE_SIZE", config.sprite_size)?;
     Ok(())
 }
+
+/// Registers `gfx.img_size` / `gfx.has_img`, which answer from the
+/// image index, plus the four `gfx.img*` draw calls as no-ops. The draw
+/// calls only draw inside `_draw`, which re-registers them against the
+/// render target each frame; elsewhere (`_init`, the game builder) they
+/// do nothing, like drawing a missing image.
+fn register_image_api(lua: &Lua, images: &Rc<std::cell::RefCell<ImageIndex>>) -> LuaResult<()> {
+    let gfx: LuaTable = lua.globals().get("gfx")?;
+    let index = images.clone();
+    let img_size = lua.create_function(move |_, name: LuaString| {
+        Ok(match index.borrow().size(&name.to_string_lossy()) {
+            Some((w, h)) => (Some(w), Some(h)),
+            None => (None, None),
+        })
+    })?;
+    gfx.set(
+        "img_size",
+        wrap(lua, img_size, "gfx.img_size", GFX_IMG_SIZE_ARGS)?,
+    )?;
+    let index = images.clone();
+    let has_img = lua.create_function(move |_, name: LuaString| {
+        Ok(index.borrow().size(&name.to_string_lossy()).is_some())
+    })?;
+    gfx.set(
+        "has_img",
+        wrap(lua, has_img, "gfx.has_img", GFX_IMG_SIZE_ARGS)?,
+    )?;
+    let noop = lua.create_function(|_, _: LuaMultiValue| Ok(()))?;
+    gfx.set("img", wrap(lua, noop.clone(), "gfx.img", GFX_IMG_ARGS)?)?;
+    gfx.set(
+        "img_ex",
+        wrap(lua, noop.clone(), "gfx.img_ex", GFX_IMG_EX_ARGS)?,
+    )?;
+    gfx.set(
+        "img_sspr",
+        wrap(lua, noop.clone(), "gfx.img_sspr", GFX_IMG_SSPR_ARGS)?,
+    )?;
+    gfx.set(
+        "img_sspr_ex",
+        wrap(lua, noop, "gfx.img_sspr_ex", GFX_IMG_SSPR_EX_ARGS)?,
+    )?;
+    Ok(())
+}
+
+/// `wrap` argument types for `gfx.img_size(name)` / `gfx.has_img(name)`.
+const GFX_IMG_SIZE_ARGS: &[&str] = &["string"];
+/// `wrap` argument types for `gfx.img(name, x, y, alpha?)`.
+const GFX_IMG_ARGS: &[&str] = &["string", "number", "number", "number?"];
+/// `wrap` argument types for `gfx.img_ex(name, x, y, flip_x, flip_y,
+/// rotation, tint, alpha)`.
+const GFX_IMG_EX_ARGS: &[&str] = &[
+    "string", "number", "number", "boolean", "boolean", "number", "number", "number",
+];
+/// `wrap` argument types for `gfx.img_sspr(name, sx, sy, sw, sh, dx, dy,
+/// alpha?)`.
+const GFX_IMG_SSPR_ARGS: &[&str] = &[
+    "string", "number", "number", "number", "number", "number", "number", "number?",
+];
+/// `wrap` argument types for `gfx.img_sspr_ex(name, sx, sy, sw, sh, dx,
+/// dy, dw, dh, flip_x, flip_y, rotation, tint, alpha)`.
+const GFX_IMG_SSPR_EX_ARGS: &[&str] = &[
+    "string", "number", "number", "number", "number", "number", "number", "number", "number",
+    "boolean", "boolean", "number", "number", "number",
+];
 
 /// All long-lived session state. Constructed once, frame() called once per
 /// iteration. Owning everything (rather than holding references) lets us
@@ -1155,6 +1354,8 @@ struct Session {
     // GPU resources: dropped first, while the GL context is still alive.
     rt: RenderTexture2D,
     sprites: SpriteSheet,
+    /// Textures behind the `gfx.img*` draw calls.
+    image_textures: ImageTextures,
     /// Owns the active post-process `Shader` (a GPU resource) so its
     /// `Drop` (UnloadShader) runs while the GL context is still alive.
     /// Must come before `rl` for the same reason `rt` does.
@@ -1214,7 +1415,11 @@ struct Session {
     /// detection. None when the project has no palette.png (or the
     /// backend has no mtimes, e.g. bundled games).
     palette_mtime: Option<SystemTime>,
-    show_fps: bool,
+    /// Whether the **debug overlay** is showing (toggled with backtick).
+    show_debug: bool,
+    /// Rows for the **debug overlay**, shared with `neko.debug`. Cleared
+    /// on **reset**, kept across **live reload**.
+    debug: crate::debug::DebugStore,
     /// One-shot guard for the display/scaling diagnostic, logged on an
     /// early frame (once the window size settles) rather than during setup.
     display_logged: bool,
@@ -1224,6 +1429,11 @@ struct Session {
     /// `neko.elapsed` Lua field at the start of each frame, before
     /// `_update`. f64 to avoid f32 precision drift over hour-long runs.
     elapsed: f64,
+
+    /// Real time (raylib's clock, unaffected by hitstop, slow-mo or
+    /// pause) of the last keyboard reset; `None` until the first one.
+    /// Feeds the [`crate::reset_debounce`] gate.
+    last_manual_reset_at: Option<f64>,
 
     /// Engine-level juice state (hitstop, screen shake, flash, slow_mo)
     /// driven by the `effect.*` Lua API. Decayed once per frame in
@@ -1315,6 +1525,9 @@ struct Session {
     /// iteration, matching the existing pause-menu Quit and Shift+Esc
     /// paths.
     lua_quit_requested: Rc<std::cell::Cell<bool>>,
+    /// Image names and sizes behind `gfx.img_size` / `gfx.has_img`,
+    /// shared with those closures. Rescanned when images live-reload.
+    images: Rc<std::cell::RefCell<ImageIndex>>,
     /// Resolved game id, kept on the session so settings writes
     /// (mute toggles) can address the same per-game storage as save
     /// data. Cloned out of the resolver since `register_save_api`
@@ -1369,6 +1582,7 @@ impl Session {
         let Boot {
             rt,
             sprites,
+            image_textures,
             font,
             palette_mtime,
             audio,
@@ -1391,8 +1605,10 @@ impl Session {
             shader,
             effects,
             menu_items,
+            debug,
             fullscreen: fullscreen_state,
             quit_requested: lua_quit_requested,
+            images,
         } = link;
 
         let update: Option<LuaFunction> = lua.globals().get("_update").ok();
@@ -1406,6 +1622,7 @@ impl Session {
         Ok(Self {
             rt,
             sprites,
+            image_textures,
             font,
             user_font: user_font.unwrap_or(font),
             lua,
@@ -1420,10 +1637,12 @@ impl Session {
             last_modified,
             last_data_mtime,
             palette_mtime,
-            show_fps: false,
+            show_debug: false,
+            debug,
             display_logged: false,
             config,
             elapsed: 0.0,
+            last_manual_reset_at: None,
             effects,
             last_clear: std::cell::Cell::new(0),
             pause: PauseMenu::new(),
@@ -1447,6 +1666,7 @@ impl Session {
             menu_items,
             fullscreen_state,
             lua_quit_requested,
+            images,
             game_id,
             should_quit: false,
             dev,
@@ -1466,6 +1686,7 @@ impl Session {
 struct Boot {
     rt: RenderTexture2D,
     sprites: SpriteSheet,
+    image_textures: ImageTextures,
     font: &'static Font,
     palette_mtime: Option<SystemTime>,
     audio: Option<&'static RaylibAudio>,
@@ -1630,7 +1851,10 @@ impl Boot {
         // `emscripten_set_main_loop_arg` at requestAnimationFrame rate
         // (60 Hz on most monitors). Don't call `set_target_fps`: raylib's
         // implementation uses `emscripten_sleep` for the pacing wait,
-        // which requires ASYNCIFY (we deliberately don't link with it).
+        // which would park the wasm inside the frame callback (the same
+        // trap as `WindowShouldClose`; see `frame`). ASYNCIFY is linked
+        // only for miniaudio's one-time WebAudio init, not for per-frame
+        // pacing.
         #[cfg(not(target_os = "emscripten"))]
         rl.set_target_fps(60);
         // Don't let resizing shrink the window below the game's native
@@ -1651,6 +1875,7 @@ impl Boot {
         // makes the function callable from any callback (including
         // `_init`), not just from inside per-frame scopes.
         let sprites = SpriteSheet::load(&mut rl, &thread, vfs.as_ref());
+        let image_textures = ImageTextures::load(&mut rl, &thread, vfs.as_ref());
         // Load the user's palette.png if present, otherwise stay on
         // the Pico-8 default. Errors fall back to default with a log;
         // we don't want a broken palette.png to refuse to start the
@@ -1738,13 +1963,16 @@ impl Boot {
             shader: Rc::new(std::cell::RefCell::new(ShaderManager::new())),
             effects: Rc::new(std::cell::RefCell::new(Effects::new())),
             menu_items: crate::menu_items::new_store(),
+            debug: crate::debug::DebugStore::default(),
             fullscreen: Rc::new(std::cell::Cell::new(settings.fullscreen)),
             quit_requested: Rc::new(std::cell::Cell::new(false)),
+            images: Rc::default(),
         };
         Ok((
             Self {
                 rt,
                 sprites,
+                image_textures,
                 font,
                 palette_mtime,
                 audio,
@@ -1767,7 +1995,21 @@ impl Session {
     /// Runs a single frame. Returns false when the user has closed the
     /// window (only meaningful on native — browsers handle close themselves).
     fn frame(&mut self) -> bool {
-        if self.rl.window_should_close() || self.should_quit || self.lua_quit_requested.get() {
+        // Do NOT call `WindowShouldClose` on emscripten: raylib's web
+        // backend implements it as `emscripten_sleep(12); return false;`.
+        // That parks the wasm for 12 ms every frame, which burns most of a
+        // 60 Hz frame budget and adds a frame of input latency. It also
+        // makes `frame` an ancestor of a suspending import, so Asyncify
+        // has to instrument this entry path. The browser owns the window
+        // lifecycle and `emscripten_set_main_loop_arg` already yields
+        // between frames, so the call carries no information on web.
+        // Quit requests still flow through the explicit flags below.
+        #[cfg(not(target_os = "emscripten"))]
+        let window_closed = self.rl.window_should_close();
+        #[cfg(target_os = "emscripten")]
+        let window_closed = false;
+
+        if window_closed || self.should_quit || self.lua_quit_requested.get() {
             return false;
         }
 
@@ -1785,7 +2027,16 @@ impl Session {
 
         let dt = crate::frame_dt::clamp(self.rl.get_frame_time());
         if self.config.pause_menu {
-            let menu_labels = crate::menu_items::snapshot_labels(&self.menu_items);
+            // The labels are only read while the overlay is open (see
+            // `PauseMenu::update_with`, which returns early when closed),
+            // so skip the per-frame Vec + String clones during gameplay.
+            // On the frame the menu opens, `draw_paused` snapshots them
+            // itself.
+            let menu_labels = if self.pause.open {
+                crate::menu_items::snapshot_labels(&self.menu_items)
+            } else {
+                Vec::new()
+            };
             let pause_action = self.pause.update(
                 &mut self.rl,
                 crate::pause::PauseFrame {
@@ -2060,6 +2311,15 @@ impl Session {
             crate::msg::info!("reloaded sprites.png");
         }
 
+        if self
+            .image_textures
+            .reload_if_changed(&mut self.rl, &self.thread, self.vfs.as_ref())
+        {
+            let mut images = self.images.borrow_mut();
+            images.rescan(&self.vfs);
+            crate::msg::info!("reloaded images/ ({} image(s))", images.len());
+        }
+
         let new_palette_mtime = self.vfs.palette_mtime();
         if new_palette_mtime != self.palette_mtime {
             self.palette_mtime = new_palette_mtime;
@@ -2111,8 +2371,10 @@ impl Session {
             shader: Rc::clone(&self.shader),
             effects: Rc::clone(&self.effects),
             menu_items: Rc::clone(&self.menu_items),
+            debug: Rc::clone(&self.debug),
             fullscreen: Rc::clone(&self.fullscreen_state),
             quit_requested: Rc::clone(&self.lua_quit_requested),
+            images: Rc::clone(&self.images),
         }
     }
 
@@ -2248,9 +2510,9 @@ impl Session {
             self.toggle_fullscreen();
         }
 
-        // ~ toggles the FPS overlay.
+        // ` toggles the debug overlay.
         if self.rl.is_key_pressed(KeyboardKey::KEY_GRAVE) {
-            self.show_fps = !self.show_fps;
+            self.show_debug = !self.show_debug;
         }
 
         // F5 / Ctrl+R / Cmd+R run _init() to wipe game state. Always
@@ -2266,7 +2528,11 @@ impl Session {
         let reset = self.rl.is_key_pressed(KeyboardKey::KEY_F5)
             || (self.rl.is_key_pressed(KeyboardKey::KEY_R) && (ctrl_held || super_held));
         if reset {
-            self.reset_game();
+            let now = self.rl.get_time();
+            if crate::reset_debounce::allows(self.last_manual_reset_at, now) {
+                self.last_manual_reset_at = Some(now);
+                self.reset_game();
+            }
         }
 
         // Shift + Esc quits in dev builds
@@ -2475,12 +2741,16 @@ impl Session {
             thread,
             rt,
             sprites,
+            image_textures,
+            images,
             screen_pixels,
             font,
             user_font,
             draw,
             last_error,
-            show_fps,
+            show_debug,
+            debug,
+            dev,
             last_clear,
             screen_px_used,
             ..
@@ -2492,6 +2762,8 @@ impl Session {
         if let Some(draw_fn) = draw.as_ref() {
             let d_rt_cell = std::cell::RefCell::new(&mut d_rt);
             let sprites_ref = sprites.texture();
+            let image_textures_ref: &ImageTextures = image_textures;
+            let images_ref: &std::cell::RefCell<ImageIndex> = images;
             let sprite_pixels_ref: Option<&crate::pixels::Pixels> = sprites.pixels();
             let screen_pixels_ref: Option<&crate::pixels::Pixels> = screen_pixels.as_ref();
             let screen_px_used_ref: &std::cell::Cell<bool> = screen_px_used;
@@ -2789,19 +3061,13 @@ impl Session {
                             if let Some(tex) = sprites_ref
                                 && let Some((col, row, cell)) = cell_for(tex, idx, sprite_size)
                             {
-                                let source = Rectangle {
+                                let src = SrcRect {
                                     x: (col * cell) as f32,
                                     y: (row * cell) as f32,
-                                    width: cell as f32,
-                                    height: cell as f32,
+                                    w: cell as f32,
+                                    h: cell as f32,
                                 };
-                                let pos = Vector2::new(x.round(), y.round());
-                                d_rt_cell.borrow_mut().draw_texture_rec(
-                                    tex,
-                                    source,
-                                    pos,
-                                    shape_color(0, a),
-                                );
+                                draw_texture_plain(*d_rt_cell.borrow_mut(), tex, src, x, y, a);
                             }
                             Ok(())
                         },
@@ -2811,36 +3077,23 @@ impl Session {
                             if let Some(tex) = sprites_ref
                                 && let Some((col, row, cell)) = cell_for(tex, idx, sprite_size)
                             {
-                                // Negative source dimensions flip the
-                                // texture in `draw_texture_pro`.
-                                let sw = if flip_x { -cell } else { cell } as f32;
-                                let sh = if flip_y { -cell } else { cell } as f32;
-                                let source = Rectangle {
+                                let size = cell as f32;
+                                let src = SrcRect {
                                     x: (col * cell) as f32,
                                     y: (row * cell) as f32,
-                                    width: sw,
-                                    height: sh,
+                                    w: size,
+                                    h: size,
                                 };
-                                // Rotate around the center of the dest
-                                // rect: shift dest by half the cell so
-                                // (x, y) stays the visual top-left at
-                                // rotation 0, and pass origin = (half,
-                                // half) as the pivot.
-                                let half = cell as f32 / 2.0;
-                                let dest = Rectangle {
-                                    x: x.round() + half,
-                                    y: y.round() + half,
-                                    width: cell as f32,
-                                    height: cell as f32,
-                                };
-                                let origin = Vector2::new(half, half);
-                                d_rt_cell.borrow_mut().draw_texture_pro(
+                                draw_texture_ex(
+                                    *d_rt_cell.borrow_mut(),
                                     tex,
-                                    source,
-                                    dest,
-                                    origin,
-                                    rotation.to_degrees(),
-                                    tinted(tint_idx, alpha),
+                                    src,
+                                    (x, y, size, size),
+                                    flip_x,
+                                    flip_y,
+                                    rotation,
+                                    tint_idx,
+                                    alpha,
                                 );
                             }
                             Ok(())
@@ -2858,19 +3111,13 @@ impl Session {
                             Option<f32>,
                         )| {
                             if let Some(tex) = sprites_ref {
-                                let source = Rectangle {
+                                let src = SrcRect {
                                     x: sx,
                                     y: sy,
-                                    width: sw,
-                                    height: sh,
+                                    w: sw,
+                                    h: sh,
                                 };
-                                let pos = Vector2::new(dx.round(), dy.round());
-                                d_rt_cell.borrow_mut().draw_texture_rec(
-                                    tex,
-                                    source,
-                                    pos,
-                                    shape_color(0, a),
-                                );
+                                draw_texture_plain(*d_rt_cell.borrow_mut(), tex, src, dx, dy, a);
                             }
                             Ok(())
                         },
@@ -2899,38 +3146,111 @@ impl Session {
                             alpha,
                         ): SsprExArgs| {
                             if let Some(tex) = sprites_ref {
-                                let src_w = if flip_x { -sw } else { sw };
-                                let src_h = if flip_y { -sh } else { sh };
-                                let source = Rectangle {
+                                let src = SrcRect {
                                     x: sx,
                                     y: sy,
-                                    width: src_w,
-                                    height: src_h,
+                                    w: sw,
+                                    h: sh,
                                 };
-                                // Rotation pivots around the center of
-                                // the dest rect — shift dest position
-                                // by half-size so (dx, dy) stays the
-                                // visual top-left when rotation is 0.
-                                let half_w = dw / 2.0;
-                                let half_h = dh / 2.0;
-                                let dest = Rectangle {
-                                    x: dx.round() + half_w,
-                                    y: dy.round() + half_h,
-                                    width: dw,
-                                    height: dh,
-                                };
-                                let origin = Vector2::new(half_w, half_h);
-                                d_rt_cell.borrow_mut().draw_texture_pro(
+                                draw_texture_ex(
+                                    *d_rt_cell.borrow_mut(),
                                     tex,
-                                    source,
-                                    dest,
-                                    origin,
-                                    rotation.to_degrees(),
-                                    tinted(tint_idx, alpha),
+                                    src,
+                                    (dx, dy, dw, dh),
+                                    flip_x,
+                                    flip_y,
+                                    rotation,
+                                    tint_idx,
+                                    alpha,
                                 );
                             }
                             Ok(())
                         },
+                    )?;
+                    // **Images**: the same two draw paths as the sprite
+                    // sheet, with the texture looked up by name. A
+                    // missing image draws nothing.
+                    let img = scope.create_function(
+                        |_, (name, x, y, a): (LuaString, f32, f32, Option<f32>)| {
+                            draw_image(image_textures_ref, images_ref, &name, None, |tex, src| {
+                                draw_texture_plain(*d_rt_cell.borrow_mut(), tex, src, x, y, a);
+                            });
+                            Ok(())
+                        },
+                    )?;
+                    let img_ex = scope.create_function(
+                        |_, (name, x, y, flip_x, flip_y, rotation, tint_idx, alpha): ImgExArgs| {
+                            draw_image(image_textures_ref, images_ref, &name, None, |tex, src| {
+                                draw_texture_ex(
+                                    *d_rt_cell.borrow_mut(),
+                                    tex,
+                                    src,
+                                    (x, y, src.w, src.h),
+                                    flip_x,
+                                    flip_y,
+                                    rotation,
+                                    tint_idx,
+                                    alpha,
+                                );
+                            });
+                            Ok(())
+                        },
+                    )?;
+                    let img_sspr = scope.create_function(
+                        |_, (name, sx, sy, sw, sh, dx, dy, a): ImgSsprArgs| {
+                            let src = Some((sx, sy, sw, sh));
+                            draw_image(image_textures_ref, images_ref, &name, src, |tex, src| {
+                                draw_texture_plain(*d_rt_cell.borrow_mut(), tex, src, dx, dy, a);
+                            });
+                            Ok(())
+                        },
+                    )?;
+                    let img_sspr_ex = scope.create_function(
+                        |_,
+                         (
+                            name,
+                            (
+                                sx,
+                                sy,
+                                sw,
+                                sh,
+                                dx,
+                                dy,
+                                dw,
+                                dh,
+                                flip_x,
+                                flip_y,
+                                rotation,
+                                tint_idx,
+                                alpha,
+                            ),
+                        ): (LuaString, SsprExArgs)| {
+                            let src = Some((sx, sy, sw, sh));
+                            draw_image(image_textures_ref, images_ref, &name, src, |tex, src| {
+                                draw_texture_ex(
+                                    *d_rt_cell.borrow_mut(),
+                                    tex,
+                                    src,
+                                    (dx, dy, dw, dh),
+                                    flip_x,
+                                    flip_y,
+                                    rotation,
+                                    tint_idx,
+                                    alpha,
+                                );
+                            });
+                            Ok(())
+                        },
+                    )?;
+                    gfx_tbl.set("img", wrap(lua, img, "gfx.img", GFX_IMG_ARGS)?)?;
+                    gfx_tbl.set("img_ex", wrap(lua, img_ex, "gfx.img_ex", GFX_IMG_EX_ARGS)?)?;
+                    gfx_tbl.set(
+                        "img_sspr",
+                        wrap(lua, img_sspr, "gfx.img_sspr", GFX_IMG_SSPR_ARGS)?,
+                    )?;
+                    gfx_tbl.set(
+                        "img_sspr_ex",
+                        wrap(lua, img_sspr_ex, "gfx.img_sspr_ex", GFX_IMG_SSPR_EX_ARGS)?,
                     )?;
                     gfx_tbl.set("clear", wrap(lua, clear, "gfx.clear", &["number"])?)?;
                     gfx_tbl.set(
@@ -3136,15 +3456,20 @@ impl Session {
             c.a = alpha;
             d_rt.draw_rectangle(0, 0, res.w as i32, res.h as i32, c);
         }
-        if *show_fps {
-            d_rt.draw_text_ex(
-                font,
-                &format!("FPS: {}", fps),
-                Vector2::new(0.0, 0.0),
-                crate::font::MONOGRAM_SIZE as f32,
-                0.0,
-                Color::GREEN,
-            );
+        if *show_debug {
+            // Always the engine font, so a custom font can't break the layout.
+            let font: &Font = font;
+            let size = crate::font::MONOGRAM_SIZE as f32;
+            for (i, line) in debug.borrow().overlay_lines(fps, *dev).iter().enumerate() {
+                d_rt.draw_text_ex(
+                    font,
+                    line,
+                    Vector2::new(0.0, i as f32 * size),
+                    size,
+                    0.0,
+                    Color::GREEN,
+                );
+            }
         }
         end_rt_blend();
     }
@@ -3678,6 +4003,32 @@ mod tests {
         Rc::new(crate::vfs::BundleBacked::new(bundle))
     }
 
+    /// A valid `w`x`h` PNG, all transparent.
+    fn png(w: u32, h: u32) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut enc = png::Encoder::new(&mut out, w, h);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut writer = enc.write_header().unwrap();
+        writer
+            .write_image_data(&vec![0; (w * h * 4) as usize])
+            .unwrap();
+        writer.finish().unwrap();
+        out
+    }
+
+    /// `project` plus binary files, such as images.
+    fn project_with(files: &[(&str, &str)], blobs: &[(&str, Vec<u8>)]) -> Rc<dyn VirtualFs> {
+        let mut bundle = crate::bundle::Bundle::new();
+        for (path, src) in files {
+            bundle.insert(*path, src.as_bytes().to_vec());
+        }
+        for (path, bytes) in blobs {
+            bundle.insert(*path, bytes.clone());
+        }
+        Rc::new(crate::vfs::BundleBacked::new(bundle))
+    }
+
     /// A link with no window and no audio device behind it.
     fn headless_link(_config: &Config) -> crate::Result<EngineLink> {
         Ok(EngineLink::headless(crate::game_id::GameId::resolve(
@@ -3749,7 +4100,7 @@ mod tests {
                 "input.pressed", "music.play", "synth.sfx", "pattern.play",
                 "effect.flash", "neko.menu_item", "neko.save", "neko.load",
                 "neko.read_json", "neko.measure_text", "neko.toggle_fullscreen",
-                "neko.quit", "util.clamp",
+                "neko.quit", "neko.debug.set", "neko.debug.get", "util.clamp",
               }) do has(p) end
             end
             "#,
@@ -3757,7 +4108,112 @@ mod tests {
         let game = build_game(&vfs, false, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         let present: Vec<String> = game.lua.load("return Present").eval().unwrap();
-        assert_eq!(present.len(), 22, "missing from _init: {present:?}");
+        assert_eq!(present.len(), 24, "missing from _init: {present:?}");
+    }
+
+    #[test]
+    fn image_queries_answer_from_the_images_folder() {
+        let vfs = project_with(
+            &[(
+                "main.lua",
+                r#"
+                function _init()
+                  HeroW, HeroH = gfx.img_size("hero")
+                  HasHero = gfx.has_img("hero")
+                  MissW, MissH = gfx.img_size("villain")
+                  HasMiss = gfx.has_img("villain")
+                end
+                "#,
+            )],
+            &[("images/hero.png", png(24, 16))],
+        );
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        let (w, h, has, mw, mh, has_miss): (i32, i32, bool, LuaValue, LuaValue, bool) = game
+            .lua
+            .load("return HeroW, HeroH, HasHero, MissW, MissH, HasMiss")
+            .eval()
+            .unwrap();
+        assert_eq!((w, h, has), (24, 16, true));
+        assert!(mw.is_nil() && mh.is_nil(), "missing image size is nil, nil");
+        assert!(!has_miss);
+    }
+
+    #[test]
+    fn image_functions_are_present_before_init_and_after_reset() {
+        let vfs = project_with(
+            &[(
+                "main.lua",
+                r#"
+                function _init()
+                  ImgFns = {}
+                  for _, f in ipairs({
+                    "img", "img_ex", "img_sspr", "img_sspr_ex", "img_size", "has_img",
+                  }) do
+                    if type(gfx[f]) == "function" then table.insert(ImgFns, f) end
+                  end
+                  -- Outside _draw the draw calls draw nothing, without erroring.
+                  gfx.img("hero", 0, 0)
+                  gfx.img_ex("hero", 0, 0, true, false, 1, gfx.COLOR_TRUE_WHITE, 0.5)
+                  gfx.img_sspr("hero", 0, 0, 8, 8, 0, 0)
+                  gfx.img_sspr_ex("hero", 0, 0, 8, 8, 0, 0, 16, 16, false, true, 0, 0, 1)
+                  HeroW = gfx.img_size("hero")
+                end
+                "#,
+            )],
+            &[("images/hero.png", png(24, 16))],
+        );
+        let check = |game: &GameLua, when: &str| {
+            assert!(game.last_error.is_none(), "{when}: {:?}", game.last_error);
+            let fns: Vec<String> = game.lua.load("return ImgFns").eval().unwrap();
+            assert_eq!(fns.len(), 6, "{when}, missing from _init: {fns:?}");
+            let w: i32 = game.lua.load("return HeroW").eval().unwrap();
+            assert_eq!(w, 24, "{when}");
+        };
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        check(&game, "first build");
+        let game = reset_game_lua(
+            &mut PauseMenu::new(),
+            &game.lua,
+            &vfs,
+            false,
+            game.link.clone(),
+        )
+        .unwrap();
+        check(&game, "after reset");
+    }
+
+    /// Every `gfx` function a built game sees, the image functions
+    /// included, is declared in the LSP stubs so it autocompletes.
+    #[test]
+    fn every_gfx_function_the_builder_registers_is_in_the_api_stubs() {
+        let meta = include_str!("../meta/nekomata.lua");
+        let vfs = project(&[("main.lua", "")]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        let gfx: LuaTable = game.lua.globals().get("gfx").unwrap();
+        let mut names = Vec::new();
+        for pair in gfx.pairs::<String, LuaValue>() {
+            let (name, value) = pair.unwrap();
+            if value.is_function() {
+                names.push(name);
+            }
+        }
+        for name in [
+            "img",
+            "img_ex",
+            "img_sspr",
+            "img_sspr_ex",
+            "img_size",
+            "has_img",
+        ] {
+            assert!(names.iter().any(|n| n == name), "gfx.{name} not registered");
+        }
+        for name in &names {
+            assert!(
+                meta.contains(&format!("function gfx.{name}(")),
+                "meta/nekomata.lua is missing `function gfx.{name}(...)`"
+            );
+        }
     }
 
     #[test]
@@ -3795,6 +4251,103 @@ mod tests {
         let game = build_game(&vfs, true, headless_link).unwrap();
         let dev: bool = game.lua.load("return neko.IS_DEV").eval().unwrap();
         assert!(dev);
+    }
+
+    #[test]
+    fn debug_set_and_get_turn_any_value_into_text_like_gfx_text() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init()
+              neko.debug.set("s", "hi")
+              neko.debug.set("i", 42)
+              neko.debug.set("f", 1.5)
+              neko.debug.set("b", false)
+              neko.debug.set("n", nil)
+              Got = {
+                neko.debug.get("s"), neko.debug.get("i"), neko.debug.get("f"),
+                neko.debug.get("b"), neko.debug.get("n"),
+              }
+              Unknown = neko.debug.get("missing")
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, true, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        let got: Vec<String> = game.lua.load("return Got").eval().unwrap();
+        assert_eq!(got, vec!["hi", "42", "1.5", "false", "nil"]);
+        let unknown: LuaValue = game.lua.load("return Unknown").eval().unwrap();
+        assert!(
+            unknown.is_nil(),
+            "unknown key reads as nil, got {unknown:?}"
+        );
+    }
+
+    #[test]
+    fn debug_rejects_a_non_string_key_with_a_catchable_lua_error() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init()
+              SetOk, SetErr = pcall(neko.debug.set, nil, 1)
+              GetOk, GetErr = pcall(neko.debug.get, 5)
+              neko.debug.set("bare")
+              Bare = neko.debug.get("bare")
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, true, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        let (set_ok, set_err, get_ok, get_err, bare): (bool, String, bool, String, String) = game
+            .lua
+            .load("return SetOk, SetErr, GetOk, GetErr, Bare")
+            .eval()
+            .unwrap();
+        assert!(!set_ok && !get_ok);
+        assert!(
+            set_err.contains("bad argument #1 to 'neko.debug.set' (string expected, got nil)"),
+            "got: {set_err}"
+        );
+        assert!(
+            get_err.contains("bad argument #1 to 'neko.debug.get' (string expected, got number)"),
+            "got: {get_err}"
+        );
+        assert_eq!(bare, "nil", "a missing value still sets the row to nil");
+    }
+
+    #[test]
+    fn reset_clears_debug_rows_and_keeps_neko_debug() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init()
+              HasDebug = neko.debug ~= nil
+              Leftover = neko.debug.get("x")
+              neko.debug.set("y", 2)
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, true, headless_link).unwrap();
+        game.lua.load(r#"neko.debug.set("x", 1)"#).exec().unwrap();
+
+        let game = reset_game_lua(
+            &mut PauseMenu::new(),
+            &game.lua,
+            &vfs,
+            true,
+            game.link.clone(),
+        )
+        .unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        let (at_load, leftover): (bool, LuaValue) =
+            game.lua.load("return HasDebug, Leftover").eval().unwrap();
+        assert!(at_load, "neko.debug is there for _init after reset");
+        assert!(leftover.is_nil(), "rows from the old run survive");
+        assert_eq!(
+            game.link.debug.borrow().overlay_lines(60, true),
+            vec!["FPS: 60", "y: 2"],
+            "only rows the new run set are drawn"
+        );
     }
 
     #[test]

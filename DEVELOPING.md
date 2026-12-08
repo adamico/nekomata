@@ -129,15 +129,6 @@ See `justfile` for the full list of recipes.
   (requires `emcc` on PATH; see
   [Web Build Notes](#web-build-wasm32-unknown-emscripten-notes))
 
-### Testing the loveify command
-
-Generate the gitignored notetris to test out that `nekomata loveify` is working as
-expected:
-
-```sh
-just loveify
-```
-
 ## Adding Lua API bindings
 
 Every Rust callback exposed to user Lua (anything registered with
@@ -507,3 +498,19 @@ until the user clicks. It does three things on click:
 moment the runtime initializes; the click handler drives it instead. The bundle
 URL defaults to `game.neko` (relative to the page); set
 `window.NEKOMATA_BUNDLE_URL` before loading `nekomata.js` to override.
+
+## Porting from upstream usagi and rlyrvra/usagi
+
+nekomata picks changes from two sources by porting, not merging (ADR 0007):
+
+- **Upstream usagi** develops on the `next` branch on Codeberg
+  (<https://codeberg.org/brettchalupa/usagi>); GitHub is a mirror. Batch 1
+  reached upstream `18e5237` and batch 2 reaches `c8ac32a`.
+- **rlyrvra/usagi** (zeafy's fork) is ported theme by theme in the order
+  ADR 0007 sets. Work written on its restructured `src/` is re-implemented
+  on nekomata's flat layout, not ported.
+
+Each ported commit carries a `Ported-from: usagi <sha>` or
+`Ported-from: rlyrvra/usagi <sha>` trailer and credits the original author
+as co-author. `usagi` identifiers are renamed with no compatibility aliases.
+To see what is already in: `git log --grep "Ported-from"`.
