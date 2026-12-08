@@ -12,6 +12,7 @@
 
 use crate::keymap::Keymap;
 use crate::pad_map::PadMap;
+use crate::touch::{MAX_TOUCHES, RawTouch, TouchFrame, TouchPoint};
 use sola_raylib::prelude::*;
 
 // Action IDs. Stable integers; `setup_api` exposes these as `input.LEFT`
@@ -914,6 +915,40 @@ pub fn set_mouse_visible(rl: &mut RaylibHandle, visible: bool) {
     }
 }
 
+/// This frame's raw touch points as raylib reports them, read once per
+/// frame. Always empty on native desktop, where GLFW reports none.
+pub struct RawTouches {
+    points: [RawTouch; MAX_TOUCHES],
+    len: usize,
+}
+
+impl RawTouches {
+    pub fn read(rl: &RaylibHandle) -> Self {
+        let len = (rl.get_touch_point_count() as usize).min(MAX_TOUCHES);
+        let points = std::array::from_fn(|i| {
+            if i < len {
+                let pos = rl.get_touch_position(i as u32);
+                RawTouch {
+                    id: rl.get_touch_point_id(i as u32),
+                    x: pos.x,
+                    y: pos.y,
+                }
+            } else {
+                RawTouch {
+                    id: -1,
+                    x: 0.0,
+                    y: 0.0,
+                }
+            }
+        });
+        Self { points, len }
+    }
+
+    pub fn as_slice(&self) -> &[RawTouch] {
+        &self.points[..self.len]
+    }
+}
+
 /// Render-side knobs `InputState::sample` needs to translate the OS
 /// mouse position into game-pixel coords. Lives outside the function
 /// signature so adding a new render-dependent field doesn't bloat
@@ -980,6 +1015,9 @@ pub struct InputState {
     /// the precomputed `mapping` so multi-pad setups label correctly.
     last_pad: Option<i32>,
     gamepad_family: GamepadFamily,
+    /// Touch points by index, positions in game pixels. Filled by
+    /// `set_touches` after `sample`.
+    touches: TouchFrame<(i32, i32)>,
 }
 
 impl InputState {
@@ -1068,7 +1106,81 @@ impl InputState {
             last_source,
             last_pad,
             gamepad_family,
+            touches: [None; MAX_TOUCHES],
         }
+    }
+
+    /// Stores this frame's tracked touch points, converting each from
+    /// window pixels to game pixels with the mouse's letterbox inversion.
+    pub fn set_touches(
+        &mut self,
+        frame: &TouchFrame,
+        screen_w: i32,
+        screen_h: i32,
+        cfg: SampleConfig,
+    ) {
+        self.touches = frame.map(|p| {
+            p.map(|p| TouchPoint {
+                held: p.held,
+                pressed: p.pressed,
+                released: p.released,
+                pos: screen_to_game(
+                    p.pos.0,
+                    p.pos.1,
+                    screen_w,
+                    screen_h,
+                    cfg.res,
+                    cfg.pixel_perfect,
+                ),
+            })
+        });
+    }
+
+    /// Touch point at 1-based Lua index `i`. Anything that isn't a whole
+    /// number in `1..=MAX_TOUCHES` reads as no touch.
+    fn touch_point(&self, i: f64) -> Option<TouchPoint<(i32, i32)>> {
+        if i.fract() != 0.0 || !(1.0..=MAX_TOUCHES as f64).contains(&i) {
+            return None;
+        }
+        self.touches[i as usize - 1]
+    }
+
+    /// Bitmask of touch indices (bit `i` = index `i + 1`) whose point
+    /// satisfies `pred`.
+    fn touch_bits(&self, pred: impl Fn(&TouchPoint<(i32, i32)>) -> bool) -> u8 {
+        self.touches
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.as_ref().is_some_and(&pred))
+            .fold(0, |bits, (i, _)| bits | 1 << i)
+    }
+
+    /// Hides the touch points whose bit is set in `mask` (bit `i` =
+    /// index `i + 1`), as if no finger had those indices.
+    fn clear_touches(&mut self, mask: u8) {
+        for (i, p) in self.touches.iter_mut().enumerate() {
+            if mask & (1 << i) != 0 {
+                *p = None;
+            }
+        }
+    }
+
+    /// Game-space position of touch point `i`, including on its release
+    /// frame; `None` when no finger has that index.
+    pub fn touch(&self, i: f64) -> Option<(i32, i32)> {
+        self.touch_point(i).map(|p| p.pos)
+    }
+
+    pub fn touch_held(&self, i: f64) -> bool {
+        self.touch_point(i).is_some_and(|p| p.held)
+    }
+
+    pub fn touch_pressed(&self, i: f64) -> bool {
+        self.touch_point(i).is_some_and(|p| p.pressed)
+    }
+
+    pub fn touch_released(&self, i: f64) -> bool {
+        self.touch_point(i).is_some_and(|p| p.released)
     }
 
     pub fn mapping_for(&self, action: u32) -> Option<&'static str> {
@@ -1201,6 +1313,9 @@ pub struct InputSwallow {
     mouse_left: bool,
     mouse_right: bool,
     mouse_middle: bool,
+    /// Touch point indices (bit `i` = index `i + 1`) masked until their
+    /// finger lifts.
+    touches: u8,
 }
 
 impl InputSwallow {
@@ -1224,12 +1339,19 @@ impl InputSwallow {
             self.mouse_left = ml;
             self.mouse_right = mr;
             self.mouse_middle = mm;
+            // Every finger on the screen, including one lifting right
+            // now, so its release edge stays hidden too.
+            self.touches = sampled.touch_bits(|p| p.held || p.released);
         } else {
             self.actions &= actions;
             self.keys &= keys;
             self.mouse_left &= ml;
             self.mouse_right &= mr;
             self.mouse_middle &= mm;
+            // Keep a bit while the same finger is still there (held, or
+            // lifting this frame). A pressed index is a new finger that
+            // took the freed index, so it drops out of the mask.
+            self.touches &= sampled.touch_bits(|p| (p.held || p.released) && !p.pressed);
         }
     }
 
@@ -1260,6 +1382,7 @@ impl InputSwallow {
             state.mouse_middle_pressed = false;
             state.mouse_middle_released = false;
         }
+        state.clear_touches(self.touches);
     }
 }
 
@@ -1764,6 +1887,70 @@ mod tests {
         );
     }
 
+    fn touch_at(x: f32, y: f32) -> Option<TouchPoint> {
+        Some(TouchPoint {
+            held: true,
+            pressed: true,
+            released: false,
+            pos: (x, y),
+        })
+    }
+
+    const LETTERBOXED: SampleConfig = SampleConfig {
+        res: crate::config::Resolution::DEFAULT,
+        pixel_perfect: false,
+    };
+
+    /// Touch positions go through the mouse's letterbox inversion: the
+    /// 800x600 window centre is the game centre, and the top bar reads
+    /// as a negative y.
+    #[test]
+    fn touch_positions_use_the_mouse_letterbox_inversion() {
+        let mut frame: TouchFrame = [None; MAX_TOUCHES];
+        frame[0] = touch_at(400.0, 300.0);
+        frame[2] = touch_at(400.0, 10.0);
+        let mut state = InputState::default();
+        state.set_touches(&frame, 800, 600, LETTERBOXED);
+        assert_eq!(state.touch(1.0), Some((160, 90)));
+        assert_eq!(state.touch(2.0), None);
+        let (_, top_y) = state.touch(3.0).unwrap();
+        assert!(top_y < 0, "touch on the bar should be outside: {top_y}");
+    }
+
+    #[test]
+    fn touch_edges_read_per_index() {
+        let mut frame: TouchFrame = [None; MAX_TOUCHES];
+        frame[0] = touch_at(0.0, 0.0);
+        frame[1] = Some(TouchPoint {
+            held: false,
+            pressed: false,
+            released: true,
+            pos: (8.0, 8.0),
+        });
+        let mut state = InputState::default();
+        state.set_touches(&frame, 1280, 720, LETTERBOXED);
+        assert!(state.touch_held(1.0) && state.touch_pressed(1.0));
+        assert!(!state.touch_released(1.0));
+        assert!(!state.touch_held(2.0) && !state.touch_pressed(2.0));
+        assert!(state.touch_released(2.0));
+        // The release frame still reports where the finger lifted.
+        assert_eq!(state.touch(2.0), Some((2, 2)));
+    }
+
+    #[test]
+    fn touch_indices_outside_1_to_max_read_as_no_touch() {
+        let frame: TouchFrame = [touch_at(0.0, 0.0); MAX_TOUCHES];
+        let mut state = InputState::default();
+        state.set_touches(&frame, 1280, 720, LETTERBOXED);
+        assert!(state.touch(8.0).is_some());
+        for i in [0.0, -1.0, 9.0, 1.5, f64::NAN, f64::INFINITY, 1e300] {
+            assert_eq!(state.touch(i), None, "index {i}");
+            assert!(!state.touch_held(i), "index {i}");
+            assert!(!state.touch_pressed(i), "index {i}");
+            assert!(!state.touch_released(i), "index {i}");
+        }
+    }
+
     fn sampled_with(actions_down: u32, keys_held: u128) -> InputState {
         InputState {
             actions_down,
@@ -1845,6 +2032,83 @@ mod tests {
         swallow.apply(&mut next);
         assert!(!next.action_pressed(ACTION_BTN1));
         assert!(next.action_pressed(ACTION_LEFT));
+    }
+
+    fn sampled_with_touches(points: &[(usize, bool, bool, bool)]) -> InputState {
+        let mut frame: TouchFrame = [None; MAX_TOUCHES];
+        for &(i, held, pressed, released) in points {
+            frame[i - 1] = Some(TouchPoint {
+                held,
+                pressed,
+                released,
+                pos: (0.0, 0.0),
+            });
+        }
+        let mut state = InputState::default();
+        state.set_touches(&frame, 1280, 720, LETTERBOXED);
+        state
+    }
+
+    const HOLD: (bool, bool, bool) = (true, false, false);
+    const PRESS: (bool, bool, bool) = (true, true, false);
+    const LIFT: (bool, bool, bool) = (false, false, true);
+
+    fn at(i: usize, (h, p, r): (bool, bool, bool)) -> (usize, bool, bool, bool) {
+        (i, h, p, r)
+    }
+
+    /// A finger held as the pause menu closes stays hidden from the game
+    /// until it lifts, release edge included; a fresh press on the same
+    /// index afterwards registers.
+    #[test]
+    fn input_swallow_masks_held_touch_points_until_they_lift() {
+        let mut swallow = InputSwallow::new();
+        let mut closing = sampled_with_touches(&[at(1, HOLD)]);
+        swallow.update(&closing, true);
+        swallow.apply(&mut closing);
+        assert_eq!(closing.touch(1.0), None);
+
+        let mut held = sampled_with_touches(&[at(1, HOLD)]);
+        swallow.update(&held, false);
+        swallow.apply(&mut held);
+        assert!(!held.touch_held(1.0));
+
+        let mut lifting = sampled_with_touches(&[at(1, LIFT)]);
+        swallow.update(&lifting, false);
+        swallow.apply(&mut lifting);
+        assert!(!lifting.touch_released(1.0));
+        assert_eq!(lifting.touch(1.0), None);
+
+        let mut fresh = sampled_with_touches(&[at(1, PRESS)]);
+        swallow.update(&fresh, false);
+        swallow.apply(&mut fresh);
+        assert!(fresh.touch_pressed(1.0));
+    }
+
+    /// The tracker hands out a released index again on the very next
+    /// frame; that new finger must not inherit the old finger's mask.
+    #[test]
+    fn input_swallow_lets_a_new_finger_through_right_after_a_lift() {
+        let mut swallow = InputSwallow::new();
+        swallow.update(&sampled_with_touches(&[at(1, HOLD)]), true);
+        swallow.update(&sampled_with_touches(&[at(1, LIFT)]), false);
+        let mut fresh = sampled_with_touches(&[at(1, PRESS)]);
+        swallow.update(&fresh, false);
+        swallow.apply(&mut fresh);
+        assert!(fresh.touch_pressed(1.0));
+    }
+
+    /// A finger that lands after the menu closed isn't masked, even
+    /// while a swallowed finger is still down.
+    #[test]
+    fn input_swallow_only_masks_touch_points_held_at_close() {
+        let mut swallow = InputSwallow::new();
+        swallow.update(&sampled_with_touches(&[at(1, HOLD)]), true);
+        let mut next = sampled_with_touches(&[at(1, HOLD), at(2, PRESS)]);
+        swallow.update(&next, false);
+        swallow.apply(&mut next);
+        assert!(!next.touch_held(1.0));
+        assert!(next.touch_pressed(2.0));
     }
 
     /// Raw `input.key_*` reads also need masking so a game that polls

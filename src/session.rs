@@ -476,6 +476,37 @@ fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
         wrap(lua, key_released, "input.key_released", &["u32"])?,
     )?;
 
+    // Touch indices are plain numbers rather than `u32`, so an index
+    // outside 1..MAX_TOUCHES (negative included) reads as no touch
+    // instead of raising.
+    let s = Rc::clone(&bridge.state);
+    let touch = lua.create_function(move |lua, i: f64| match s.get().touch(i) {
+        Some(pos) => pos.into_lua_multi(lua),
+        None => Ok(LuaMultiValue::from_iter([LuaValue::Nil])),
+    })?;
+    input.set("touch", wrap(lua, touch, "input.touch", &["number"])?)?;
+
+    let s = Rc::clone(&bridge.state);
+    let touch_held = lua.create_function(move |_, i: f64| Ok(s.get().touch_held(i)))?;
+    input.set(
+        "touch_held",
+        wrap(lua, touch_held, "input.touch_held", &["number"])?,
+    )?;
+
+    let s = Rc::clone(&bridge.state);
+    let touch_pressed = lua.create_function(move |_, i: f64| Ok(s.get().touch_pressed(i)))?;
+    input.set(
+        "touch_pressed",
+        wrap(lua, touch_pressed, "input.touch_pressed", &["number"])?,
+    )?;
+
+    let s = Rc::clone(&bridge.state);
+    let touch_released = lua.create_function(move |_, i: f64| Ok(s.get().touch_released(i)))?;
+    input.set(
+        "touch_released",
+        wrap(lua, touch_released, "input.touch_released", &["number"])?,
+    )?;
+
     let cv = Rc::clone(&bridge.cursor_visible);
     let pc = Rc::clone(&bridge.pending_cursor);
     let set_visible = lua.create_function(move |_, visible: bool| {
@@ -1536,6 +1567,9 @@ struct Session {
     /// `InputState` until each release, so a BTN1/BTN2 press that
     /// exits the menu doesn't fire in `_update` the same frame.
     input_swallow: input::InputSwallow,
+    /// Follows fingers across frames so each touch point keeps its
+    /// index until it lifts. Fed raylib's touch points once per frame.
+    finger_tracker: crate::touch::FingerTracker,
     /// In-game rolling GIF recorder: always holding the last ~5s of
     /// rendered frames in memory; F9 / Cmd+G writes the current buffer
     /// out. Dev mode only (`None` otherwise, so the hotkey does
@@ -1713,6 +1747,7 @@ impl Session {
             gamepad_probe: input::GamepadProbe::new(),
             axis_edges,
             input_swallow: input::InputSwallow::new(),
+            finger_tracker: crate::touch::FingerTracker::new(),
             #[cfg(not(target_os = "emscripten"))]
             recorder: Recorder::for_mode(dev),
             // Captures (gifs + screenshots) land in the user's
@@ -2166,6 +2201,18 @@ impl Session {
                 axes: &self.axis_edges,
                 prior_source: prior_state.last_source(),
                 prior_pad: prior_state.last_pad(),
+            },
+        );
+        let touches = self
+            .finger_tracker
+            .update(input::RawTouches::read(&self.rl).as_slice());
+        sampled.set_touches(
+            &touches,
+            self.rl.get_screen_width(),
+            self.rl.get_screen_height(),
+            input::SampleConfig {
+                res: self.config.resolution,
+                pixel_perfect: self.config.pixel_perfect,
             },
         );
         // Refresh the swallow mask while the menu is up or just
@@ -3905,6 +3952,60 @@ mod tests {
             -- non-number arguments are a Lua error, not a crash
             assert(not pcall(input.mouse_over, "a", 0, 1, 1))
             assert(not pcall(input.mouse_over, 0, 0, 1))
+            "#,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    /// `input.touch*` read the snapshot's touch points by 1-based index.
+    /// Indices out of range read as no touch; a non-number index is the
+    /// usual argument error.
+    #[test]
+    fn input_touch_api_reads_touch_points_by_index() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let bridge = InputBridge::new();
+        let mut frame: crate::touch::TouchFrame = [None; crate::touch::MAX_TOUCHES];
+        frame[1] = Some(crate::touch::TouchPoint {
+            held: true,
+            pressed: true,
+            released: false,
+            pos: (640.0, 360.0),
+        });
+        let mut state = input::InputState::default();
+        state.set_touches(
+            &frame,
+            1280,
+            720,
+            input::SampleConfig {
+                res: crate::config::Resolution::DEFAULT,
+                pixel_perfect: false,
+            },
+        );
+        bridge.state.set(state);
+        register_input_api(&lua, &bridge).unwrap();
+        lua.load(
+            r#"
+            assert(input.MAX_TOUCHES == 8)
+            assert(input.touch(1) == nil)
+            assert(select('#', input.touch(1)) == 1)
+            local x, y = input.touch(2)
+            assert(x == 160 and y == 90)
+            assert(input.touch_held(2) == true)
+            assert(input.touch_pressed(2) == true)
+            assert(input.touch_released(2) == false)
+            assert(input.touch_held(1) == false)
+            for _, i in ipairs({ 0, -1, 9, 2.5, 1e300 }) do
+              assert(input.touch(i) == nil)
+              assert(input.touch_held(i) == false)
+              assert(input.touch_pressed(i) == false)
+              assert(input.touch_released(i) == false)
+            end
+            for _, f in ipairs({ input.touch, input.touch_held, input.touch_pressed, input.touch_released }) do
+              local ok, err = pcall(f, "1")
+              assert(not ok and err:find("number expected"), err)
+            end
             "#,
         )
         .exec()
