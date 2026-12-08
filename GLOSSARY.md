@@ -152,6 +152,10 @@ details, no specs.
 - **Tools window** — the in-engine developer workbench (tilepicker,
   jukebox, save inspector, color palette), separate from any running
   **session**. **Native-only**.
+- **Debug overlay** — a toggleable layer drawn over a running game,
+  showing the frame rate and, in **dev mode** only, the named values the
+  game has set for inspection, in the order they were first set.
+  Distinct from the **tools window**.
 
 ## Audio
 

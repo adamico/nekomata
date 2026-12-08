@@ -66,3 +66,26 @@ and `cli/` behind a `lib.rs`, and it is licensed under the Unlicense.
 - **Ported APIs follow nekomata's conventions, not rlyrvra's.** Touch
   points are addressed from 1, not 0, and pausing on focus loss (`feat!`)
   defaults to on.
+
+## Amendment, 2026-12-08 (before batch 2)
+
+- **Correction.** `44c0d3e` is rlyrvra's rewritten copy of upstream
+  usagi **`18e5237`** (2026-11-19), not an upstream sha. Batch 1 covered
+  upstream up to `18e5237`.
+- **Where upstream lives.** Upstream usagi develops on the **`next`**
+  branch on Codeberg (codeberg.org/brettchalupa/usagi); GitHub is a
+  mirror. Later upstream batches pick from Codeberg `next`.
+- **Port order.** Images come before batching and performance. Images
+  (`ac06e2a`) and the wasm performance commit (`e3ff1a5`) predate
+  rlyrvra's `src/` restructure and port almost directly. Batching and the
+  later performance work sit on the restructured tree, so they are
+  re-implemented on the flat layout under their own spec, not ported.
+  New order: upstream usagi changes, images, batching and performance,
+  touch, Android.
+- **No licence agreement needed.** rlyrvra/usagi is Unlicense, like
+  upstream, so zeafy's code can be relicensed under `MIT OR Apache-2.0`
+  without asking. The written-agreement step is dropped. zeafy's commits
+  carry a `Ported-from: rlyrvra/usagi <sha>` trailer and credit zeafy as
+  co-author.
+- **loveify is removed, following upstream (`14219b0`).** nekomata no
+  longer ships the `loveify` command, the Love shim, or its examples.
