@@ -1320,8 +1320,8 @@ impl InputState {
 /// Suppresses inputs that the player was holding while the pause menu
 /// was open or as it closed, so the BTN1/BTN2 press that exits the
 /// menu (or any input held during it) doesn't leak into `_update`
-/// once the game resumes. Each suppressed input clears the moment
-/// raylib reports its source up, so a quick re-press registers
+/// once the game resumes. Each suppressed input stays masked through
+/// its release frame and clears after, so a quick re-press registers
 /// normally.
 #[derive(Default, Copy, Clone)]
 pub struct InputSwallow {
@@ -1343,32 +1343,41 @@ impl InputSwallow {
     /// Refreshes the mask from the just-sampled state. `capture=true`
     /// (pause is open or just closed) replaces the mask with the
     /// current down set; `capture=false` drains, keeping only bits
-    /// whose source is still down.
+    /// whose source is still down or lifting this frame, so the release
+    /// edge stays hidden too. A bit drops on the frame after its lift,
+    /// or as soon as it's pressed afresh.
     pub fn update(&mut self, sampled: &InputState, capture: bool) {
-        let actions = sampled.actions_down;
-        let keys = sampled.keys_held;
-        let ml = sampled.mouse_left_down;
-        let mr = sampled.mouse_right_down;
-        let mm = sampled.mouse_middle_down;
+        let s = sampled;
         if capture {
-            self.actions = actions;
-            self.keys = keys;
-            self.mouse_left = ml;
-            self.mouse_right = mr;
-            self.mouse_middle = mm;
+            self.actions = s.actions_down;
+            self.keys = s.keys_held;
+            self.mouse_left = s.mouse_left_down;
+            self.mouse_right = s.mouse_right_down;
+            self.mouse_middle = s.mouse_middle_down;
             // Every finger on the screen, including one lifting right
             // now, so its release edge stays hidden too.
-            self.touches = sampled.touch_bits(|p| p.held || p.released);
+            self.touches = s.touch_bits(|p| p.held || p.released);
         } else {
-            self.actions &= actions;
-            self.keys &= keys;
-            self.mouse_left &= ml;
-            self.mouse_right &= mr;
-            self.mouse_middle &= mm;
-            // Keep a bit while the same finger is still there (held, or
-            // lifting this frame). A pressed index is a new finger that
+            self.actions &= (s.actions_down | s.actions_released) & !s.actions_pressed;
+            self.keys &= (s.keys_held | s.keys_released) & !s.keys_pressed;
+            self.mouse_left &= still_there(
+                s.mouse_left_down,
+                s.mouse_left_pressed,
+                s.mouse_left_released,
+            );
+            self.mouse_right &= still_there(
+                s.mouse_right_down,
+                s.mouse_right_pressed,
+                s.mouse_right_released,
+            );
+            self.mouse_middle &= still_there(
+                s.mouse_middle_down,
+                s.mouse_middle_pressed,
+                s.mouse_middle_released,
+            );
+            // Same rule per finger. A pressed index is a new finger that
             // took the freed index, so it drops out of the mask.
-            self.touches &= sampled.touch_bits(|p| (p.held || p.released) && !p.pressed);
+            self.touches &= s.touch_bits(|p| still_there(p.held, p.pressed, p.released));
         }
     }
 
@@ -1401,6 +1410,12 @@ impl InputSwallow {
         }
         state.clear_touches(self.touches);
     }
+}
+
+/// True while a swallowed input is the same press it was at capture:
+/// still down, or lifting this frame, and not freshly pressed.
+fn still_there(down: bool, pressed: bool, released: bool) -> bool {
+    (down || released) && !pressed
 }
 
 #[cfg(test)]
@@ -2018,7 +2033,7 @@ mod tests {
         let mut swallow = InputSwallow::new();
         swallow.update(&sampled, true);
         // Frame 2: still holding -> stays masked.
-        let still_held = sampled_with(btn1_bit, 0);
+        let still_held = sampled_edges(btn1_bit, 0, HOLD);
         swallow.update(&still_held, false);
         assert_eq!(swallow.actions, btn1_bit);
         // Frame 3: released -> mask drains.
@@ -2044,7 +2059,11 @@ mod tests {
         swallow.update(&close_frame, true);
         swallow.apply(&mut close_frame);
         // Next frame: BTN1 still held, but they tap LEFT to move.
-        let mut next = sampled_with(btn1_bit | left_bit, 0);
+        let mut next = InputState {
+            actions_down: btn1_bit | left_bit,
+            actions_pressed: left_bit,
+            ..InputState::default()
+        };
         swallow.update(&next, false);
         swallow.apply(&mut next);
         assert!(!next.action_pressed(ACTION_BTN1));
@@ -2115,8 +2134,6 @@ mod tests {
         assert!(fresh.touch_pressed(1.0));
     }
 
-    /// A finger that lands after the menu closed isn't masked, even
-    /// while a swallowed finger is still down.
     fn overlay(held: u32, pressed: u32, released: u32, owned: u8) -> OverlayPresses {
         OverlayPresses {
             held,
@@ -2191,6 +2208,7 @@ mod tests {
         lifted.apply_overlay(&overlay(0, 0, btn1, 0b1));
         swallow.update(&lifted, false);
         swallow.apply(&mut lifted);
+        assert!(!lifted.action_released(ACTION_BTN1));
         let mut again = sampled_with(0, 0);
         again.apply_overlay(&overlay(btn1, btn1, 0, 0b1));
         swallow.update(&again, false);
@@ -2198,6 +2216,8 @@ mod tests {
         assert!(again.action_pressed(ACTION_BTN1));
     }
 
+    /// A finger that lands after the menu closed isn't masked, even
+    /// while a swallowed finger is still down.
     #[test]
     fn input_swallow_only_masks_touch_points_held_at_close() {
         let mut swallow = InputSwallow::new();
@@ -2207,6 +2227,54 @@ mod tests {
         swallow.apply(&mut next);
         assert!(!next.touch_held(1.0));
         assert!(next.touch_pressed(2.0));
+    }
+
+    /// One frame with an action, a key and the left mouse button all in
+    /// the same `(down, pressed, released)` phase.
+    fn sampled_edges(
+        action: u32,
+        key: u128,
+        (down, pressed, released): (bool, bool, bool),
+    ) -> InputState {
+        let a = |on: bool| if on { action } else { 0 };
+        let k = |on: bool| if on { key } else { 0 };
+        InputState {
+            actions_down: a(down),
+            actions_pressed: a(pressed),
+            actions_released: a(released),
+            keys_held: k(down),
+            keys_pressed: k(pressed),
+            keys_released: k(released),
+            mouse_left_down: down,
+            mouse_left_pressed: pressed,
+            mouse_left_released: released,
+            ..InputState::default()
+        }
+    }
+
+    /// An input held as the menu closes stays hidden through the frame
+    /// it lifts: the game never saw it go down, so it mustn't see it go
+    /// up either. A fresh press on the very next frame reaches the game.
+    #[test]
+    fn input_swallow_hides_the_release_edge_of_swallowed_inputs() {
+        let btn1 = 1u32 << (ACTION_BTN1 - 1);
+        let key = 0b100u128;
+        let mut swallow = InputSwallow::new();
+        swallow.update(&sampled_edges(btn1, key, HOLD), true);
+
+        let mut lifting = sampled_edges(btn1, key, LIFT);
+        swallow.update(&lifting, false);
+        swallow.apply(&mut lifting);
+        assert!(!lifting.action_released(ACTION_BTN1));
+        assert_eq!(lifting.keys_released, 0);
+        assert!(!lifting.mouse_button_released(MOUSE_LEFT));
+
+        let mut fresh = sampled_edges(btn1, key, PRESS);
+        swallow.update(&fresh, false);
+        swallow.apply(&mut fresh);
+        assert!(fresh.action_pressed(ACTION_BTN1) && fresh.action_down(ACTION_BTN1));
+        assert_eq!(fresh.keys_pressed, key);
+        assert!(fresh.mouse_button_pressed(MOUSE_LEFT));
     }
 
     /// Raw `input.key_*` reads also need masking so a game that polls
