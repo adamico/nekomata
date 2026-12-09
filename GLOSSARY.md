@@ -120,22 +120,35 @@ details, no specs.
   ships, minus **meta files**. The unit the **VFS** reads a shipped game
   from.
 - **Fused mode** — running a game from an engine binary with a **bundle**
-  appended to it, so a native export ships as one executable.
+  appended to it, so a desktop export ships as one executable.
 - **Export target** — a distribution format `nekomata export` can
-  produce: a native platform (yielding a fused executable), `web`, or a
-  bare **bundle**.
+  produce: a desktop platform (yielding a fused executable), `web`,
+  `android` (yielding an **APK**), or a bare **bundle**.
 - **Runtime template** — the prebuilt, game-agnostic engine runtime for
   one **export target**, onto which a **bundle** is fused (or beside which
-  it is placed, for web).
+  it is placed, for web; or packed with it into an **APK**, for Android).
+- **APK** — the single installable Android app file an `android` export
+  produces: the **Android build** for each ABI, the **bundle**, and the
+  app's manifest, icon and signature. Its package name is the **game id**.
+- **Debug key** — the signing key that ships with the engine, used when no
+  release key is given. Good for sideloading; a store needs the game
+  maker's own key, kept the same across updates.
 
 ## Platform
 
 - **Platform** — the build target a game is running on (`web`, `macos`,
-  `linux`, `windows`), which a game can query to gate behavior.
+  `linux`, `windows`, `android`), which a game can query to gate behavior.
+- **Desktop** — the `macos`, `linux` and `windows` **platforms**: the only
+  ones with a CLI, **dev mode**, the **tools window** and **fused mode**.
 - **Web build** — the engine compiled to WebAssembly and run in a
   browser. Has no CLI, **dev mode**, **tools window**, or **fused mode**.
-- **Native-only** — a feature compiled out of the **web build** because it
-  needs the filesystem, a CLI, or a native toolchain.
+- **Android build** — the engine compiled as a shared library that an
+  Android app loads; it runs the **bundle** packed into its **APK**. Has
+  no CLI, **dev mode**, **tools window**, or **fused mode**.
+- **Desktop-only** — a feature compiled out of the **web build** and the
+  **Android build** because it needs a developer filesystem, a CLI, or a
+  native toolchain.
+  _Avoid_: native-only (Android is native too).
 
 ## Input
 
@@ -162,7 +175,7 @@ details, no specs.
 
 - **Tools window** — the in-engine developer workbench (tilepicker,
   jukebox, save inspector, color palette), separate from any running
-  **session**. **Native-only**.
+  **session**. **Desktop-only**.
 - **Debug overlay** — a toggleable layer drawn over a running game,
   showing the frame rate and, in **dev mode** only, the named values the
   game has set for inspection, in the order they were first set.
