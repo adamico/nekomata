@@ -1234,8 +1234,7 @@ checksum = "67b1b7a3b5fe4f1376887184045fcf45c69e92af734b7aaddc05fb777b6fbd03"
 [[package]]
 name = "sola-raylib"
 version = "6.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "259b6041eb97d5e1ee1819ee3ee0c852d7877541119bd259580c792408b4e3fb"
+source = "git+https://github.com/nekomata-engine/sola-raylib?branch=fix%2Fweb-touch-bounds#c2e1ba96e639aaf4fc9e63f8d15e9075f46472f1"
 dependencies = [
  "cfg-if",
  "paste",
@@ -1247,8 +1246,7 @@ dependencies = [
 [[package]]
 name = "sola-raylib-sys"
 version = "6.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cad06140287479a9bc9ad703fcb0bd2d8ee74dc293ab54d714021a3e8e12c8cc"
+source = "git+https://github.com/nekomata-engine/sola-raylib?branch=fix%2Fweb-touch-bounds#c2e1ba96e639aaf4fc9e63f8d15e9075f46472f1"
 dependencies = [
  "bindgen",
  "cc",
