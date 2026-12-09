@@ -1,14 +1,15 @@
 //! Finger tracking for the raw touch API (`input.touch*`).
 //!
-//! Pure: the session reads raylib's touch points once per frame and feeds
-//! them in as [`RawTouch`]es; [`FingerTracker::update`] turns them into
+//! Pure: the session reads the raw touch points once per frame (the
+//! browser's on the web, raylib's on native) and feeds them in as
+//! [`RawTouch`]es; [`FingerTracker::update`] turns them into
 //! stable 1-based touch points.
 
 /// How many touch points the engine tracks: raylib's `MAX_TOUCH_POINTS`.
 pub const MAX_TOUCHES: usize = 8;
 
-/// One finger as raylib reports it this frame: its per-finger id
-/// (`GetTouchPointId`) and its position in window pixels.
+/// One finger as reported this frame: its per-finger id (the browser's
+/// `Touch.identifier` on the web) and its position in window pixels.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct RawTouch {
     pub id: i32,
@@ -46,11 +47,11 @@ enum TrackedFinger {
     Lifted { pos: (f32, f32) },
 }
 
-/// Follows fingers across frames by raylib's per-finger id, never by
-/// raylib's slot (raylib renumbers its slots on the web when a finger
-/// lifts). Each finger keeps its index until it lifts; a new finger takes
-/// the lowest free index. Fingers beyond [`MAX_TOUCHES`] are ignored until
-/// an index frees.
+/// Follows fingers across frames by their per-finger id, never by
+/// list position (raylib renumbers its slots when a finger lifts, and the
+/// browser's list shifts too). Each finger keeps its index until it
+/// lifts; a new finger takes the lowest free index. Fingers beyond
+/// [`MAX_TOUCHES`] are ignored until an index frees.
 #[derive(Default)]
 pub struct FingerTracker {
     fingers: [TrackedFinger; MAX_TOUCHES],
@@ -231,6 +232,31 @@ mod tests {
         assert_eq!(f[3], lifted(0.0, 0.0));
         let f = t.update(&nine);
         assert_eq!(f[3], down(7.0, 7.0, true));
+    }
+
+    /// With nine fingers down and finger 1 lifting, the waiting ninth
+    /// finger takes index 1 once it frees, with no change to the raw list
+    /// in between (on the web the raw list comes from the browser, so no
+    /// further touch event is needed).
+    #[test]
+    fn a_waiting_ninth_finger_takes_index_1_after_its_release_frame() {
+        let mut t = FingerTracker::new();
+        let mut nine: Vec<RawTouch> = (0..9).map(|id| finger(100 + id, id as f32, 0.0)).collect();
+        let f = t.update(&nine);
+        for (i, p) in f.iter().enumerate() {
+            assert_eq!(*p, down(i as f32, 0.0, true), "index {}", i + 1);
+        }
+        nine.remove(0);
+        let f = t.update(&nine);
+        assert_eq!(f[0], lifted(0.0, 0.0));
+        assert!(
+            f[1..]
+                .iter()
+                .all(|p| p.is_some_and(|p| p.held && !p.pressed))
+        );
+        let f = t.update(&nine);
+        assert_eq!(f[0], down(8.0, 0.0, true));
+        assert!(f[1..].iter().all(|p| p.is_some_and(|p| !p.pressed)));
     }
 
     /// Fingers that vanish between frames (touchcancel, several lifting

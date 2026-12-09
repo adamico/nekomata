@@ -921,37 +921,91 @@ pub fn set_mouse_visible(rl: &mut RaylibHandle, visible: bool) {
     }
 }
 
-/// This frame's raw touch points as raylib reports them, read once per
-/// frame. Always empty on native desktop, where GLFW reports none.
+/// This frame's raw touch points, read once per frame. On the web they
+/// come from the browser's touch events (`web/neko_touch.js`), every
+/// active touch included; [`crate::touch::FingerTracker`] applies the
+/// [`MAX_TOUCHES`] cap. On native desktop they come from raylib, where
+/// GLFW reports none.
 pub struct RawTouches {
-    points: [RawTouch; MAX_TOUCHES],
-    len: usize,
+    points: Vec<RawTouch>,
+}
+
+/// One browser touch as `web/neko_touch.js` keeps it: its
+/// `Touch.identifier` and its position as a fraction of the canvas's CSS
+/// box (0..1 inside it).
+#[cfg(any(test, target_os = "emscripten"))]
+#[derive(Copy, Clone, Debug)]
+pub struct CanvasTouch {
+    pub id: i32,
+    pub x: f64,
+    pub y: f64,
+}
+
+#[cfg(target_os = "emscripten")]
+unsafe extern "C" {
+    // Defined by `web/neko_touch.js` and linked via `--js-library`:
+    // the browser's active touches on the canvas, indexed 0..count.
+    fn neko_touch_count() -> i32;
+    fn neko_touch_id(i: i32) -> i32;
+    fn neko_touch_x(i: i32) -> f64;
+    fn neko_touch_y(i: i32) -> f64;
 }
 
 impl RawTouches {
+    /// Reads every active browser touch. Reading from the browser rather
+    /// than raylib matters past 8 fingers: raylib stores only the first 8
+    /// touches of each event, so a finger waiting beyond them stays out of
+    /// its list until another touch event arrives.
+    #[cfg(target_os = "emscripten")]
+    pub fn read(rl: &RaylibHandle) -> Self {
+        // SAFETY: plain value calls into the JS library; indices stay
+        // below the count read in the same synchronous frame.
+        let canvas: Vec<CanvasTouch> = unsafe {
+            (0..neko_touch_count())
+                .map(|i| CanvasTouch {
+                    id: neko_touch_id(i),
+                    x: neko_touch_x(i),
+                    y: neko_touch_y(i),
+                })
+                .collect()
+        };
+        Self::from_canvas(&canvas, rl.get_screen_width(), rl.get_screen_height())
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
     pub fn read(rl: &RaylibHandle) -> Self {
         let len = (rl.get_touch_point_count() as usize).min(MAX_TOUCHES);
-        let points = std::array::from_fn(|i| {
-            if i < len {
-                let pos = rl.get_touch_position(i as u32);
+        let points = (0..len as u32)
+            .map(|i| {
+                let pos = rl.get_touch_position(i);
                 RawTouch {
-                    id: rl.get_touch_point_id(i as u32),
+                    id: rl.get_touch_point_id(i),
                     x: pos.x,
                     y: pos.y,
                 }
-            } else {
-                RawTouch {
-                    id: -1,
-                    x: 0.0,
-                    y: 0.0,
-                }
-            }
-        });
-        Self { points, len }
+            })
+            .collect();
+        Self { points }
+    }
+
+    /// Scales canvas-fraction touches to window pixels: the space raylib's
+    /// `GetTouchPosition` reports (canvas CSS pixels × screen size / canvas
+    /// CSS size), which the mouse letterbox inversion expects.
+    #[cfg(any(test, target_os = "emscripten"))]
+    pub fn from_canvas(touches: &[CanvasTouch], screen_w: i32, screen_h: i32) -> Self {
+        let points = touches
+            .iter()
+            .map(|t| RawTouch {
+                id: t.id,
+                x: (t.x * screen_w as f64) as f32,
+                y: (t.y * screen_h as f64) as f32,
+            })
+            .collect();
+        Self { points }
     }
 
     pub fn as_slice(&self) -> &[RawTouch] {
-        &self.points[..self.len]
+        &self.points
     }
 }
 
@@ -1952,6 +2006,30 @@ mod tests {
         assert_eq!(state.touch(2.0), None);
         let (_, top_y) = state.touch(3.0).unwrap();
         assert!(top_y < 0, "touch on the bar should be outside: {top_y}");
+    }
+
+    /// Browser touches arrive as fractions of the canvas box and come out
+    /// in window pixels, the space raylib's `GetTouchPosition` uses. All of
+    /// them pass through: the 8-point cap belongs to the finger tracker.
+    #[test]
+    fn browser_touches_scale_to_screen_pixels_and_are_not_capped() {
+        let canvas: Vec<CanvasTouch> = (0..10)
+            .map(|i| CanvasTouch {
+                id: 300 + i,
+                x: 0.5,
+                y: 0.25,
+            })
+            .collect();
+        let raw = RawTouches::from_canvas(&canvas, 800, 600);
+        assert_eq!(raw.as_slice().len(), 10);
+        assert_eq!(
+            raw.as_slice()[9],
+            RawTouch {
+                id: 309,
+                x: 400.0,
+                y: 150.0
+            }
+        );
     }
 
     #[test]
