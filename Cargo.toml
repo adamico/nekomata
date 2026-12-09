@@ -94,3 +94,13 @@ panic = "abort"
 
 [profile.release]
 panic = "abort"
+
+# Until upstream raylib clamps the touch point count in its web touch
+# callback (EmscriptenTouchCallback), use nekomata-engine's sola-raylib
+# fork, whose raylib submodule carries that fix. Without it, lifting a
+# finger while more than 8 are down on the web reads past the end of
+# raylib's touch arrays and reports a phantom touch point (#73). Drop
+# this once a sola-raylib release ships a raylib with the fix.
+[patch.crates-io]
+sola-raylib = { git = "https://github.com/nekomata-engine/sola-raylib", branch = "fix/web-touch-bounds" }
+sola-raylib-sys = { git = "https://github.com/nekomata-engine/sola-raylib", branch = "fix/web-touch-bounds" }
