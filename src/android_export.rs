@@ -9,6 +9,7 @@ use crate::bundle::Bundle;
 use crate::config::Orientation;
 use crate::{Error, Result};
 use std::path::{Path, PathBuf};
+use zeroize::{Zeroize, Zeroizing};
 
 /// The ABIs an Android template ships and an export packs: phones, then
 /// emulators. `scripts/android_env.sh` lists the same.
@@ -460,7 +461,9 @@ pub fn release_signer(keystore: &Path, password: &str) -> Result<apk::Signer> {
         .certs()
         .first()
         .ok_or_else(|| fail("its key has no certificate".into()))?;
-    let pem = pem::encode_many(&[
+    // The decrypted key is wiped from these buffers once the signer has
+    // parsed it, rather than left in freed memory.
+    let mut pems = [
         pem::Pem {
             tag: "PRIVATE KEY".into(),
             contents: chain.key().as_der().to_vec(),
@@ -469,7 +472,9 @@ pub fn release_signer(keystore: &Path, password: &str) -> Result<apk::Signer> {
             tag: "CERTIFICATE".into(),
             contents: cert.as_der().to_vec(),
         },
-    ]);
+    ];
+    let pem = Zeroizing::new(pem::encode_many(&pems));
+    pems[0].contents.zeroize();
     apk::Signer::new(&pem).map_err(|e| fail(format!("can't sign with its key: {e:#}")))
 }
 

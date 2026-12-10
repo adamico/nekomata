@@ -106,6 +106,8 @@ apk = "0.4"
 # `pem` is the major version `apk` itself parses with.
 p12-keystore = "0.4"
 pem = "1"
+# Wipes the decrypted signing key from memory once `apk::Signer` has it.
+zeroize = "1"
 # Per-OS cache directory resolver for runtime templates.
 directories = "6"
 # ICNS encoder for macOS .app bundles. Pure Rust, encodes a multi-

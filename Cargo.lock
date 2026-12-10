@@ -1303,6 +1303,7 @@ dependencies = [
  "tempfile",
  "time",
  "ureq",
+ "zeroize",
  "zip 9.4.1",
 ]
 
