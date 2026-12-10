@@ -88,6 +88,12 @@ tempfile = "3"
 # rustls-only (no system openssl). Default features are heavy (cookies,
 # brotli, json, etc.) and we don't need any of them.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
+# APK writer for `nekomata export --target android`: compiles the binary
+# manifest against the framework `android.jar`, zips the libraries and the
+# bundle, and v2-signs the result in-process (no Java, Gradle or aapt2).
+# 0.4 can't parse the API 35+ framework jars, so Android runtime templates
+# ship the API 34 one.
+apk = "0.4"
 # Per-OS cache directory resolver for runtime templates.
 directories = "6"
 # ICNS encoder for macOS .app bundles. Pure Rust, encodes a multi-

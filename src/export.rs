@@ -30,6 +30,9 @@ pub enum ExportTarget {
     Windows,
     /// Web export packaged as `<name>-web.zip` (index.html + neko.{js,wasm} + game.neko).
     Web,
+    /// Android APK, `<name>-android.apk`, signed with the debug key. Its
+    /// package name is the game id.
+    Android,
     /// Fuse against the running binary regardless of host platform.
     /// Lets devs on platforms outside the published-template set
     /// (FreeBSD, Windows on ARM, other unpublished OS/arch pairs)
@@ -63,10 +66,13 @@ pub fn run(
     let path_hint = path_name_hint(&script_path).to_owned();
 
     let template_target = template_target_for(target);
-    if template_target.is_none() && (template_path.is_some() || template_url.is_some()) {
+    if template_target.is_none()
+        && target != ExportTarget::Android
+        && (template_path.is_some() || template_url.is_some())
+    {
         return Err(Error::Cli(
             "--template-path / --template-url only apply to \
-             --target {linux,macos,windows,web}"
+             --target {linux,macos,windows,web,android}"
                 .into(),
         ));
     }
@@ -126,6 +132,7 @@ pub fn run(
             let target_kind = template_target.expect("validated above");
             export_one_target(&bundle, &project_name, target_kind, &opts, &out_path)
         }
+        ExportTarget::Android => export_android(&bundle, &project_name, &opts, &out_path),
         ExportTarget::Host => export_from_host_exe(
             &bundle,
             &project_name,
@@ -266,6 +273,77 @@ fn export_one_target(
         opts.no_cache,
     )?;
     export_from_runtime_dir(bundle, project_name, &runtime_dir, target, opts, out_path)
+}
+
+/// Writes a debug-signed APK. The Android runtime template comes from
+/// `--template-path` (a directory as-is, or an archive to extract) or
+/// `--template-url`; templates aren't published or auto-fetched yet.
+fn export_android(
+    bundle: &Bundle,
+    project_name: &crate::project_name::ProjectName,
+    opts: &Opts,
+    out_path: &Path,
+) -> Result<()> {
+    // Keeps a downloaded or extracted template alive until the APK is
+    // written.
+    let scratch = tempfile::tempdir()
+        .map_err(|e| Error::Cli(format!("creating template scratch dir: {e}")))?;
+    let template_dir = match (opts.template_path, opts.template_url) {
+        (Some(p), _) if Path::new(p).is_dir() => PathBuf::from(p),
+        (Some(p), _) => {
+            let archive = Path::new(p);
+            if !archive.is_file() {
+                return Err(Error::Cli(format!(
+                    "template archive not found: {}",
+                    archive.display()
+                )));
+            }
+            let dir = scratch.path().join("extracted");
+            templates::extract(archive, &dir)?;
+            dir
+        }
+        (None, Some(url)) => {
+            let archive = scratch.path().join(archive_name_from_url(url));
+            crate::msg::info!("downloading {url}");
+            templates::download_with_verify(url, &archive)?;
+            let dir = scratch.path().join("extracted");
+            templates::extract(&archive, &dir)?;
+            dir
+        }
+        (None, None) => {
+            return Err(Error::Cli(
+                "--target android needs a runtime template: pass --template-path \
+                 (build one with `just build-android`, which assembles \
+                 target/android-template) or --template-url"
+                    .into(),
+            ));
+        }
+    };
+    let template = crate::android_export::Template::locate(&template_dir)?;
+    let package = crate::android_export::package_name(opts.bundle_id)?;
+    if package != opts.bundle_id {
+        crate::msg::warn!(
+            "game id '{}' isn't a valid Android package name; the APK uses '{package}'. \
+             Set _config().game_id to a reverse-DNS id to choose it",
+            opts.bundle_id
+        );
+    }
+    let manifest = crate::android_export::manifest(&crate::android_export::ManifestSpec {
+        package: &package,
+        label: project_name.display(),
+    });
+    crate::android_export::write_apk(bundle, &template, &manifest, None, out_path)?;
+    let abis: Vec<&str> = template.libs.iter().map(|(t, _)| t.android_abi()).collect();
+    crate::msg::info!(
+        "wrote {} (target: android, package: {package}, ABIs: {}, debug-signed, {} game file(s), {} bundle bytes)",
+        out_path.display(),
+        abis.join(", "),
+        bundle.file_count(),
+        bundle.total_bytes(),
+    );
+    crate::msg::info!("install with: adb install -r {}", out_path.display());
+    crate::msg::info!("logs: adb logcat -s nekomata");
+    Ok(())
 }
 
 /// Fuses against the currently-running binary. Used when the requested
@@ -606,6 +684,7 @@ fn default_output_path(
         ExportTarget::Macos => PathBuf::from(format!("{slug}-macos.zip")),
         ExportTarget::Windows => PathBuf::from(format!("{slug}-windows.zip")),
         ExportTarget::Web => PathBuf::from(format!("{slug}-web.zip")),
+        ExportTarget::Android => PathBuf::from(format!("{slug}-android.apk")),
         ExportTarget::Host => PathBuf::from(format!("{slug}-{}.zip", host_platform_string())),
     }
 }
@@ -706,7 +785,7 @@ fn package_stage(stage: &Path, out_path: &Path) -> Result<()> {
 }
 
 /// Writes the license notices into `parent/LICENSES/`.
-fn write_license_notices(parent: &Path) -> Result<()> {
+pub(crate) fn write_license_notices(parent: &Path) -> Result<()> {
     let dir = parent.join("LICENSES");
     std::fs::create_dir_all(&dir)
         .map_err(|e| Error::Cli(format!("creating {}: {e}", dir.display())))?;
@@ -1005,6 +1084,7 @@ mod tests {
         assert!(!target_produces_web(ExportTarget::Macos));
         assert!(!target_produces_web(ExportTarget::Windows));
         assert!(!target_produces_web(ExportTarget::Host));
+        assert!(!target_produces_web(ExportTarget::Android));
     }
 
     #[test]

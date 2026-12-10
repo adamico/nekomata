@@ -108,6 +108,8 @@ mod game_id;
 // web) and their dep chain (ureq -> rustls -> ring) doesn't build for
 // emscripten anyway. Native-only.
 #[cfg(desktop)]
+mod android_export;
+#[cfg(desktop)]
 mod export;
 #[cfg(desktop)]
 mod init;
@@ -197,12 +199,15 @@ enum Command {
         /// Path to a .lua file or a directory with main.lua. Defaults to ".".
         path: Option<String>,
         /// Output path. Defaults to `export/` for `all`,
-        /// `<name>.neko` for `bundle`, `<name>-<target>.zip` otherwise.
+        /// `<name>.neko` for `bundle`, `<name>-android.apk` for `android`,
+        /// `<name>-<target>.zip` otherwise.
         #[arg(short, long)]
         output: Option<String>,
         /// What to produce. `all` (default) emits every platform zip plus
         /// the portable `.neko` bundle. `bundle` writes only the bundle.
         /// `linux` / `macos` / `windows` / `web` write one platform zip.
+        /// `android` writes a debug-signed APK (needs `--template-path`
+        /// or `--template-url` for now).
         /// Templates auto-fetch by version on first use; override with
         /// `--template-path` or `--template-url`.
         #[arg(long, value_enum, default_value_t = ExportTarget::All)]
@@ -212,6 +217,8 @@ enum Command {
         /// directory containing the runtime files. Pointing at the local
         /// wasm build dir is the easy way to test web exports while
         /// iterating: `--template-path target/wasm32-unknown-emscripten/release`.
+        /// For android, `just build-android` assembles one at
+        /// `target/android-template`.
         #[arg(long, conflicts_with = "template_url")]
         template_path: Option<String>,
         /// HTTP(S) URL to fetch a release-archive template from. Useful

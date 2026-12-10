@@ -1,0 +1,580 @@
+//! `nekomata export --target android`: packs a runtime template's
+//! per-ABI `libnekomata.so` files and the game's bundle into an APK,
+//! in-process with the `apk` crate (no Java, Gradle or aapt2).
+
+use crate::bundle::Bundle;
+use crate::{Error, Result};
+use std::path::{Path, PathBuf};
+
+/// The ABIs an Android export packs, when the template has them:
+/// phones, then emulators.
+pub const ABIS: [apk::Target; 2] = [apk::Target::Arm64V8a, apk::Target::X86_64];
+
+/// Prefix for a game id with a single segment, matching `game_id`'s own
+/// `com.nekomata.<name>` fallback.
+const SINGLE_SEGMENT_PREFIX: &str = "com.nekomata";
+
+/// The Android package name for a **game id**. The package name is the
+/// game id whenever the id is already a valid one. Android wants at least
+/// two dot-separated segments, each starting with an ASCII letter and
+/// holding only ASCII letters, digits and `_`, which a game id need not
+/// be (`com.nekomata.my-game`, `brett_snake`, `com.2026.game`). Such ids
+/// are mapped, deterministically, because the package name is also the
+/// app's update identity and data folder:
+///
+/// - empty segments are dropped;
+/// - any other character becomes `_`;
+/// - a segment that doesn't start with a letter gets an `x` prefix;
+/// - a single remaining segment gets the `com.nekomata.` prefix.
+///
+/// Fails only when no segment is left.
+pub fn package_name(game_id: &str) -> Result<String> {
+    let segments: Vec<String> = game_id
+        .split('.')
+        .filter(|s| !s.is_empty())
+        .map(|seg| {
+            let mapped: String = seg
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '_' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            if mapped.starts_with(|c: char| c.is_ascii_alphabetic()) {
+                mapped
+            } else {
+                format!("x{mapped}")
+            }
+        })
+        .collect();
+    match segments.len() {
+        0 => Err(Error::Cli(format!(
+            "game_id '{game_id}' has no usable Android package segment; \
+             set _config().game_id to a reverse-DNS id like com.example.game"
+        ))),
+        1 => Ok(format!("{SINGLE_SEGMENT_PREFIX}.{}", segments[0])),
+        _ => Ok(segments.join(".")),
+    }
+}
+
+/// What goes into the APK's manifest besides the fixed NativeActivity
+/// shape. `_config()` fields (version, orientation) join it in #85.
+pub struct ManifestSpec<'a> {
+    /// From [`package_name`].
+    pub package: &'a str,
+    /// The launcher label: the game's display name.
+    pub label: &'a str,
+}
+
+/// The lowest Android the engine runs on: Rust's std calls bionic
+/// functions that only exist from API 28.
+pub const MIN_SDK: u32 = 28;
+
+/// The target API for an APK without an icon. API 30+ targets must ship
+/// an aligned `resources.arsc`, which the `apk` crate only writes along
+/// with icon mipmaps; with an icon (#85) this can become 30.
+const TARGET_SDK_NO_ICON: u32 = 29;
+
+/// The library the NativeActivity loads: `lib/<abi>/libnekomata.so`.
+const LIB_NAME: &str = "nekomata";
+
+/// The binary manifest's source: one NativeActivity (no DEX) that loads
+/// `libnekomata.so` and is the launcher entry.
+pub fn manifest(spec: &ManifestSpec) -> apk::AndroidManifest {
+    use apk::manifest::{Activity, IntentFilter, MetaData, Sdk};
+    let mut m = apk::AndroidManifest::default();
+    m.package = Some(spec.package.to_owned());
+    m.version_code = Some(1);
+    m.version_name = Some("1.0".into());
+    m.sdk = Sdk {
+        min_sdk_version: Some(MIN_SDK),
+        target_sdk_version: Some(TARGET_SDK_NO_ICON),
+        max_sdk_version: None,
+    };
+    m.application.label = Some(spec.label.to_owned());
+    m.application.has_code = Some(false);
+    m.application.activities = vec![Activity {
+        name: Some("android.app.NativeActivity".into()),
+        // Launcher activities must say so explicitly from API 31.
+        exported: Some(true),
+        // Handle these in-process instead of restarting the activity,
+        // which would tear the session down.
+        config_changes: Some(
+            "orientation|screenSize|screenLayout|keyboardHidden|density|uiMode".into(),
+        ),
+        meta_data: vec![MetaData {
+            name: "android.app.lib_name".into(),
+            value: LIB_NAME.into(),
+        }],
+        intent_filters: vec![IntentFilter {
+            actions: vec!["android.intent.action.MAIN".into()],
+            categories: vec!["android.intent.category.LAUNCHER".into()],
+            data: vec![],
+        }],
+        ..Default::default()
+    }];
+    m
+}
+
+/// An Android **runtime template**, unpacked:
+///
+/// ```text
+/// lib/arm64-v8a/libnekomata.so
+/// lib/x86_64/libnekomata.so
+/// framework/android.jar        (API 34)
+/// ```
+pub struct Template {
+    /// Each ABI's library, in [`ABIS`] order. At least one.
+    pub libs: Vec<(apk::Target, PathBuf)>,
+    pub framework_jar: PathBuf,
+}
+
+impl Template {
+    /// Checks the template in `dir` before anything is written: at least
+    /// one ABI library, each an ELF file, and a framework jar the `apk`
+    /// crate can read. Paths are exact, not searched for, because every
+    /// ABI's library has the same file name.
+    pub fn locate(dir: &Path) -> Result<Self> {
+        let mut libs = Vec::new();
+        for target in ABIS {
+            let rel = lib_rel_path(target);
+            let path = dir.join(&rel);
+            if !path.exists() {
+                continue;
+            }
+            let mut magic = [0u8; 4];
+            std::fs::File::open(&path)
+                .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut magic))
+                .map_err(|e| Error::Cli(format!("reading template {rel}: {e}")))?;
+            if magic != *b"\x7fELF" {
+                return Err(Error::Cli(format!(
+                    "template {rel} is not an ELF shared library"
+                )));
+            }
+            libs.push((target, path));
+        }
+        if libs.is_empty() {
+            let wanted: Vec<String> = ABIS.iter().map(|t| lib_rel_path(*t)).collect();
+            return Err(Error::Cli(format!(
+                "Android template at {} has no engine library; expected {} \
+                 (build one with `just build-android`)",
+                dir.display(),
+                wanted.join(" or "),
+            )));
+        }
+        let framework_jar = dir.join(FRAMEWORK_JAR);
+        check_framework_jar(&framework_jar)?;
+        Ok(Self {
+            libs,
+            framework_jar,
+        })
+    }
+}
+
+/// Where the template keeps the framework jar `add_res` compiles the
+/// manifest against.
+const FRAMEWORK_JAR: &str = "framework/android.jar";
+
+/// The library's path inside the template, and inside the APK.
+fn lib_rel_path(target: apk::Target) -> String {
+    format!("lib/{}/lib{LIB_NAME}.so", target.android_abi())
+}
+
+/// Fails unless `jar` is a zip whose `resources.arsc` the `apk` crate
+/// parses. The crate can't read the API 35+ jars, so this turns that into
+/// a clear message instead of an error halfway through writing the APK.
+fn check_framework_jar(jar: &Path) -> Result<()> {
+    let unusable = |why: String| {
+        Error::Cli(format!(
+            "template {FRAMEWORK_JAR} is unusable ({why}); it must be the \
+             API 34 android.jar (SDK platforms/android-34/android.jar)"
+        ))
+    };
+    let f = std::fs::File::open(jar).map_err(|e| unusable(e.to_string()))?;
+    let mut zip = apk::zip::ZipArchive::new(f).map_err(|e| unusable(e.to_string()))?;
+    let mut arsc = Vec::new();
+    std::io::Read::read_to_end(
+        &mut zip
+            .by_name("resources.arsc")
+            .map_err(|e| unusable(format!("resources.arsc: {e}")))?,
+        &mut arsc,
+    )
+    .map_err(|e| unusable(format!("resources.arsc: {e}")))?;
+    apk::res::Chunk::parse(&mut std::io::Cursor::new(arsc.as_slice()))
+        .map_err(|e| unusable(format!("resources.arsc: {e}")))?;
+    Ok(())
+}
+
+/// Where the runtime reads the bundle (`src/android.rs`), as an APK path.
+const BUNDLE_ENTRY_DIR: &str = "assets";
+const BUNDLE_FILE: &str = "game.neko";
+
+/// Writes `out_path`: the compiled `manifest`, each of the template's
+/// libraries at `lib/<abi>/libnekomata.so`, and `bundle` at
+/// `assets/game.neko`, v2-signed. `signer` `None` signs with the debug
+/// key the `apk` crate ships, which is the same on every export, so a
+/// re-export installs over the last one; a release key (#86) passes its
+/// own.
+pub fn write_apk(
+    bundle: &Bundle,
+    template: &Template,
+    manifest: &apk::AndroidManifest,
+    signer: Option<apk::Signer>,
+    out_path: &Path,
+) -> Result<()> {
+    // `{:#}` prints the `apk` crate's (anyhow) error with its causes.
+    let fail = |step: &str, e: &dyn std::fmt::Display| {
+        Error::Cli(format!("writing APK {}: {step}: {e:#}", out_path.display()))
+    };
+    if let Some(parent) = out_path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| Error::Cli(format!("creating output dir {}: {e}", parent.display())))?;
+    }
+    // `add_directory` is the only way in for a file under `assets/`, so
+    // the bundle is staged on disk first. The license notices every
+    // export carries go beside it, in `assets/LICENSES/`.
+    let stage =
+        tempfile::tempdir().map_err(|e| Error::Cli(format!("creating APK stage dir: {e}")))?;
+    bundle
+        .write_to_path(&stage.path().join(BUNDLE_FILE))
+        .map_err(|e| Error::Cli(format!("staging {BUNDLE_FILE}: {e}")))?;
+    crate::export::write_license_notices(stage.path())?;
+
+    let mut apk = apk::Apk::new(out_path.to_path_buf(), manifest.clone(), true)
+        .map_err(|e| fail("creating", &e))?;
+    apk.add_res(None, &template.framework_jar).map_err(|e| {
+        fail(
+            &format!("compiling the manifest against {FRAMEWORK_JAR}"),
+            &e,
+        )
+    })?;
+    for (target, lib) in &template.libs {
+        apk.add_lib(*target, lib)
+            .map_err(|e| fail(&format!("adding {}", lib_rel_path(*target)), &e))?;
+    }
+    apk.add_directory(stage.path(), Path::new(BUNDLE_ENTRY_DIR))
+        .map_err(|e| fail(&format!("adding {BUNDLE_ENTRY_DIR}/{BUNDLE_FILE}"), &e))?;
+    apk.finish(signer).map_err(|e| fail("signing", &e))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    /// The API 34 framework jar from the local SDK, which the tests that
+    /// compile a manifest need. `None` (and those tests skip) without one.
+    fn sdk_android_jar() -> Option<PathBuf> {
+        ["ANDROID_HOME", "ANDROID_SDK_ROOT"]
+            .iter()
+            .filter_map(std::env::var_os)
+            .map(PathBuf::from)
+            .chain(std::env::var_os("HOME").map(|h| Path::new(&h).join("Android/Sdk")))
+            .map(|sdk| sdk.join("platforms/android-34/android.jar"))
+            .find(|jar| jar.is_file())
+    }
+
+    macro_rules! require_sdk_jar {
+        () => {
+            match sdk_android_jar() {
+                Some(jar) => jar,
+                None => {
+                    eprintln!("skipped: no API 34 android.jar (set ANDROID_HOME)");
+                    return;
+                }
+            }
+        };
+    }
+
+    /// A fake ELF: `add_lib` copies bytes, so only the magic matters.
+    const FAKE_ELF: &[u8] = b"\x7fELF fake libnekomata";
+
+    /// Lays out a template in `dir` with libraries for `abis` and the
+    /// framework jar copied from `jar` (if any).
+    fn write_template(dir: &Path, abis: &[&str], jar: Option<&Path>) {
+        for abi in abis {
+            let lib_dir = dir.join("lib").join(abi);
+            std::fs::create_dir_all(&lib_dir).unwrap();
+            std::fs::write(lib_dir.join("libnekomata.so"), FAKE_ELF).unwrap();
+        }
+        if let Some(jar) = jar {
+            std::fs::create_dir_all(dir.join("framework")).unwrap();
+            std::fs::copy(jar, dir.join("framework/android.jar")).unwrap();
+        }
+    }
+
+    fn locate_err(dir: &Path) -> String {
+        match Template::locate(dir) {
+            Ok(_) => panic!("expected locate to fail"),
+            Err(e) => e.to_string(),
+        }
+    }
+
+    fn hello_bundle() -> Bundle {
+        let mut bundle = Bundle::new();
+        bundle.insert("main.lua", b"function _draw() end".to_vec());
+        bundle
+    }
+
+    /// Writes an APK for `hello_bundle` from a template with `abis`.
+    fn write_hello_apk(dir: &Path, abis: &[&str], jar: &Path) -> PathBuf {
+        let tpl = dir.join("template");
+        write_template(&tpl, abis, Some(jar));
+        let template = Template::locate(&tpl).unwrap();
+        let out = dir.join("out/hello.apk");
+        let spec = ManifestSpec {
+            package: "com.example.hello",
+            label: "Hello",
+        };
+        write_apk(&hello_bundle(), &template, &manifest(&spec), None, &out).unwrap();
+        out
+    }
+
+    fn apk_entries(apk: &Path) -> Vec<String> {
+        let zip = zip::ZipArchive::new(std::fs::File::open(apk).unwrap()).unwrap();
+        zip.file_names().map(|n| n.unwrap().into_owned()).collect()
+    }
+
+    fn apk_entry_bytes(apk: &Path, name: &str) -> Vec<u8> {
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(apk).unwrap()).unwrap();
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut zip.by_name(name).unwrap(), &mut bytes).unwrap();
+        bytes
+    }
+
+    #[test]
+    fn apk_holds_the_manifest_every_abi_library_and_the_bundle() {
+        let jar = require_sdk_jar!();
+        let dir = tempdir().unwrap();
+        let apk = write_hello_apk(dir.path(), &["arm64-v8a", "x86_64"], &jar);
+        let mut entries = apk_entries(&apk);
+        entries.sort();
+        assert_eq!(
+            entries,
+            [
+                "AndroidManifest.xml",
+                "assets/LICENSES/LICENSE-APACHE",
+                "assets/LICENSES/LICENSE-MIT",
+                "assets/LICENSES/THIRD_PARTY_LICENSES.md",
+                "assets/game.neko",
+                "lib/arm64-v8a/libnekomata.so",
+                "lib/x86_64/libnekomata.so",
+            ]
+        );
+        assert_eq!(apk_entry_bytes(&apk, "lib/x86_64/libnekomata.so"), FAKE_ELF);
+    }
+
+    #[test]
+    fn apk_bundle_is_the_games_bundle_where_the_runtime_reads_it() {
+        let jar = require_sdk_jar!();
+        let dir = tempdir().unwrap();
+        let apk = write_hello_apk(dir.path(), &["x86_64"], &jar);
+        let bytes = apk_entry_bytes(&apk, "assets/game.neko");
+        let bundle = Bundle::deserialize(&mut std::io::Cursor::new(bytes)).unwrap();
+        assert_eq!(bundle.get("main.lua"), Some(&b"function _draw() end"[..]));
+    }
+
+    #[test]
+    fn apk_launches_nativeactivity_in_the_game_package() {
+        let jar = require_sdk_jar!();
+        let dir = tempdir().unwrap();
+        let apk = write_hello_apk(dir.path(), &["x86_64"], &jar);
+        let entry = apk::Apk::entry_point(&apk).unwrap();
+        assert_eq!(entry.package, "com.example.hello");
+        assert_eq!(entry.activity, "android.app.NativeActivity");
+    }
+
+    #[test]
+    fn apk_is_v2_signed_with_the_same_debug_key_every_export() {
+        // The same key every time is what lets a re-exported game
+        // install over the previous one.
+        let jar = require_sdk_jar!();
+        let first = tempdir().unwrap();
+        let second = tempdir().unwrap();
+        let a = apk::Apk::verify(&write_hello_apk(first.path(), &["x86_64"], &jar)).unwrap();
+        let b = apk::Apk::verify(&write_hello_apk(second.path(), &["x86_64"], &jar)).unwrap();
+        assert_eq!(a.len(), 1);
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn template_finds_every_abi_and_the_framework_jar() {
+        let jar = require_sdk_jar!();
+        let dir = tempdir().unwrap();
+        write_template(dir.path(), &["arm64-v8a", "x86_64"], Some(&jar));
+        let t = Template::locate(dir.path()).unwrap();
+        let abis: Vec<_> = t.libs.iter().map(|(t, _)| t.android_abi()).collect();
+        assert_eq!(abis, ["arm64-v8a", "x86_64"]);
+        assert_eq!(t.framework_jar, dir.path().join("framework/android.jar"));
+    }
+
+    #[test]
+    fn template_with_one_abi_packs_just_that_one() {
+        let jar = require_sdk_jar!();
+        let dir = tempdir().unwrap();
+        write_template(dir.path(), &["x86_64"], Some(&jar));
+        let t = Template::locate(dir.path()).unwrap();
+        assert_eq!(t.libs.len(), 1);
+        assert_eq!(t.libs[0].0.android_abi(), "x86_64");
+    }
+
+    #[test]
+    fn template_without_libraries_fails_clearly() {
+        let dir = tempdir().unwrap();
+        write_template(dir.path(), &[], None);
+        let err = locate_err(dir.path());
+        assert!(err.contains("lib/arm64-v8a/libnekomata.so"), "{err}");
+        assert!(err.contains("lib/x86_64/libnekomata.so"), "{err}");
+    }
+
+    #[test]
+    fn template_with_a_non_elf_library_fails_clearly() {
+        let dir = tempdir().unwrap();
+        write_template(dir.path(), &["x86_64"], None);
+        std::fs::write(dir.path().join("lib/x86_64/libnekomata.so"), b"not a lib").unwrap();
+        let err = locate_err(dir.path());
+        assert!(err.contains("lib/x86_64/libnekomata.so"), "{err}");
+        assert!(err.contains("not an ELF"), "{err}");
+    }
+
+    #[test]
+    fn template_without_the_framework_jar_fails_clearly() {
+        let dir = tempdir().unwrap();
+        write_template(dir.path(), &["x86_64"], None);
+        let err = locate_err(dir.path());
+        assert!(err.contains("framework/android.jar"), "{err}");
+        assert!(err.contains("API 34"), "{err}");
+    }
+
+    #[test]
+    fn template_with_an_unreadable_framework_jar_fails_clearly() {
+        let dir = tempdir().unwrap();
+        write_template(dir.path(), &["x86_64"], None);
+        std::fs::create_dir_all(dir.path().join("framework")).unwrap();
+        std::fs::write(dir.path().join("framework/android.jar"), b"not a jar").unwrap();
+        let err = locate_err(dir.path());
+        assert!(err.contains("framework/android.jar"), "{err}");
+        assert!(err.contains("API 34"), "{err}");
+    }
+
+    #[test]
+    fn template_with_a_jar_whose_resources_dont_parse_fails_clearly() {
+        // A zip with a garbage `resources.arsc`, like the API 35+ jars
+        // look to the `apk` crate.
+        let dir = tempdir().unwrap();
+        write_template(dir.path(), &["x86_64"], None);
+        std::fs::create_dir_all(dir.path().join("framework")).unwrap();
+        let f = std::fs::File::create(dir.path().join("framework/android.jar")).unwrap();
+        let mut w = zip::ZipWriter::new(f);
+        w.start_file("resources.arsc", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut w, b"\x02\x00\x0c\x00garbage").unwrap();
+        w.finish().unwrap();
+        let err = locate_err(dir.path());
+        assert!(err.contains("framework/android.jar"), "{err}");
+        assert!(err.contains("API 34"), "{err}");
+    }
+
+    fn hello_manifest() -> String {
+        manifest(&ManifestSpec {
+            package: "com.example.hello",
+            label: "Hello & Co",
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn manifest_names_the_package_and_label() {
+        let xml = hello_manifest();
+        assert!(xml.contains(r#"package="com.example.hello""#), "{xml}");
+        assert!(xml.contains(r#"android:label="Hello &amp; Co""#), "{xml}");
+    }
+
+    #[test]
+    fn manifest_launches_nativeactivity_on_libnekomata() {
+        let xml = hello_manifest();
+        assert!(
+            xml.contains(r#"android:name="android.app.NativeActivity""#),
+            "{xml}"
+        );
+        assert!(xml.contains(r#"android:hasCode="false""#), "{xml}");
+        // Launcher activities must be exported from API 31.
+        assert!(xml.contains(r#"android:exported="true""#), "{xml}");
+        assert!(
+            xml.contains(r#"android:name="android.app.lib_name" android:value="nekomata""#),
+            "{xml}"
+        );
+        assert!(
+            xml.contains(r#"android:name="android.intent.action.MAIN""#),
+            "{xml}"
+        );
+        assert!(
+            xml.contains(r#"android:name="android.intent.category.LAUNCHER""#),
+            "{xml}"
+        );
+    }
+
+    #[test]
+    fn manifest_targets_api_28_up() {
+        let xml = hello_manifest();
+        assert!(xml.contains(r#"android:minSdkVersion="28""#), "{xml}");
+        // No icon yet, so no resources.arsc: API 30+ targets refuse that.
+        assert!(xml.contains(r#"android:targetSdkVersion="29""#), "{xml}");
+    }
+
+    #[test]
+    fn package_name_keeps_a_valid_game_id() {
+        assert_eq!(
+            package_name("com.example.snake").unwrap(),
+            "com.example.snake"
+        );
+        assert_eq!(
+            package_name("com.Example.Snake_2").unwrap(),
+            "com.Example.Snake_2"
+        );
+    }
+
+    #[test]
+    fn package_name_maps_the_name_fallback_with_hyphens() {
+        // game_id's fallback keeps `-` from the project name.
+        assert_eq!(
+            package_name("com.nekomata.hello-nekomata").unwrap(),
+            "com.nekomata.hello_nekomata"
+        );
+    }
+
+    #[test]
+    fn package_name_gives_a_single_segment_id_the_nekomata_prefix() {
+        assert_eq!(
+            package_name("brett_snake").unwrap(),
+            "com.nekomata.brett_snake"
+        );
+    }
+
+    #[test]
+    fn package_name_makes_every_segment_start_with_a_letter() {
+        assert_eq!(package_name("com.2026.game").unwrap(), "com.x2026.game");
+        assert_eq!(package_name("com._game").unwrap(), "com.x_game");
+        assert_eq!(
+            package_name("Snake-2026").unwrap(),
+            "com.nekomata.Snake_2026"
+        );
+    }
+
+    #[test]
+    fn package_name_drops_empty_segments() {
+        assert_eq!(package_name(".com.example.").unwrap(), "com.example");
+    }
+
+    #[test]
+    fn package_name_rejects_an_id_with_nothing_usable() {
+        let err = package_name("...").unwrap_err().to_string();
+        assert!(err.contains("game_id"), "got: {err}");
+    }
+}
