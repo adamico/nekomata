@@ -1852,7 +1852,7 @@ like the others.
 - With a USB cable: enable *Developer options* and *USB debugging* on the
   device, then `adb install -r snake-android.apk` (`adb` comes with Android's
   [platform tools](https://developer.android.com/tools/releases/platform-tools)).
-  `adb logcat -s nekomata` shows the engine's log.
+  `adb logcat -s nekomata` shows the engine's log and your game's `print` output.
 - Without one: copy the APK to the device (download link, cloud drive, USB
   storage), open it from a file manager and allow that app to *install
   unknown apps* when Android asks.

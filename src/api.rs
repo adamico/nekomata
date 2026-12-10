@@ -260,8 +260,32 @@ pub fn current_platform() -> &'static str {
     }
 }
 
+/// Replaces Lua's `print` with one that formats its arguments the way the
+/// stock one does (each through `tostring`, joined by tabs) and hands the
+/// line to `sink`. Android's stdout goes nowhere, so there the sink is
+/// logcat.
+#[cfg(any(android, test))]
+pub fn install_print(lua: &Lua, sink: impl Fn(&str) + 'static) -> LuaResult<()> {
+    let print = lua.create_function(move |_, args: LuaMultiValue| {
+        let mut line = String::new();
+        for (i, value) in args.iter().enumerate() {
+            if i > 0 {
+                line.push('\t');
+            }
+            line.push_str(&value.to_string()?);
+        }
+        sink(&line);
+        Ok(())
+    })?;
+    lua.globals().set("print", print)
+}
+
 pub fn setup_api(lua: &Lua, dev: bool) -> LuaResult<()> {
     install_wrap_helper(lua)?;
+    #[cfg(android)]
+    install_print(lua, |line| {
+        crate::android::log(crate::android::LogPriority::Info, line)
+    })?;
 
     let gfx = lua.create_table()?;
     // Color slots are **1-based** to match `gfx.spr` and Lua array
@@ -587,6 +611,41 @@ mod tests {
     use super::*;
     use crate::input::is_valid_action;
     use crate::palette::color;
+
+    /// Installs `print` with a sink that keeps each line.
+    fn capture_print(lua: &Lua) -> std::rc::Rc<std::cell::RefCell<Vec<String>>> {
+        let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let sink = lines.clone();
+        install_print(lua, move |line| sink.borrow_mut().push(line.to_owned())).unwrap();
+        lines
+    }
+
+    #[test]
+    fn print_hands_each_call_to_the_sink_as_one_line_like_lua() {
+        let lua = Lua::new();
+        let lines = capture_print(&lua);
+        lua.load(
+            r#"
+            print("score", 42, 1.5, nil, true)
+            print(setmetatable({}, { __tostring = function() return "Player" end }))
+            print()
+            "#,
+        )
+        .exec()
+        .unwrap();
+        assert_eq!(*lines.borrow(), ["score\t42\t1.5\tnil\ttrue", "Player", ""]);
+    }
+
+    #[test]
+    fn print_raises_when_tostring_does_not_return_a_string() {
+        let lua = Lua::new();
+        let _lines = capture_print(&lua);
+        let err = lua
+            .load(r#"print(setmetatable({}, { __tostring = function() return {} end }))"#)
+            .exec()
+            .unwrap_err();
+        assert!(err.to_string().contains("__tostring"), "{err}");
+    }
 
     #[test]
     fn setup_installs_expected_globals() {

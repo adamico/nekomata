@@ -590,7 +590,8 @@ release packaging never copies the note.
   and forwards to it.
 - **Logs go to logcat**, tag `nekomata`: `adb logcat -s nekomata`.
   stdout and stderr go nowhere on Android, so `msg::info!` and friends write
-  through `__android_log_write` there. raylib logs under the tag `raylib`.
+  through `__android_log_write` there, and so does Lua's `print`
+  (`api::install_print`), at info priority. raylib logs under the tag `raylib`.
 - **Save data lives in the app's private data folder**, which
   `sola_android_data_path()` returns (`/data/user/0/<package>/files`):
   `<game_id>/save.json` plus the settings, keymap and pad map files beside
