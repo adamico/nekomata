@@ -109,8 +109,9 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 # manifest against the framework `android.jar`, zips the libraries and the
 # bundle, and v2-signs the result in-process (no Java, Gradle or aapt2).
 # 0.4 can't parse the API 35+ framework jars, so Android runtime templates
-# ship the API 34 one.
-apk = "0.4"
+# ship the API 34 one. Vendored (see vendor/README.md) to move it off the
+# `zip` 0.6 and `rsa` 0.7 that the last release pins.
+apk = { path = "vendor/apk" }
 # Release signing for `--android-keystore`: decrypts the PKCS#12 keystore
 # in-process (PBES2/AES as written by keytool and OpenSSL 3, plus the
 # legacy 3DES/RC2 encodings), then hands the key and certificate to
