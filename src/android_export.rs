@@ -263,6 +263,54 @@ pub fn write_apk(
     Ok(())
 }
 
+/// PKCS#8 algorithm id of an RSA key (`rsaEncryption`).
+const RSA_ENCRYPTION_OID: &str = "1.2.840.113549.1.1.1";
+
+/// Loads the release key from a PKCS#12 keystore (`.p12`/`.pfx`, what
+/// `keytool -storetype PKCS12` and `openssl pkcs12 -export` write).
+///
+/// The `apk` crate only signs from PEM text holding an unencrypted
+/// PKCS#8 RSA key, so the keystore is decrypted here and the key and its
+/// certificate are handed over as PEM in memory; the key never touches
+/// the disk.
+pub fn release_signer(keystore: &Path, password: &str) -> Result<apk::Signer> {
+    let fail = |why: String| Error::Cli(format!("android keystore {}: {why}", keystore.display()));
+    let bytes = std::fs::read(keystore).map_err(|e| fail(format!("can't read it: {e}")))?;
+    let store =
+        p12_keystore::KeyStore::from_pkcs12(&bytes, password, Default::default()).map_err(|e| {
+            match e {
+                p12_keystore::error::Error::MacError(_) => fail("wrong password".into()),
+                e => fail(format!("isn't a PKCS#12 keystore nekomata can read ({e})")),
+            }
+        })?;
+    let (_, chain) = store
+        .private_key_chain()
+        .ok_or_else(|| fail("holds no private key with a certificate".into()))?;
+    if chain.key().oid().to_string() != RSA_ENCRYPTION_OID {
+        return Err(fail(
+            "its key isn't RSA, which Android signing needs here; make one with \
+             `keytool -genkeypair -keyalg RSA -keysize 4096 -validity 10000 \
+             -storetype PKCS12 -alias release -keystore release.p12`"
+                .into(),
+        ));
+    }
+    let cert = chain
+        .certs()
+        .first()
+        .ok_or_else(|| fail("its key has no certificate".into()))?;
+    let pem = pem::encode_many(&[
+        pem::Pem {
+            tag: "PRIVATE KEY".into(),
+            contents: chain.key().as_der().to_vec(),
+        },
+        pem::Pem {
+            tag: "CERTIFICATE".into(),
+            contents: cert.as_der().to_vec(),
+        },
+    ]);
+    apk::Signer::new(&pem).map_err(|e| fail(format!("can't sign with its key: {e:#}")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -576,5 +624,183 @@ mod tests {
     fn package_name_rejects_an_id_with_nothing_usable() {
         let err = package_name("...").unwrap_err().to_string();
         assert!(err.contains("game_id"), "got: {err}");
+    }
+
+    /// Runs `openssl` with whitespace-separated `args` in `dir`.
+    fn openssl(dir: &Path, args: &str) -> bool {
+        std::process::Command::new("openssl")
+            .args(args.split_whitespace())
+            .current_dir(dir)
+            .output()
+            .is_ok_and(|o| o.status.success())
+    }
+
+    /// Makes a self-signed key (`-newkey` value `key`) with `openssl` and
+    /// packs it into a PKCS#12 keystore at `dir/release.p12` with
+    /// `password` and the `extra` `pkcs12 -export` args. Returns the
+    /// keystore and the key + certificate as PEM, or `None` (and the test
+    /// skips) without openssl.
+    fn openssl_keystore(
+        dir: &Path,
+        key: &str,
+        password: &str,
+        extra: &str,
+    ) -> Option<(PathBuf, String)> {
+        let made = openssl(
+            dir,
+            &format!(
+                "req -x509 -newkey {key} -nodes -keyout key.pem -out cert.pem \
+                 -days 1 -subj /CN=nekomata-test"
+            ),
+        ) && openssl(
+            dir,
+            &format!(
+                "pkcs12 -export -inkey key.pem -in cert.pem -out release.p12 \
+                 -passout pass:{password} {extra}"
+            ),
+        );
+        if !made {
+            return None;
+        }
+        let pem = std::fs::read_to_string(dir.join("key.pem")).unwrap()
+            + &std::fs::read_to_string(dir.join("cert.pem")).unwrap();
+        Some((dir.join("release.p12"), pem))
+    }
+
+    const RSA: &str = "rsa:2048";
+
+    macro_rules! require_openssl_keystore {
+        ($dir:expr, $key:expr, $password:expr, $extra:expr) => {
+            match openssl_keystore($dir, $key, $password, $extra) {
+                Some(ks) => ks,
+                None => {
+                    eprintln!("skipped: openssl couldn't make a test keystore");
+                    return;
+                }
+            }
+        };
+    }
+
+    #[test]
+    fn release_signer_reads_the_key_and_certificate_from_a_pkcs12_keystore() {
+        let dir = tempdir().unwrap();
+        let (keystore, pem) = require_openssl_keystore!(dir.path(), RSA, "s3cret", "");
+        let signer = release_signer(&keystore, "s3cret").unwrap();
+        let expected = apk::Signer::new(&pem).unwrap();
+        assert_eq!(signer.cert(), expected.cert());
+        assert_eq!(signer.pubkey(), expected.pubkey());
+    }
+
+    fn release_signer_err(keystore: &Path, password: &str) -> String {
+        match release_signer(keystore, password) {
+            Ok(_) => panic!("expected release_signer to fail"),
+            Err(e) => e.to_string(),
+        }
+    }
+
+    #[test]
+    fn release_signed_apk_verifies_against_the_keystore_certificate() {
+        let jar = require_sdk_jar!();
+        let dir = tempdir().unwrap();
+        let (keystore, pem) = require_openssl_keystore!(dir.path(), RSA, "s3cret", "");
+        let tpl = dir.path().join("template");
+        write_template(&tpl, &["x86_64"], Some(&jar));
+        let template = Template::locate(&tpl).unwrap();
+        let spec = ManifestSpec {
+            package: "com.example.hello",
+            label: "Hello",
+        };
+        let out = dir.path().join("release.apk");
+        let signer = release_signer(&keystore, "s3cret").unwrap();
+        write_apk(
+            &hello_bundle(),
+            &template,
+            &manifest(&spec),
+            Some(signer),
+            &out,
+        )
+        .unwrap();
+        let expected = apk::Signer::new(&pem).unwrap();
+        assert_eq!(apk::Apk::verify(&out).unwrap(), [expected.cert().clone()]);
+    }
+
+    #[test]
+    fn release_signer_reads_a_legacy_3des_keystore() {
+        // OpenSSL 1.x and older keytools wrote 3DES/RC2-encrypted stores.
+        let dir = tempdir().unwrap();
+        let (keystore, pem) = require_openssl_keystore!(dir.path(), RSA, "s3cret", "-legacy");
+        let signer = release_signer(&keystore, "s3cret").unwrap();
+        assert_eq!(signer.cert(), apk::Signer::new(&pem).unwrap().cert());
+    }
+
+    #[test]
+    fn release_signer_reads_a_keytool_keystore() {
+        let dir = tempdir().unwrap();
+        let keystore = dir.path().join("release.p12");
+        let made = std::process::Command::new("keytool")
+            .args([
+                "-genkeypair",
+                "-keyalg",
+                "RSA",
+                "-keysize",
+                "2048",
+                "-validity",
+                "1",
+            ])
+            .args([
+                "-storetype",
+                "PKCS12",
+                "-alias",
+                "release",
+                "-dname",
+                "CN=nekomata test",
+            ])
+            .args(["-storepass", "s3cret!", "-keystore"])
+            .arg(&keystore)
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !made {
+            eprintln!("skipped: no keytool");
+            return;
+        }
+        assert!(release_signer(&keystore, "s3cret!").is_ok());
+    }
+
+    #[test]
+    fn release_signer_with_a_wrong_password_says_so() {
+        let dir = tempdir().unwrap();
+        let (keystore, _) = require_openssl_keystore!(dir.path(), RSA, "s3cret", "");
+        let err = release_signer_err(&keystore, "wrong");
+        assert!(err.contains("release.p12"), "{err}");
+        assert!(err.contains("wrong password"), "{err}");
+    }
+
+    #[test]
+    fn release_signer_with_a_missing_keystore_names_it() {
+        let dir = tempdir().unwrap();
+        let err = release_signer_err(&dir.path().join("nope.p12"), "s3cret");
+        assert!(
+            err.contains("nope.p12") && err.contains("can't read"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn release_signer_with_a_file_that_isnt_a_keystore_says_so() {
+        let dir = tempdir().unwrap();
+        let not_p12 = dir.path().join("key.pem");
+        std::fs::write(&not_p12, "-----BEGIN PRIVATE KEY-----\n").unwrap();
+        let err = release_signer_err(&not_p12, "s3cret");
+        assert!(err.contains("PKCS#12"), "{err}");
+    }
+
+    #[test]
+    fn release_signer_rejects_a_non_rsa_key_with_the_keytool_fix() {
+        let dir = tempdir().unwrap();
+        let ec = "ec -pkeyopt ec_paramgen_curve:P-256";
+        let (keystore, _) = require_openssl_keystore!(dir.path(), ec, "s3cret", "");
+        let err = release_signer_err(&keystore, "s3cret");
+        assert!(err.contains("RSA"), "{err}");
+        assert!(err.contains("keytool -genkeypair -keyalg RSA"), "{err}");
     }
 }

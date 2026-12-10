@@ -206,7 +206,8 @@ enum Command {
         /// What to produce. `all` (default) emits every platform zip plus
         /// the portable `.neko` bundle. `bundle` writes only the bundle.
         /// `linux` / `macos` / `windows` / `web` write one platform zip.
-        /// `android` writes a debug-signed APK (needs `--template-path`
+        /// `android` writes an APK, debug-signed unless `--android-keystore`
+        /// is given (needs `--template-path`
         /// or `--template-url` for now).
         /// Templates auto-fetch by version on first use; override with
         /// `--template-path` or `--template-url`.
@@ -234,6 +235,13 @@ enum Command {
         /// for non-web targets.
         #[arg(long)]
         web_shell: Option<String>,
+        /// Release-sign the Android APK with this PKCS#12 keystore
+        /// (`.p12`, an RSA key) instead of the debug key. The password is
+        /// read from `NEKOMATA_ANDROID_KEYSTORE_PASSWORD`. Sign every
+        /// update with the same keystore: Android won't install an
+        /// update signed with a different key.
+        #[arg(long, value_name = "FILE.p12")]
+        android_keystore: Option<String>,
     },
     /// Update the nekomata binary in place to the latest GitHub release.
     Update,
@@ -350,6 +358,7 @@ pub fn main() -> ExitCode {
                 template_url,
                 no_cache,
                 web_shell,
+                android_keystore,
             }) => export::run(
                 path.as_deref().unwrap_or("."),
                 output.as_deref(),
@@ -358,6 +367,12 @@ pub fn main() -> ExitCode {
                 template_url.as_deref(),
                 no_cache,
                 web_shell.as_deref(),
+                android_keystore
+                    .as_deref()
+                    .map(|path| export::AndroidKeystore {
+                        path,
+                        password: std::env::var(export::KEYSTORE_PASSWORD_ENV).ok(),
+                    }),
             ),
             Some(Command::Update) => update::run(),
             Some(Command::Refresh { path, yes, dry_run }) => {

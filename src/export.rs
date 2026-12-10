@@ -30,7 +30,8 @@ pub enum ExportTarget {
     Windows,
     /// Web export packaged as `<name>-web.zip` (index.html + neko.{js,wasm} + game.neko).
     Web,
-    /// Android APK, `<name>-android.apk`, signed with the debug key. Its
+    /// Android APK, `<name>-android.apk`, signed with the debug key unless
+    /// `--android-keystore` gives a release key. Its
     /// package name is the game id.
     Android,
     /// Fuse against the running binary regardless of host platform.
@@ -41,8 +42,20 @@ pub enum ExportTarget {
     Host,
 }
 
+/// The environment variable `--android-keystore`'s password comes from.
+/// Never an argument: those show up in shell history and `ps`.
+pub const KEYSTORE_PASSWORD_ENV: &str = "NEKOMATA_ANDROID_KEYSTORE_PASSWORD";
+
+/// `--android-keystore`: the PKCS#12 keystore an Android export is
+/// release-signed with, and its password (from [`KEYSTORE_PASSWORD_ENV`]).
+pub struct AndroidKeystore<'a> {
+    pub path: &'a str,
+    pub password: Option<String>,
+}
+
 /// Top-level entry from `Command::Export`. Validates flag combinations,
 /// builds the bundle, then dispatches to the target-specific path.
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     path_arg: &str,
     output: Option<&str>,
@@ -51,7 +64,13 @@ pub fn run(
     template_url: Option<&str>,
     no_cache: bool,
     web_shell: Option<&str>,
+    android_keystore: Option<AndroidKeystore>,
 ) -> Result<()> {
+    // The release key is opened first, so a wrong password or an
+    // unreadable keystore fails before anything is built or written.
+    let android_signer = android_keystore
+        .map(|keystore| android_release_signer(target, keystore))
+        .transpose()?;
     let script_path = PathBuf::from(cli::resolve_script_path(path_arg)?);
     // Canonicalize so `nekomata export .` from inside the project dir gives
     // the dir's name, not "main" (project_name keys off the script's
@@ -116,6 +135,7 @@ pub fn run(
         bundle_id: bundle_id.as_str(),
         icns_bytes: app_icns.as_deref(),
         resolution: project_config.resolution,
+        android_signer: android_signer.as_ref(),
     };
     let out_path = output
         .map(PathBuf::from)
@@ -162,6 +182,24 @@ struct Opts<'a> {
     /// resolutions ship with the right aspect ratio. Other targets
     /// don't read it (the runtime resolves from `_config()` at boot).
     resolution: crate::config::Resolution,
+    /// The `--android-keystore` key. `None` signs APKs with the debug key.
+    android_signer: Option<&'a apk::Signer>,
+}
+
+/// Opens `--android-keystore` for `target`, which must be one that
+/// writes an APK.
+fn android_release_signer(target: ExportTarget, keystore: AndroidKeystore) -> Result<apk::Signer> {
+    if !matches!(target, ExportTarget::Android | ExportTarget::All) {
+        return Err(Error::Cli(
+            "--android-keystore only applies to --target {android,all}".into(),
+        ));
+    }
+    let password = keystore.password.ok_or_else(|| {
+        Error::Cli(format!(
+            "--android-keystore needs the keystore password in {KEYSTORE_PASSWORD_ENV}"
+        ))
+    })?;
+    crate::android_export::release_signer(Path::new(keystore.path), &password)
 }
 
 /// Builds every cross-platform zip plus the portable `.neko` bundle.
@@ -191,6 +229,7 @@ fn export_all(
         bundle_id: opts.bundle_id,
         icns_bytes: opts.icns_bytes,
         resolution: opts.resolution,
+        android_signer: opts.android_signer,
     };
     let slug = project_name.slug();
     let mut succeeded = 0;
@@ -275,7 +314,8 @@ fn export_one_target(
     export_from_runtime_dir(bundle, project_name, &runtime_dir, target, opts, out_path)
 }
 
-/// Writes a debug-signed APK. The Android runtime template comes from
+/// Writes an APK, release-signed with `--android-keystore` or else
+/// debug-signed. The Android runtime template comes from
 /// `--template-path` (a directory as-is, or an archive to extract) or
 /// `--template-url`; templates aren't published or auto-fetched yet.
 fn export_android(
@@ -332,15 +372,34 @@ fn export_android(
         package: &package,
         label: project_name.display(),
     });
-    crate::android_export::write_apk(bundle, &template, &manifest, None, out_path)?;
+    crate::android_export::write_apk(
+        bundle,
+        &template,
+        &manifest,
+        opts.android_signer.cloned(),
+        out_path,
+    )?;
     let abis: Vec<&str> = template.libs.iter().map(|(t, _)| t.android_abi()).collect();
+    let signing = if opts.android_signer.is_some() {
+        "release-signed"
+    } else {
+        "debug-signed"
+    };
     crate::msg::info!(
-        "wrote {} (target: android, package: {package}, ABIs: {}, debug-signed, {} game file(s), {} bundle bytes)",
+        "wrote {} (target: android, package: {package}, ABIs: {}, {signing}, {} game file(s), {} bundle bytes)",
         out_path.display(),
         abis.join(", "),
         bundle.file_count(),
         bundle.total_bytes(),
     );
+    if opts.android_signer.is_none() {
+        crate::msg::warn!(
+            "signed with the debug key: fine for sideloading and itch.io, not for \
+             app stores. Release-sign with --android-keystore <file.p12> and \
+             {KEYSTORE_PASSWORD_ENV}, and keep that one key for every update: \
+             Android won't install an update signed with a different key"
+        );
+    }
     crate::msg::info!("install with: adb install -r {}", out_path.display());
     crate::msg::info!("logs: adb logcat -s nekomata");
     Ok(())
@@ -1136,6 +1195,7 @@ mod tests {
             bundle_id: "com.example.test",
             icns_bytes: None,
             resolution: crate::config::Resolution::default(),
+            android_signer: None,
         }
     }
 
@@ -1202,5 +1262,84 @@ mod tests {
         let out = dir.path().join("out.zip");
         assert_licenses_in(&out);
         assert_licenses_under(&out, "License Test.app/Contents/Resources/LICENSES");
+    }
+
+    /// A one-file project to export, in `dir`.
+    fn hello_project(dir: &Path) -> String {
+        let script = dir.join("main.lua");
+        std::fs::write(&script, "function _draw() end").unwrap();
+        script.to_string_lossy().into_owned()
+    }
+
+    /// Runs an export with `keystore` from a project whose template is
+    /// missing, expecting it to fail.
+    fn export_err(target: ExportTarget, out: &Path, keystore: AndroidKeystore) -> String {
+        let dir = tempdir().unwrap();
+        let script = hello_project(dir.path());
+        let missing_template = dir.path().join("no-template");
+        match run(
+            &script,
+            Some(out.to_str().unwrap()),
+            target,
+            Some(missing_template.to_str().unwrap()),
+            None,
+            false,
+            None,
+            Some(keystore),
+        ) {
+            Ok(()) => panic!("expected the export to fail"),
+            Err(e) => e.to_string(),
+        }
+    }
+
+    #[test]
+    fn android_export_with_an_unreadable_keystore_fails_before_anything_else() {
+        let dir = tempdir().unwrap();
+        let out = dir.path().join("game.apk");
+        let keystore = dir.path().join("missing.p12");
+        let err = export_err(
+            ExportTarget::Android,
+            &out,
+            AndroidKeystore {
+                path: keystore.to_str().unwrap(),
+                password: Some("s3cret".into()),
+            },
+        );
+        // The keystore's error, not the (also missing) template's.
+        assert!(err.contains("missing.p12"), "{err}");
+        assert!(!out.exists());
+    }
+
+    #[test]
+    fn android_keystore_without_the_password_variable_names_it() {
+        let dir = tempdir().unwrap();
+        let out = dir.path().join("game.apk");
+        let err = export_err(
+            ExportTarget::Android,
+            &out,
+            AndroidKeystore {
+                path: "release.p12",
+                password: None,
+            },
+        );
+        assert!(err.contains("NEKOMATA_ANDROID_KEYSTORE_PASSWORD"), "{err}");
+        assert!(!out.exists());
+    }
+
+    #[test]
+    fn android_keystore_only_applies_to_android_exports() {
+        let dir = tempdir().unwrap();
+        let err = export_err(
+            ExportTarget::Linux,
+            &dir.path().join("game.zip"),
+            AndroidKeystore {
+                path: "release.p12",
+                password: Some("s3cret".into()),
+            },
+        );
+        assert!(
+            err.contains("--android-keystore only applies to --target {android,all}"),
+            "{err}"
+        );
     }
 }

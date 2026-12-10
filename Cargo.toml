@@ -94,6 +94,13 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 # 0.4 can't parse the API 35+ framework jars, so Android runtime templates
 # ship the API 34 one.
 apk = "0.4"
+# Release signing for `--android-keystore`: decrypts the PKCS#12 keystore
+# in-process (PBES2/AES as written by keytool and OpenSSL 3, plus the
+# legacy 3DES/RC2 encodings), then hands the key and certificate to
+# `apk::Signer` as in-memory PEM, which is the only form it accepts.
+# `pem` is the major version `apk` itself parses with.
+p12-keystore = "0.4"
+pem = "1"
 # Per-OS cache directory resolver for runtime templates.
 directories = "6"
 # ICNS encoder for macOS .app bundles. Pure Rust, encodes a multi-

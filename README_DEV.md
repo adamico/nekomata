@@ -1835,6 +1835,43 @@ At export, `<title>Nekomata</title>` in the shell is replaced with the game's
 name, so the browser tab shows it. A custom shell that uses a different title
 keeps its own.
 
+### Signing Android Exports
+
+Android only installs signed APKs, and it only installs an update over an
+installed game when both are signed with the same key. `nekomata export --target
+android` signs with a built-in **debug key** unless you give it your own. The
+debug key is fine for sideloading (`adb install`, a download from itch.io) but
+it's public, so anyone can sign an APK that installs over yours, and app stores
+reject it.
+
+To release-sign, make a PKCS#12 keystore with an RSA key once:
+
+```sh
+keytool -genkeypair -keyalg RSA -keysize 4096 -validity 10000 \
+  -storetype PKCS12 -alias release -keystore release.p12
+```
+
+Then pass it with `--android-keystore`. The password comes from the
+`NEKOMATA_ANDROID_KEYSTORE_PASSWORD` environment variable, never a command-line
+argument:
+
+```sh
+export NEKOMATA_ANDROID_KEYSTORE_PASSWORD='...'
+nekomata export --target android --android-keystore release.p12
+```
+
+**Keep the same keystore for every update of the game, for as long as it is
+published.** Players can't install an update signed with a different key: they
+would have to uninstall the game first, and that deletes their save data. If you
+lose the keystore or its password, no future version can update the installed
+game. Back it up somewhere safe, outside the game's repository, and don't commit
+it. Switching from the debug key to a release key also counts as a different
+key, so pick your release key before you share the first build you want players
+to update.
+
+A keystore made with `openssl pkcs12 -export` works too, as long as the key is
+RSA.
+
 ### Notes
 
 - Native zips contain a single fused executable named after the project (the
