@@ -195,8 +195,8 @@ enum Command {
         #[command(subcommand)]
         cmd: TemplatesCmd,
     },
-    /// Export a game as shippable artifacts (zips per platform + `.neko`
-    /// bundle). Defaults to the current directory.
+    /// Export a game as shippable artifacts (zips per platform, an
+    /// Android APK, and a `.neko` bundle). Defaults to the current directory.
     Export {
         /// Path to a .lua file or a directory with main.lua. Defaults to ".".
         path: Option<String>,
@@ -205,11 +205,12 @@ enum Command {
         /// `<name>-<target>.zip` otherwise.
         #[arg(short, long)]
         output: Option<String>,
-        /// What to produce. `all` (default) emits every platform zip plus
-        /// the portable `.neko` bundle. `bundle` writes only the bundle.
-        /// `linux` / `macos` / `windows` / `web` write one platform zip.
-        /// `android` writes a debug-signed APK (needs `--template-path`
-        /// or `--template-url` for now).
+        /// What to produce. `all` (default) emits every platform zip, the
+        /// Android APK and the portable `.neko` bundle, skipping (with a
+        /// warning) any platform whose template can't be fetched.
+        /// `bundle` writes only the bundle. `linux` / `macos` / `windows`
+        /// / `web` write one platform zip. `android` writes a
+        /// debug-signed APK.
         /// Templates auto-fetch by version on first use; override with
         /// `--template-path` or `--template-url`.
         #[arg(long, value_enum, default_value_t = ExportTarget::All)]

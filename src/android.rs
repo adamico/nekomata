@@ -9,7 +9,8 @@
 
 use crate::bundle::Bundle;
 use crate::crash_report::{CAUGHT_SIGNALS, REPORT_FILE, ReportFile, SIGNAL_LINE_MAX, signal_line};
-use std::ffi::{CString, c_char, c_int, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 /// Where export puts the bundle in the APK: `assets/game.neko`. The
@@ -91,24 +92,6 @@ pub extern "C" fn main(_argc: c_int, _argv: *mut *mut c_char) -> c_int {
     };
     disarm_report();
     code
-}
-
-/// The app's private storage folder (`/data/user/0/<package>/files`),
-/// where `error.txt` goes. `None` before the glue has the activity.
-fn data_path() -> Option<std::path::PathBuf> {
-    // SAFETY: plain call; the glue owns the string for the activity's
-    // lifetime and it's copied out right away.
-    let ptr = unsafe { sola_raylib::ffi::android::sola_android_data_path() };
-    if ptr.is_null() {
-        return None;
-    }
-    // SAFETY: non-null and NUL-terminated (`internalDataPath`).
-    let bytes = unsafe { std::ffi::CStr::from_ptr(ptr) }.to_bytes();
-    if bytes.is_empty() {
-        return None;
-    }
-    use std::os::unix::ffi::OsStrExt;
-    Some(std::ffi::OsStr::from_bytes(bytes).into())
 }
 
 /// This boot's report file, shared with the panic hook and the signal
@@ -328,6 +311,22 @@ fn read_asset(name: &str) -> std::io::Result<Vec<u8>> {
         AAsset_close(asset);
         result
     }
+}
+
+/// The app's private data folder (`/data/user/0/<package>/files`), which
+/// holds save data, settings and remaps. `None` before `android_main`
+/// has run or if the platform gave no folder.
+pub fn data_path() -> Option<PathBuf> {
+    // SAFETY: plain call; returns null or the activity's
+    // `internalDataPath`, a NUL-terminated string the activity owns for
+    // its lifetime. It's copied out before returning.
+    let ptr = unsafe { sola_raylib::ffi::android::sola_android_data_path() };
+    if ptr.is_null() {
+        return None;
+    }
+    // SAFETY: non-null, NUL-terminated (see above).
+    let path = unsafe { CStr::from_ptr(ptr) }.to_str().ok()?;
+    (!path.is_empty()).then(|| PathBuf::from(path))
 }
 
 /// The framework's entry into the app, which it looks up after loading

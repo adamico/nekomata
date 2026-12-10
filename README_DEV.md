@@ -40,7 +40,7 @@ Latest release: **v1.2.0**.
 - **Live reload.** `nekomata dev` watches your code and assets; saves apply without
   losing game state. Tweak a sprite in your editor and see it update instantly.
 - **One-command export.** `nekomata export` packages your game for Linux, macOS,
-  Windows, and the web.
+  Windows, the web, and Android.
 - **Pause menu, free.** Built-in pause menu with sfx and music volume,
   fullscreen toggle, and per-game keyboard + gamepad remapping.
 - **Easy save data.** One function to save and load your game state as a Lua
@@ -1750,7 +1750,7 @@ out that work well with Nekomata:
 ## Export
 
 `nekomata export <path>` packages a game for distribution. Default output is every
-platform plus a portable bundle:
+platform, an Android APK, and a portable bundle:
 
 ```
 $ nekomata export examples/snake
@@ -1761,6 +1761,7 @@ export
 ├── snake-macos.zip          # macOS universal (arm64 + x86_64) fused exe
 ├── snake-windows.zip        # Windows x86_64 fused exe
 ├── snake-web.zip            # web export: index.html + nekomata.{js,wasm} + game.neko
+├── snake-android.apk        # Android APK (see Android below)
 └── snake.neko              # portable bundle (nekomata run snake.neko)
 ```
 
@@ -1769,8 +1770,13 @@ Or pick one with `--target`:
 ```
 $ nekomata export examples/snake --target web
 $ nekomata export examples/snake --target windows
+$ nekomata export examples/snake --target android
 $ nekomata export examples/snake --target bundle
 ```
+
+If a platform's template can't be fetched (offline on first use, or a
+development build whose version isn't published), the default export warns,
+skips that platform and still writes the others.
 
 ### Cross-Platform Templates
 
@@ -1797,6 +1803,41 @@ Override the template source explicitly:
   archive. Skips verification and the cache.
 - `--template-url https://example.com/nekomata-...` to fetch from an arbitrary URL.
   Verification still runs (the URL must have a sibling `.sha256`).
+
+### Android
+
+`nekomata export --target android` writes `<name>-android.apk`, ready to
+install on Android 9 (API 28) or newer. It runs on phones and tablets
+(arm64) and on the x86_64 emulator. You don't need the Android SDK or
+Java: the runtime comes from the `android` template, fetched and verified
+like the others.
+
+- **Package name.** The APK's package name is your game id (see
+  [`_config`](#_config) `game_id`). Android wants a reverse-DNS name such as
+  `com.yourname.snake`; an id that isn't one is adjusted, and the export
+  prints the name it used. Keep it stable: Android treats a new package name
+  as a different app, with its own save data.
+- **Signing.** The APK is signed with a debug key, which is fine for
+  sideloading and itch.io. An update installs over an earlier export only
+  when both were signed with the same key.
+
+**Try it on a device (sideloading).** Either:
+
+- With a USB cable: enable *Developer options* and *USB debugging* on the
+  device, then `adb install -r snake-android.apk` (`adb` comes with Android's
+  [platform tools](https://developer.android.com/tools/releases/platform-tools)).
+  `adb logcat -s nekomata` shows the engine's log.
+- Without one: copy the APK to the device (download link, cloud drive, USB
+  storage), open it from a file manager and allow that app to *install
+  unknown apps* when Android asks.
+
+**Publish on itch.io.** Upload the `.apk` as a file of your project and tick
+the *Android* platform for it. Players download it in a mobile browser or the
+itch app and install it like any sideloaded APK. `butler push` works too:
+`butler push snake-android.apk you/snake:android`.
+
+Google Play isn't supported yet: it needs a newer target API and an App
+Bundle (`.aab`) instead of an APK.
 
 ### Building for Unsupported Platforms
 

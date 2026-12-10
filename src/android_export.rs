@@ -264,13 +264,13 @@ pub fn write_apk(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use tempfile::tempdir;
 
     /// The API 34 framework jar from the local SDK, which the tests that
     /// compile a manifest need. `None` (and those tests skip) without one.
-    fn sdk_android_jar() -> Option<PathBuf> {
+    pub(crate) fn sdk_android_jar() -> Option<PathBuf> {
         ["ANDROID_HOME", "ANDROID_SDK_ROOT"]
             .iter()
             .filter_map(std::env::var_os)

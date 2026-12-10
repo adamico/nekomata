@@ -93,9 +93,9 @@ pub fn run() -> Result<()> {
     templates::extract(&archive, &extract_dir)?;
     let new_exe = match templates::locate(&extract_dir, target)? {
         Runtime::Native { exe } => exe,
-        Runtime::Web { .. } => {
+        Runtime::Web { .. } | Runtime::Android => {
             return Err(Error::Cli(
-                "expected native binary in update archive, found web runtime".into(),
+                "expected native binary in update archive, found a web or Android runtime".into(),
             ));
         }
     };
