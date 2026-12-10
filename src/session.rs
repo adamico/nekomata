@@ -3791,6 +3791,10 @@ impl Session {
 /// resets state via `_init()`.
 pub fn run(vfs: Rc<dyn VirtualFs>, dev: bool, force_fullscreen: bool) -> crate::Result<()> {
     let session = Session::new(vfs, dev, force_fullscreen)?;
+    // The last boot breadcrumb on Android: the window is up and `_init`
+    // has run. Release smoke tests wait for this line in logcat.
+    #[cfg(android)]
+    crate::msg::info!("boot: session ready, entering frame loop");
     // Pinned env summary under NEKOMATA_VERBOSE=1. After `Session::new`
     // returns so `_init` has run and the heap-after-init reading is
     // steady-state.
