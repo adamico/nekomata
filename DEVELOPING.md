@@ -566,6 +566,13 @@ Then `just build-android` builds both ABIs into
 - **Logs go to logcat**, tag `nekomata`: `adb logcat -s nekomata`.
   stdout and stderr go nowhere on Android, so `msg::info!` and friends write
   through `__android_log_write` there. raylib logs under the tag `raylib`.
+- **Save data lives in the app's private data folder**, which
+  `sola_android_data_path()` returns (`/data/user/0/<package>/files`):
+  `<game_id>/save.json` plus the settings, keymap and pad map files beside
+  it. `directories` has no Android backend, so `save::save_dir` has an
+  Android arm. Uninstalling the app deletes it. On the emulator's default
+  (non-Play) image, `adb root` then
+  `adb shell ls /data/data/<package>/files/<game_id>` shows the files.
 
 ### The symbol audit
 

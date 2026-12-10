@@ -8,7 +8,8 @@
 //! runs it through the same path fused mode uses.
 
 use crate::bundle::Bundle;
-use std::ffi::{CString, c_char, c_int, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::path::PathBuf;
 
 /// Where export puts the bundle in the APK: `assets/game.neko`. The
 /// asset manager names it without the `assets/` prefix.
@@ -115,6 +116,22 @@ fn read_asset(name: &str) -> std::io::Result<Vec<u8>> {
         AAsset_close(asset);
         result
     }
+}
+
+/// The app's private data folder (`/data/user/0/<package>/files`), which
+/// holds save data, settings and remaps. `None` before `android_main`
+/// has run or if the platform gave no folder.
+pub fn data_path() -> Option<PathBuf> {
+    // SAFETY: plain call; returns null or the activity's
+    // `internalDataPath`, a NUL-terminated string the activity owns for
+    // its lifetime. It's copied out before returning.
+    let ptr = unsafe { sola_raylib::ffi::android::sola_android_data_path() };
+    if ptr.is_null() {
+        return None;
+    }
+    // SAFETY: non-null, NUL-terminated (see above).
+    let path = unsafe { CStr::from_ptr(ptr) }.to_str().ok()?;
+    (!path.is_empty()).then(|| PathBuf::from(path))
 }
 
 /// The framework's entry into the app, which it looks up after loading
