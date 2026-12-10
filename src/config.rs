@@ -118,6 +118,11 @@ pub struct Config {
     /// Which way the screen faces on Android. Defaults to landscape. Set
     /// via `_config().orientation`.
     pub orientation: Orientation,
+    /// What was wrong with the three Android fields above, one message
+    /// each, naming the field and what it allows. The game runs with the
+    /// defaults (the messages are logged); an Android export refuses to
+    /// ship them.
+    pub android_field_errors: Vec<String>,
 }
 
 /// The screen orientation a game runs in on a phone, from
@@ -163,6 +168,7 @@ impl Default for Config {
             android_version_code: 1,
             android_version_name: "1.0".into(),
             orientation: Orientation::Landscape,
+            android_field_errors: Vec::new(),
         }
     }
 }
@@ -316,18 +322,20 @@ fn touch_buttons(tbl: &LuaTable, mut error_sink: Option<&mut Option<String>>) ->
 }
 
 /// Reads the Android app identity and display fields into `config`. A
-/// field of the wrong type or out of range is logged and recorded in
-/// `error_sink`, and keeps its default.
+/// field of the wrong type or out of range is logged, recorded in
+/// `error_sink` and `config.android_field_errors`, and keeps its default.
 fn read_android_fields(
     tbl: &LuaTable,
     config: &mut Config,
     mut error_sink: Option<&mut Option<String>>,
 ) {
+    let mut errors = Vec::new();
     let mut report = |msg: String| {
         crate::msg::err!("{}", msg);
         if let Some(sink) = error_sink.as_deref_mut() {
-            *sink = Some(msg);
+            *sink = Some(msg.clone());
         }
+        errors.push(msg);
     };
     let field = |key: &str| tbl.get::<LuaValue>(key).unwrap_or(LuaValue::Nil);
 
@@ -377,6 +385,7 @@ fn read_android_fields(
             )),
         }
     }
+    config.android_field_errors = errors;
 }
 
 /// A short description of a bad `_config()` value for an error message:
@@ -498,6 +507,26 @@ mod tests {
             assert_eq!(config.orientation, want, "{name}");
             assert_eq!(err, None);
         }
+    }
+
+    #[test]
+    fn bad_android_fields_are_kept_for_export_to_refuse() {
+        let (config, _) = read(
+            r#"function _config() return { orientation = "sideways", android_version_code = 0 } end"#,
+        );
+        assert_eq!(config.android_field_errors.len(), 2);
+        assert!(
+            config.android_field_errors[0].contains("android_version_code"),
+            "{:?}",
+            config.android_field_errors
+        );
+        assert!(
+            config.android_field_errors[1].contains("orientation"),
+            "{:?}",
+            config.android_field_errors
+        );
+        let (config, _) = read(r#"function _config() return { orientation = "portrait" } end"#);
+        assert!(config.android_field_errors.is_empty());
     }
 
     #[test]

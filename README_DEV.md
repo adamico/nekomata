@@ -492,11 +492,13 @@ Supported fields:
   `"1.0"`): the version an Android export carries. The code is a whole number
   from 1 to 2100000000 that must go up with every release, so Android installs
   the new APK as an update; the name is the version players see. A bad value is
-  reported and the default kept. Optional.
+  reported and the game runs with the default, but an Android export stops
+  until it's fixed. Optional.
 - `orientation` (default `"landscape"`): which way the screen faces on Android.
   `"landscape"` follows the sensor between both landscape directions,
   `"portrait"` stays upright, and `"sensor"` turns whichever way the phone is
-  held. Any other value is reported and the default kept. Android apps always
+  held. Any other value is reported and the game runs landscape, but an Android
+  export stops until it's fixed. Android apps always
   run full-screen, with the status and navigation bars hidden. Optional.
 
 ```lua

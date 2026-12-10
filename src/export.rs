@@ -349,6 +349,15 @@ fn export_android(
     opts: &Opts,
     out_path: &Path,
 ) -> Result<()> {
+    // The game runs with defaults for these, but an APK would carry them
+    // into its manifest for good (the version code most of all), so the
+    // export stops instead.
+    if !opts.config.android_field_errors.is_empty() {
+        return Err(Error::Cli(format!(
+            "can't export for Android until _config() is fixed:\n  {}",
+            opts.config.android_field_errors.join("\n  ")
+        )));
+    }
     // Keeps a downloaded or extracted template alive until the APK is
     // written.
     let scratch = tempfile::tempdir()
@@ -1419,6 +1428,37 @@ mod tests {
             err.contains("--android-keystore only applies to --target {android,all}"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn android_export_refuses_a_bad_android_config_field() {
+        let lua = mlua::Lua::new();
+        lua.load(r#"function _config() return { orientation = "sideways" } end"#)
+            .exec()
+            .unwrap();
+        let config = crate::config::Config::read_from_lua(&lua, None);
+        let dir = tempdir().unwrap();
+        let source = templates::Source {
+            cache_root: dir.path().join("cache"),
+            base_url: "http://127.0.0.1:1".into(),
+            version: "1.4.0".into(),
+        };
+        let opts = Opts {
+            config: &config,
+            ..test_opts(&source)
+        };
+        let name = crate::project_name::ProjectName::resolve(Some("Hello"), None);
+        let out = dir.path().join("hello.apk");
+        let err = export_android(&hello_bundle(), &name, &opts, &out)
+            .unwrap_err()
+            .to_string();
+        // The field and what it allows, not the (also missing) template.
+        assert!(err.contains("orientation"), "{err}");
+        assert!(
+            err.contains(r#""landscape", "portrait" or "sensor""#),
+            "{err}"
+        );
+        assert!(!out.exists());
     }
 
     #[test]
