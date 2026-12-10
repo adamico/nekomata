@@ -264,6 +264,32 @@ make_tag() {
   rm -f "$NOTES_FILE.tag"
 }
 
+# open_issue_refs: the still-open issues that the commits and merged PRs since
+# the previous release refer to, one "NUMBER<tab>KIND<tab>TITLE" line each.
+# KIND is "fixes" when a closing keyword (fixes/closes/resolves #N) points at
+# it and "refs" otherwise. A plain mention doesn't mean the release resolves
+# the issue, so these are suggestions for the human, never closed unasked.
+open_issue_refs() {
+  local prev range text prs pr nums n kind title
+  prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' "$TAG^" 2>/dev/null) || return 0
+  range="$prev..$TAG"
+  prs=$(git log --merges --format=%s "$range" | grep -oE 'pull request #[0-9]+' | grep -oE '[0-9]+' || true)
+  text=$(git log --format=%B "$range")
+  for pr in $prs; do
+    text+=$'\n'$(gh pr view "$pr" --repo "$REPO" --json title,body --jq '.title + "\n" + .body' 2>/dev/null || true)
+  done
+  nums=$(grep -oE '#[0-9]+' <<<"$text" | tr -d '#' | sort -un || true)
+  for n in $nums; do
+    # The issues endpoint also returns PRs; keep open issues only.
+    title=$(gh api "repos/$REPO/issues/$n" \
+      --jq 'select(.pull_request == null and .state == "open") | .title' 2>/dev/null) || continue
+    [[ -n "$title" ]] || continue
+    kind=refs
+    if grep -qiE "(close[sd]?|fix(e[sd])?|resolve[sd]?):? #$n([^0-9]|$)" <<<"$text"; then kind=fixes; fi
+    printf '%s\t%s\t%s\n' "$n" "$kind" "$title"
+  done
+}
+
 # pr_state BRANCH: OPEN, MERGED or CLOSED for the newest PR from BRANCH; empty
 # if there is none.
 pr_state() {
@@ -658,9 +684,24 @@ pause
 # ── 15 ────────────────────────────────────────────────────────────────────
 stage "Close issues and announce"
 say "Issues this release resolves get a comment and are closed."
-note "For v1.2.0: 15 (licences), 20 (the release), and 19 if the screenshots are done."
-ask CLOSE_ISSUES "Issue numbers, e.g. 15 19 20 (blank to skip):" || true
-CLOSE_ISSUES="${CLOSE_ISSUES:-}"
+say "Looking for open issues the commits and PRs since the last release mention..."
+suggested=""
+refs=$(open_issue_refs)
+if [[ -z "$refs" ]]; then
+  note "None found. Issues a PR closed with 'Closes #N' are already closed."
+else
+  while IFS=$'\t' read -r n kind title; do
+    if [[ "$kind" == fixes ]]; then
+      step "#$n $title ${GREEN}(a closing keyword points at it)${RESET}"
+      suggested+="$n "
+    else
+      step "#$n $title ${DIM}(only mentioned: check it's resolved)${RESET}"
+    fi
+  done <<<"$refs"
+fi
+note "The prompt is pre-filled with the ones a closing keyword points at. Edit it freely."
+CLOSE_ISSUES=""
+read -e -r -i "$suggested" -p "  Issue numbers to close (blank to skip): " CLOSE_ISSUES || true
 CLOSE_ISSUES="${CLOSE_ISSUES//[,#]/ }"   # accept "15, 19", "#15 #19", ...
 for n in $CLOSE_ISSUES; do
   if [[ ! "$n" =~ ^[0-9]+$ ]]; then warn "skipping '$n': not an issue number"; continue; fi
