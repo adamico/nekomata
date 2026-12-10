@@ -278,13 +278,25 @@ finished stages skip themselves.
 
 ### Tagging
 
-Push a tag matching `v*` to trigger a release build:
+`main` only takes pull requests, so the release commits go out on a
+`release/vX.Y.Z` branch together with the tag. Pushing a tag matching `v*`
+triggers a release build from the tagged commit, so it doesn't wait for the
+PR's CI:
 
 ```sh
 git tag -a v0.1.0
 # paste in the changelog into the tag
-git push origin v0.1.0
+git push --atomic origin HEAD:refs/heads/release/v0.1.0 v0.1.0
 ```
+
+Then open a PR from `release/v0.1.0` and merge it with a **merge commit**, not
+squash or rebase: the tag points at the release commit, which has to stay in
+`main`'s history.
+
+A local tag of the same name that isn't on a release commit, such as one of
+upstream usagi's own `vX.Y.Z` tags fetched from its repository, makes the
+wizard stop. Move it aside with `git tag usagi/vX.Y.Z vX.Y.Z && git tag -d
+vX.Y.Z`.
 
 ### Publishing the Release
 
@@ -350,8 +362,9 @@ Push a new version of notetris to itch.io: `./examples/notetris/push.rb`
 
 After the release is made, bump the version in `Cargo.toml` to the next version
 that will be worked on and add the `-dev` suffix. So if `v1.1.0` was just
-released, update it to `1.2.0-dev` and run `cargo update -p nekomata`. Commit and
-push this to GitHub. This helps make it clear that what's on `main` is not the
+released, update it to `1.2.0-dev` and run `cargo update -p nekomata`. Commit it
+on its own branch and open a PR, once the release PR is merged (both change the
+version line). This helps make it clear that what's on `main` is not the
 published version nor the upcoming version (yet).
 
 ## Build Environment Notes

@@ -206,6 +206,10 @@ finish() {
 # Ctrl-C and re-run: every stage that changes something first checks whether
 # it is already done (version bumped, release commit made, tag pushed, release
 # published) and skips itself if so.
+#
+# `main` only takes pull requests, so nothing is pushed to it directly: the
+# release commits go out on `release/vX.Y.Z` with the tag, and the next -dev
+# bump goes out on its own branch. Both become PRs.
 
 REPO="nekomata-engine/nekomata"
 
@@ -248,6 +252,25 @@ changelog_section() {
 # tag_exists_remote: the tag is already on origin.
 tag_exists_remote() { git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; }
 
+# tag_commit: the commit the local $TAG points at; empty if there's no such tag.
+tag_commit() { git rev-parse -q --verify "refs/tags/$TAG^{commit}" 2>/dev/null || true; }
+
+# make_tag: an annotated $TAG on HEAD, the release commit, with this version's
+# changelog section as its message.
+make_tag() {
+  changelog_section > "$NOTES_FILE"
+  { printf '%s\n\n' "$TAG"; cat "$NOTES_FILE"; } > "$NOTES_FILE.tag"
+  run git tag -a "$TAG" --cleanup=verbatim -F "$NOTES_FILE.tag"
+  rm -f "$NOTES_FILE.tag"
+}
+
+# pr_state BRANCH: OPEN, MERGED or CLOSED for the newest PR from BRANCH; empty
+# if there is none.
+pr_state() {
+  gh pr list --repo "$REPO" --head "$1" --state all --limit 1 \
+    --json state --jq '.[0].state // empty' 2>/dev/null || true
+}
+
 # release_state: "none", "draft" or "published" for the GitHub release of $TAG.
 release_state() {
   local draft
@@ -271,7 +294,7 @@ expected_assets() {
 
 run_wizard() {
 
-TOTAL_STAGES=16
+TOTAL_STAGES=15
 
 VERSION="${1:-}"
 if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
@@ -279,6 +302,7 @@ if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
   exit 2
 fi
 TAG="v$VERSION"
+RELEASE_BRANCH="release/$TAG"
 NOTES_FILE="$(mktemp)"
 trap 'rm -f "$NOTES_FILE"' EXIT
 
@@ -308,16 +332,42 @@ run git fetch --tags origin main
 if ! git merge-base --is-ancestor origin/main HEAD; then
   warn "local main is behind origin/main: run 'git pull --ff-only' first"; exit 1
 fi
-if [[ -z "$(git tag -l "$TAG")" ]] && tag_exists_remote; then
+if [[ -z "$(tag_commit)" ]] && tag_exists_remote; then
   warn "$TAG already exists on origin but not locally: run 'git fetch --tags'"; exit 1
+fi
+# A $TAG that isn't on a release commit belongs to someone else, such as
+# upstream usagi's own vX.Y.Z fetched from its repository. Carrying on would
+# skip tagging the real release commit and fail the drift check.
+if [[ -n "$(tag_commit)" ]]; then
+  tag_subject=$(git log -1 --format=%s "$(tag_commit)")
+  if [[ "$tag_subject" != "chore(release): $TAG" ]]; then
+    warn "$TAG already exists locally, on $(git rev-parse --short "$(tag_commit)") \"$tag_subject\","
+    warn "which isn't a release commit (an upstream usagi tag?). Move it aside and re-run:"
+    warn "  git tag usagi/$TAG $TAG && git tag -d $TAG"
+    exit 1
+  fi
+  if tag_exists_remote; then
+    remote_commit=$(git ls-remote origin "refs/tags/$TAG^{}" | cut -f1)
+    if [[ -n "$remote_commit" && "$remote_commit" != "$(tag_commit)" ]]; then
+      warn "$TAG points at $(git rev-parse --short "$(tag_commit)") here but at ${remote_commit:0:7} on origin."
+      warn "Sort out which one is the release before going on."
+      exit 1
+    fi
+  fi
+fi
+# Stopped between the release commit and its tag: tag it now, or 'just ok'
+# fails the drift check on a changelog section that has no tag yet.
+if [[ "$(git log -1 --format=%s)" == "chore(release): $TAG" && -z "$(tag_commit)" ]]; then
+  note "HEAD is the release commit but $TAG is missing: tagging it now."
+  make_tag
 fi
 say "Releasing ${BOLD}$TAG${RESET} (Cargo.toml currently says $(cargo_version))."
 pause
 
 # Once the tag is out, the pre-release checks and edits are done: skip ahead.
 if tag_exists_remote; then
-  _STAGE_INDEX=10
-  note "$TAG is already on origin: skipping to the release workflow."
+  _STAGE_INDEX=9
+  note "$TAG is already on origin: skipping to the release PR and workflow."
   pause
 else
 
@@ -413,7 +463,7 @@ fi
 pause
 
 # ── 9 ─────────────────────────────────────────────────────────────────────
-stage "Release commit: version, manual, changelog"
+stage "Release commit and $TAG"
 if [[ "$(git log -1 --format=%s)" == "chore(release): $TAG" ]]; then
   note "HEAD is already the release commit: skipping."
 else
@@ -439,34 +489,55 @@ else
   run git add Cargo.toml Cargo.lock README_DEV.md CHANGELOG.md
   run git commit -m "chore(release): $TAG"
 fi
-pause
-
-# ── 10 ────────────────────────────────────────────────────────────────────
-stage "Tag $TAG"
-changelog_section > "$NOTES_FILE"
-if [[ -n "$(git tag -l "$TAG")" ]]; then
+# Tag in the same stage as the commit: the drift check in 'just ok' fails on
+# a release commit whose tag doesn't exist yet.
+if [[ -n "$(tag_commit)" ]]; then
   note "$TAG already exists locally: skipping."
 else
   say "An annotated tag on the release commit, with the changelog section as its message."
-  { printf '%s\n\n' "$TAG"; cat "$NOTES_FILE"; } > "$NOTES_FILE.tag"
-  run git tag -a "$TAG" --cleanup=verbatim -F "$NOTES_FILE.tag"
-  rm -f "$NOTES_FILE.tag"
+  make_tag
 fi
 say "With the tag in place the drift check must pass:"
 run just changelog-check
 pause
 
-# ── 11 ────────────────────────────────────────────────────────────────────
-stage "Push main and $TAG"
-say "This publishes the release commit and starts the release workflow,"
-say "which builds every platform's runtime template. The pre-push hook runs 'just ok'."
-git --no-pager log --oneline origin/main..HEAD
-confirm "Push main and $TAG to origin?" || exit 1
-run git push --atomic origin main "$TAG"
-
 fi  # end of the pre-tag stages
 
-# ── 12 ────────────────────────────────────────────────────────────────────
+# ── 10 ────────────────────────────────────────────────────────────────────
+stage "Push $TAG and open the release PR"
+say "main only takes pull requests, so the release commits go out on $RELEASE_BRANCH."
+say "$TAG goes out with them. The release workflow builds from the tag, so it"
+say "starts right away instead of waiting on the PR's CI."
+release_commit=$(tag_commit)
+if tag_exists_remote; then
+  note "$TAG is already on origin."
+else
+  git --no-pager log --oneline origin/main.."$release_commit"
+  note "The pre-push hook runs 'just ok'."
+  confirm "Push $RELEASE_BRANCH and $TAG to origin?" || exit 1
+  run git push --atomic origin "$release_commit:refs/heads/$RELEASE_BRANCH" "$TAG"
+fi
+release_pr=$(pr_state "$RELEASE_BRANCH")
+if [[ "$release_pr" == "MERGED" ]]; then
+  note "The release PR is already merged."
+elif [[ "$release_pr" == "OPEN" ]]; then
+  note "The release PR is open: $(gh pr view "$RELEASE_BRANCH" --repo "$REPO" --json url --jq .url)"
+else
+  if ! git ls-remote --exit-code --heads origin "$RELEASE_BRANCH" >/dev/null 2>&1; then
+    run git push origin "$release_commit:refs/heads/$RELEASE_BRANCH"
+  fi
+  run gh pr create --repo "$REPO" --base main --head "$RELEASE_BRANCH" \
+    --title "chore(release): $TAG" \
+    --body "Release commits for $TAG from \`scripts/release_wizard.sh\`. Merge with a merge commit, not squash or rebase: $TAG points at the release commit, which has to stay in main's history."
+fi
+if [[ "$release_pr" != "MERGED" ]]; then
+  warn "Merge the PR with \"Create a merge commit\" once CI passes, not squash or rebase:"
+  warn "$TAG points at the release commit, which has to stay in main's history."
+  note "No need to wait for it: carry on with the release workflow meanwhile."
+fi
+pause
+
+# ── 11 ────────────────────────────────────────────────────────────────────
 stage "Release workflow"
 if [[ "$(release_state)" != "none" ]]; then
   note "The $TAG release already exists: skipping the wait."
@@ -494,7 +565,7 @@ else
 fi
 pause
 
-# ── 13 ────────────────────────────────────────────────────────────────────
+# ── 12 ────────────────────────────────────────────────────────────────────
 stage "Publish the GitHub release"
 state=$(release_state)
 if [[ "$state" == "published" ]]; then
@@ -529,7 +600,7 @@ while read -r asset; do
 done < <(expected_assets)
 pause
 
-# ── 14 ────────────────────────────────────────────────────────────────────
+# ── 13 ────────────────────────────────────────────────────────────────────
 stage "itch.io"
 if have butler && have ruby; then
   if confirm "Push the $TAG archives to itch.io (just push-itch $TAG)?"; then
@@ -548,25 +619,43 @@ step "Write a devlog post on the itch.io page with the changelog section."
 open_url "https://itch.io/dashboard"
 pause "Devlog posted (or skipped)? Press Enter"
 
-# ── 15 ────────────────────────────────────────────────────────────────────
+# ── 14 ────────────────────────────────────────────────────────────────────
 stage "Back to development"
 IFS=. read -r major minor _ <<<"${VERSION%%-*}"
 next_dev="$major.$((minor + 1)).0-dev"
-if [[ "$(cargo_version)" == *-dev ]]; then
-  note "Cargo.toml is already at $(cargo_version): skipping."
+say "Bump Cargo.toml to the next version with a -dev suffix, so main never"
+say "claims to be the published release. It goes to main as its own PR."
+if [[ "$(pr_state "$RELEASE_BRANCH")" != "MERGED" ]]; then
+  # The bump changes the version line the release PR also changes: cut it
+  # from main after the release PR is in, or the two PRs conflict.
+  warn "The release PR ($RELEASE_BRANCH) isn't merged yet, and the bump would"
+  warn "conflict with it. Merge it once CI passes, then re-run this wizard."
+  SKIPPED+=("bump main to $next_dev once the release PR is merged (re-run the wizard)")
 else
-  say "Bump Cargo.toml to the next version with a -dev suffix, so main never"
-  say "claims to be the published release."
-  ask NEXT_DEV "Next dev version [$next_dev]:" || true
-  NEXT_DEV="${NEXT_DEV:-$next_dev}"
-  set_cargo_version "$NEXT_DEV"
-  run git add Cargo.toml Cargo.lock
-  run git commit -m "chore: start $NEXT_DEV"
-  confirm "Push it to main?" && run git push origin main
+  run git pull --ff-only origin main
+  if [[ "$(cargo_version)" == *-dev ]]; then
+    note "main is already at $(cargo_version): skipping."
+  elif git ls-remote --exit-code --heads origin "chore/start-$next_dev" >/dev/null 2>&1; then
+    note "chore/start-$next_dev is already on origin: skipping."
+  else
+    ask NEXT_DEV "Next dev version [$next_dev]:" || true
+    NEXT_DEV="${NEXT_DEV:-$next_dev}"
+    dev_branch="chore/start-$NEXT_DEV"
+    run git switch -c "$dev_branch"
+    set_cargo_version "$NEXT_DEV"
+    run git add Cargo.toml Cargo.lock
+    run git commit -m "chore: start $NEXT_DEV"
+    run git push -u origin "$dev_branch"
+    run gh pr create --repo "$REPO" --base main --head "$dev_branch" \
+      --title "chore: start $NEXT_DEV" \
+      --body "Bumps Cargo.toml to $NEXT_DEV after the $TAG release."
+    run git switch main
+    note "Merge that PR once CI passes."
+  fi
 fi
 pause
 
-# ── 16 ────────────────────────────────────────────────────────────────────
+# ── 15 ────────────────────────────────────────────────────────────────────
 stage "Close issues and announce"
 say "Issues this release resolves get a comment and are closed."
 note "For v1.2.0: 15 (licences), 20 (the release), and 19 if the screenshots are done."
