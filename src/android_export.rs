@@ -206,6 +206,11 @@ pub fn manifest(spec: &ManifestSpec) -> apk::AndroidManifest {
             "orientation|screenSize|screenLayout|keyboardHidden|density|uiMode".into(),
         ),
         orientation: Some(screen_orientation(spec.orientation).into()),
+        // One instance per task: a launch whose intent differs from the
+        // one that started the task (a store's "Open", a shortcut) brings
+        // the running game forward instead of stacking a second activity,
+        // which would start a second session in the same process.
+        launch_mode: Some("singleTask".into()),
         meta_data: vec![MetaData {
             name: "android.app.lib_name".into(),
             value: LIB_NAME.into(),
@@ -835,6 +840,12 @@ pub(crate) mod tests {
         .to_string();
         assert!(xml.contains(r#"android:versionCode="42""#), "{xml}");
         assert!(xml.contains(r#"android:versionName="2.1.0 beta""#), "{xml}");
+    }
+
+    #[test]
+    fn manifest_keeps_one_game_instance_per_task() {
+        let xml = manifest(&hello_spec()).to_string();
+        assert!(xml.contains(r#"android:launchMode="singleTask""#), "{xml}");
     }
 
     fn orientation_attr(orientation: Orientation) -> Option<String> {

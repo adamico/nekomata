@@ -13,7 +13,7 @@ use crate::bundle::Bundle;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::PathBuf;
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicPtr, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 /// `AASSET_MODE_STREAMING` from `android/asset_manager.h`.
 const AASSET_MODE_STREAMING: c_int = 2;
@@ -38,7 +38,14 @@ unsafe extern "C" {
     fn AAsset_getLength64(asset: *mut c_void) -> i64;
     fn AAsset_read(asset: *mut c_void, buf: *mut c_void, count: usize) -> c_int;
     fn AAsset_close(asset: *mut c_void);
+    fn ANativeActivity_finish(activity: *mut c_void);
 }
+
+/// Whether an activity in this process owns the session: set when the
+/// glue takes an activity, cleared when its `main` returns. raylib keeps
+/// one window and one `android_app` per process, so a second activity
+/// can't run alongside the first.
+static SESSION_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// Writes one message to logcat under the `nekomata` tag. A message
 /// with an interior NUL is cut at it rather than dropped.
@@ -61,7 +68,8 @@ pub fn log(priority: LogPriority, message: &str) {
 /// The glue can call it more than once in one process: when the system
 /// relaunches the activity (a config change it can't absorb), the old
 /// `main` returns and a new one starts on a new thread. Everything here
-/// is safe to run again.
+/// is safe to run again. Two at once never happens: see
+/// [`ANativeActivity_onCreate`].
 #[unsafe(no_mangle)]
 pub extern "C" fn main(_argc: c_int, _argv: *mut *mut c_char) -> c_int {
     // The first breadcrumb: if it's missing from logcat, the library
@@ -90,6 +98,7 @@ pub extern "C" fn main(_argc: c_int, _argv: *mut *mut c_char) -> c_int {
         }
     };
     disarm_report();
+    SESSION_ACTIVE.store(false, Ordering::SeqCst);
     code
 }
 
@@ -368,6 +377,12 @@ pub fn data_path() -> Option<PathBuf> {
 /// compiles the glue's copy under another name and this exports the
 /// real one.
 ///
+/// An activity created while another one still runs the session (the
+/// manifest's `singleTask` should prevent it) is finished at once and
+/// never reaches the glue. Letting it through would overwrite the glue's
+/// per-process app state under the running session and start a second
+/// raylib window, which aborts.
+///
 /// # Safety
 ///
 /// Called only by the Android framework, with its own activity and
@@ -378,6 +393,13 @@ pub unsafe extern "C" fn ANativeActivity_onCreate(
     saved_state: *mut c_void,
     saved_state_size: usize,
 ) {
+    if SESSION_ACTIVE.swap(true, Ordering::SeqCst) {
+        crate::msg::warn!("boot: a game session is already running; closing the extra activity");
+        // SAFETY: `activity` is the framework's live activity for this
+        // call. With no callbacks installed, it only receives the finish.
+        unsafe { ANativeActivity_finish(activity) };
+        return;
+    }
     // SAFETY: forwards the framework's arguments to the glue unchanged.
     unsafe {
         sola_raylib::ffi::android::__sola_anative_activity_on_create(
