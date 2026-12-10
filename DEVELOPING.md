@@ -672,10 +672,12 @@ installs over the last one.
   the glue's `onResume` and `onWindowFocusChanged` to hide them again after
   a task switch or an edge swipe. No sola-raylib bridge is needed.
 - **The package name is the game id**, mapped when the id isn't a valid
-  Android package (`android_export::package_name`, with a warning): empty
+  Android package (`android_export::package_name`): empty
   segments are dropped, other characters become `_`, a segment that doesn't
-  start with a letter gets an `x` prefix, and a one-segment id gets
-  `com.nekomata.`. So `com.nekomata.my-game` ships as
+  start with a letter gets an `x` prefix, a Java keyword segment gets a `_`
+  suffix, and a one-segment id gets `com.nekomata.`. Only an id set in
+  `_config().game_id` warns; the engine's `com.nekomata.<name>` fallback is
+  mapped silently. So `com.nekomata.my-game` ships as
   `com.nekomata.my_game`. The package is the app's update identity and data
   folder, so the mapping must never change.
 

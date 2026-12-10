@@ -1830,8 +1830,13 @@ like the others.
 - **Package name.** The APK's package name is your game id (see
   [`_config`](#_config) `game_id`). Android wants a reverse-DNS name such as
   `com.yourname.snake`; an id that isn't one is adjusted, and the export
-  prints the name it used. Keep it stable: Android treats a new package name
-  as a different app, with its own save data.
+  prints the name it used: characters other than letters, digits and `_`
+  become `_`, a part starting with a digit gets an `x` in front, and a part
+  that is a Java keyword (`new`, `class`, …) gets a `_` after it. So
+  `com.yourname.my-game` and `com.yourname.my_game` end up as the same
+  package, and one game installs over the other; give each game its own id.
+  Keep it stable: Android treats a new package name as a different app, with
+  its own save data.
 - **Signing.** The APK is signed with a debug key, which is fine for
   sideloading and itch.io. An update installs over an earlier export only
   when both were signed with the same key; to sign with your own, see

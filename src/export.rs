@@ -390,12 +390,12 @@ fn export_android(
     };
     let template = crate::android_export::Template::locate(&template_dir)?;
     let package = crate::android_export::package_name(opts.bundle_id)?;
-    if package != opts.bundle_id {
-        crate::msg::warn!(
-            "game id '{}' isn't a valid Android package name; the APK uses '{package}'. \
-             Set _config().game_id to a reverse-DNS id to choose it",
-            opts.bundle_id
-        );
+    if let Some(warning) = crate::android_export::package_warning(
+        opts.bundle_id,
+        &package,
+        opts.config.game_id.is_some(),
+    ) {
+        crate::msg::warn!("{warning}");
     }
     let config = opts.config;
     let manifest = crate::android_export::manifest(&crate::android_export::ManifestSpec {

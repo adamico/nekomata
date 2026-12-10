@@ -29,9 +29,12 @@ const SINGLE_SEGMENT_PREFIX: &str = "com.nekomata";
 /// - empty segments are dropped;
 /// - any other character becomes `_`;
 /// - a segment that doesn't start with a letter gets an `x` prefix;
+/// - a segment that is a Java keyword or literal (`new`, `class`, `true`)
+///   gets a `_` suffix;
 /// - a single remaining segment gets the `com.nekomata.` prefix.
 ///
-/// Fails only when no segment is left.
+/// Fails only when no segment is left. The mapping can join ids: `my-game`
+/// and `my_game` both become `my_game`.
 pub fn package_name(game_id: &str) -> Result<String> {
     let segments: Vec<String> = game_id
         .split('.')
@@ -47,10 +50,12 @@ pub fn package_name(game_id: &str) -> Result<String> {
                     }
                 })
                 .collect();
-            if mapped.starts_with(|c: char| c.is_ascii_alphabetic()) {
-                mapped
-            } else {
+            if !mapped.starts_with(|c: char| c.is_ascii_alphabetic()) {
                 format!("x{mapped}")
+            } else if JAVA_RESERVED.contains(&mapped.as_str()) {
+                format!("{mapped}_")
+            } else {
+                mapped
             }
         })
         .collect();
@@ -62,6 +67,79 @@ pub fn package_name(game_id: &str) -> Result<String> {
         1 => Ok(format!("{SINGLE_SEGMENT_PREFIX}.{}", segments[0])),
         _ => Ok(segments.join(".")),
     }
+}
+
+/// Java's keywords and literals, which Android rejects as package
+/// segments.
+const JAVA_RESERVED: &[&str] = &[
+    "abstract",
+    "assert",
+    "boolean",
+    "break",
+    "byte",
+    "case",
+    "catch",
+    "char",
+    "class",
+    "const",
+    "continue",
+    "default",
+    "do",
+    "double",
+    "else",
+    "enum",
+    "extends",
+    "false",
+    "final",
+    "finally",
+    "float",
+    "for",
+    "goto",
+    "if",
+    "implements",
+    "import",
+    "instanceof",
+    "int",
+    "interface",
+    "long",
+    "native",
+    "new",
+    "null",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "return",
+    "short",
+    "static",
+    "strictfp",
+    "super",
+    "switch",
+    "synchronized",
+    "this",
+    "throw",
+    "throws",
+    "transient",
+    "true",
+    "try",
+    "void",
+    "volatile",
+    "while",
+    "_",
+];
+
+/// The warning an export prints when `package` (from [`package_name`])
+/// differs from the game id, so the developer learns their id was
+/// changed. `None` when it wasn't, or when the id is the engine's own
+/// fallback rather than one set in `_config().game_id`: nobody chose it,
+/// and asking them to fix it would be noise.
+pub fn package_warning(game_id: &str, package: &str, set_in_config: bool) -> Option<String> {
+    (set_in_config && package != game_id).then(|| {
+        format!(
+            "game id '{game_id}' isn't a valid Android package name; the APK uses \
+             '{package}'. Set _config().game_id to a reverse-DNS id to choose it"
+        )
+    })
 }
 
 /// What goes into the APK's manifest besides the fixed NativeActivity
@@ -866,6 +944,49 @@ pub(crate) mod tests {
         assert_eq!(
             package_name("Snake-2026").unwrap(),
             "com.nekomata.Snake_2026"
+        );
+    }
+
+    #[test]
+    fn package_name_suffixes_a_java_keyword_segment() {
+        // Android rejects a package with a Java keyword segment.
+        assert_eq!(package_name("com.example.new").unwrap(), "com.example.new_");
+        assert_eq!(
+            package_name("class.games.snake").unwrap(),
+            "class_.games.snake"
+        );
+        assert_eq!(package_name("com.true.null").unwrap(), "com.true_.null_");
+        assert_eq!(package_name("int").unwrap(), "com.nekomata.int_");
+        // Only whole segments: these are fine as they are.
+        assert_eq!(
+            package_name("com.newco.classic").unwrap(),
+            "com.newco.classic"
+        );
+    }
+
+    #[test]
+    fn no_package_warning_for_the_engines_own_fallback_id() {
+        // A game without _config().game_id gets `com.nekomata.<name>`,
+        // which keeps the `-` of a name like hello-nekomata.
+        assert_eq!(
+            package_warning(
+                "com.nekomata.hello-nekomata",
+                "com.nekomata.hello_nekomata",
+                false
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_configured_game_id_that_needed_mapping_is_warned_about() {
+        let warning =
+            package_warning("com.example.my-game", "com.example.my_game", true).expect("a warning");
+        assert!(warning.contains("com.example.my-game"), "{warning}");
+        assert!(warning.contains("com.example.my_game"), "{warning}");
+        assert_eq!(
+            package_warning("com.example.snake", "com.example.snake", true),
+            None
         );
     }
 
