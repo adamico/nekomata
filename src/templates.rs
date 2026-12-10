@@ -1067,8 +1067,14 @@ pub(crate) mod tests {
         assert!(err.to_string().contains("libnekomata.so"), "got: {err}");
 
         let dir = tempdir().unwrap();
-        std::fs::create_dir_all(dir.path().join("lib/x86_64")).unwrap();
-        std::fs::write(dir.path().join("lib/x86_64/libnekomata.so"), b"\x7fELF").unwrap();
+        for abi in ["arm64-v8a", "x86_64"] {
+            std::fs::create_dir_all(dir.path().join("lib").join(abi)).unwrap();
+            std::fs::write(
+                dir.path().join("lib").join(abi).join("libnekomata.so"),
+                b"\x7fELF",
+            )
+            .unwrap();
+        }
         let err = locate(dir.path(), Target::Android).unwrap_err();
         assert!(err.to_string().contains("android.jar"), "got: {err}");
     }

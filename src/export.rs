@@ -1350,8 +1350,14 @@ mod tests {
     /// A cached Android template for `version`, with the SDK's API 34 jar.
     fn cache_android_template(cache: &Path, version: &str, jar: &Path) {
         let dir = cache.join("templates").join(version).join("android");
-        std::fs::create_dir_all(dir.join("lib/x86_64")).unwrap();
-        std::fs::write(dir.join("lib/x86_64/libnekomata.so"), b"\x7fELF fake").unwrap();
+        for abi in ["arm64-v8a", "x86_64"] {
+            std::fs::create_dir_all(dir.join("lib").join(abi)).unwrap();
+            std::fs::write(
+                dir.join("lib").join(abi).join("libnekomata.so"),
+                b"\x7fELF fake",
+            )
+            .unwrap();
+        }
         std::fs::create_dir_all(dir.join("framework")).unwrap();
         std::fs::copy(jar, dir.join("framework/android.jar")).unwrap();
     }
@@ -1424,6 +1430,7 @@ mod tests {
         use templates::tests::{canned_server, make_tar_gz, sha256_hex};
         let jar_bytes = std::fs::read(&jar).unwrap();
         let payload = make_tar_gz(&[
+            ("lib/arm64-v8a/libnekomata.so", b"\x7fELF fake"),
             ("lib/x86_64/libnekomata.so", b"\x7fELF fake"),
             ("framework/android.jar", &jar_bytes),
         ]);

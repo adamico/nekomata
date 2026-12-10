@@ -20,6 +20,11 @@ pub const BUNDLE_ASSET: &str = "game.neko";
 /// is compiled against.
 pub const FRAMEWORK_JAR: &str = "framework/android.jar";
 
+/// In a template built for fewer than every ABI (`just build-android
+/// x86_64`), the ABIs it was built for, one per line. A template without
+/// it must hold every ABI. Release templates never carry it.
+pub const PARTIAL_ABIS_FILE: &str = "partial-abis.txt";
+
 /// An ABI's library inside the template, and inside the APK.
 pub fn lib_path(abi: &str) -> String {
     format!("lib/{abi}/lib{LIB_NAME}.so")

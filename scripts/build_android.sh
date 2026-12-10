@@ -78,6 +78,13 @@ for abi in "${abis[@]}"; do
   mkdir -p "$template/lib/$abi"
   cp "target/android/$abi/libnekomata.so" "$template/lib/$abi/"
 done
+# Export refuses a template missing an ABI, unless the template says it
+# was built for fewer on purpose (src/android/apk_layout.rs,
+# PARTIAL_ABIS_FILE). Release packaging never copies this note.
+if [ "${abis[*]}" != "${ANDROID_ABIS[*]}" ]; then
+  printf '%s\n' "${abis[@]}" > "$template/partial-abis.txt"
+  echo "[nekomata] $template/ holds only: ${abis[*]} (noted in partial-abis.txt)"
+fi
 jar=""
 for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}"; do
   if [ -n "$sdk" ] && [ -f "$sdk/platforms/android-34/android.jar" ]; then

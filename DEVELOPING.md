@@ -563,6 +563,10 @@ is compiled out.
 Then `just build-android` builds both ABIs into
 `target/android/<abi>/libnekomata.so` and audits each.
 `just build-android arm64-v8a` builds one; `--debug` makes a debug build.
+Export refuses a template that lacks an ABI, so a broken template can't
+ship an APK missing one. A build of fewer ABIs notes them in
+`target/android-template/partial-abis.txt`, and export packs just those;
+release packaging never copies the note.
 
 ### What the build fixes, and why
 

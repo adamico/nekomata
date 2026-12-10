@@ -2,7 +2,9 @@
 //! per-ABI `libnekomata.so` files and the game's bundle into an APK,
 //! in-process with the `apk` crate (no Java, Gradle or aapt2).
 
-use crate::android::apk_layout::{self, ASSETS_DIR, BUNDLE_ASSET, FRAMEWORK_JAR, LIB_NAME};
+use crate::android::apk_layout::{
+    self, ASSETS_DIR, BUNDLE_ASSET, FRAMEWORK_JAR, LIB_NAME, PARTIAL_ABIS_FILE,
+};
 use crate::bundle::Bundle;
 use crate::config::Orientation;
 use crate::{Error, Result};
@@ -177,21 +179,29 @@ impl Template {
     /// Finds the template's files in `dir` without reading them, which
     /// is all the template cache checks. Paths are exact, not searched
     /// for, because every ABI's library has the same file name.
+    ///
+    /// Every ABI in [`ABIS`] must be there, so a broken template can't
+    /// quietly ship an APK that won't install on some devices. A local
+    /// build of fewer ABIs says which in [`PARTIAL_ABIS_FILE`].
     pub fn find(dir: &Path) -> Result<Self> {
+        let wanted = wanted_abis(dir)?;
         let mut libs = Vec::new();
-        for target in ABIS {
+        let mut missing = Vec::new();
+        for target in wanted {
             let path = dir.join(lib_rel_path(target));
             if path.is_file() {
                 libs.push((target, path));
+            } else {
+                missing.push(lib_rel_path(target));
             }
         }
-        if libs.is_empty() {
-            let wanted: Vec<String> = ABIS.iter().map(|t| lib_rel_path(*t)).collect();
+        if !missing.is_empty() {
             return Err(Error::Cli(format!(
-                "Android template at {} has no engine library; expected {} \
-                 (build one with `just build-android`)",
+                "Android template at {} is missing {}; a template holds a library \
+                 for every ABI ({}). Build one with `just build-android`",
                 dir.display(),
-                wanted.join(" or "),
+                missing.join(" and "),
+                ABIS.map(|t| t.android_abi()).join(", "),
             )));
         }
         let framework_jar = dir.join(FRAMEWORK_JAR);
@@ -207,6 +217,42 @@ impl Template {
             framework_jar,
         })
     }
+}
+
+/// The ABIs the template in `dir` must hold: every one, unless its
+/// [`PARTIAL_ABIS_FILE`] names fewer.
+fn wanted_abis(dir: &Path) -> Result<Vec<apk::Target>> {
+    let note = match std::fs::read_to_string(dir.join(PARTIAL_ABIS_FILE)) {
+        Ok(note) => note,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(ABIS.to_vec()),
+        Err(e) => {
+            return Err(Error::Cli(format!(
+                "reading template {PARTIAL_ABIS_FILE}: {e}"
+            )));
+        }
+    };
+    let mut wanted = Vec::new();
+    for name in note.split_whitespace() {
+        let target = ABIS
+            .into_iter()
+            .find(|t| t.android_abi() == name)
+            .ok_or_else(|| {
+                Error::Cli(format!(
+                    "template {PARTIAL_ABIS_FILE} names '{name}', which isn't an ABI \
+                     nekomata builds ({})",
+                    ABIS.map(|t| t.android_abi()).join(", ")
+                ))
+            })?;
+        if !wanted.contains(&target) {
+            wanted.push(target);
+        }
+    }
+    if wanted.is_empty() {
+        return Err(Error::Cli(format!(
+            "template {PARTIAL_ABIS_FILE} names no ABI"
+        )));
+    }
+    Ok(wanted)
 }
 
 /// The library's path inside the template, and inside the APK.
@@ -382,12 +428,17 @@ pub(crate) mod tests {
     const FAKE_ELF: &[u8] = b"\x7fELF fake libnekomata";
 
     /// Lays out a template in `dir` with libraries for `abis` and the
-    /// framework jar copied from `jar` (if any).
+    /// framework jar copied from `jar` (if any). Fewer than every ABI
+    /// get the partial-ABI note, as `scripts/build_android.sh` writes it.
     fn write_template(dir: &Path, abis: &[&str], jar: Option<&Path>) {
+        std::fs::create_dir_all(dir).unwrap();
         for abi in abis {
             let lib_dir = dir.join("lib").join(abi);
             std::fs::create_dir_all(&lib_dir).unwrap();
             std::fs::write(lib_dir.join("libnekomata.so"), FAKE_ELF).unwrap();
+        }
+        if !abis.is_empty() && abis.len() < ABIS.len() {
+            std::fs::write(dir.join(PARTIAL_ABIS_FILE), abis.join("\n") + "\n").unwrap();
         }
         if let Some(jar) = jar {
             std::fs::create_dir_all(dir.join("framework")).unwrap();
@@ -560,13 +611,56 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn template_with_one_abi_packs_just_that_one() {
+    fn a_local_single_abi_template_packs_just_that_one() {
+        // `just build-android x86_64` notes the ABIs it built.
         let jar = require_sdk_jar!();
         let dir = tempdir().unwrap();
         write_template(dir.path(), &["x86_64"], Some(&jar));
         let t = Template::locate(dir.path()).unwrap();
         assert_eq!(t.libs.len(), 1);
         assert_eq!(t.libs[0].0.android_abi(), "x86_64");
+    }
+
+    #[test]
+    fn template_missing_an_abi_fails_naming_its_library() {
+        // A release-shaped template (no partial-ABI note) with one
+        // library gone must not quietly ship an APK without that ABI.
+        let dir = tempdir().unwrap();
+        write_template(dir.path(), &["arm64-v8a", "x86_64"], None);
+        std::fs::remove_file(dir.path().join("lib/arm64-v8a/libnekomata.so")).unwrap();
+        let err = locate_err(dir.path());
+        assert!(err.contains("lib/arm64-v8a/libnekomata.so"), "{err}");
+        assert!(!err.contains("lib/x86_64"), "{err}");
+    }
+
+    #[test]
+    fn template_with_an_abi_library_that_isnt_a_file_fails_naming_it() {
+        let dir = tempdir().unwrap();
+        write_template(dir.path(), &["arm64-v8a", "x86_64"], None);
+        let lib = dir.path().join("lib/x86_64/libnekomata.so");
+        std::fs::remove_file(&lib).unwrap();
+        std::fs::create_dir(&lib).unwrap();
+        let err = locate_err(dir.path());
+        assert!(err.contains("lib/x86_64/libnekomata.so"), "{err}");
+    }
+
+    #[test]
+    fn a_partial_abi_note_still_needs_the_abis_it_names() {
+        let dir = tempdir().unwrap();
+        write_template(dir.path(), &["x86_64"], None);
+        std::fs::remove_file(dir.path().join("lib/x86_64/libnekomata.so")).unwrap();
+        let err = locate_err(dir.path());
+        assert!(err.contains("lib/x86_64/libnekomata.so"), "{err}");
+    }
+
+    #[test]
+    fn a_partial_abi_note_naming_an_unknown_abi_fails() {
+        let dir = tempdir().unwrap();
+        write_template(dir.path(), &["x86_64"], None);
+        std::fs::write(dir.path().join(PARTIAL_ABIS_FILE), "mips\n").unwrap();
+        let err = locate_err(dir.path());
+        assert!(err.contains("mips"), "{err}");
+        assert!(err.contains(PARTIAL_ABIS_FILE), "{err}");
     }
 
     #[test]
