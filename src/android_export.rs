@@ -3,6 +3,7 @@
 //! in-process with the `apk` crate (no Java, Gradle or aapt2).
 
 use crate::bundle::Bundle;
+use crate::config::Orientation;
 use crate::{Error, Result};
 use std::path::{Path, PathBuf};
 
@@ -61,22 +62,42 @@ pub fn package_name(game_id: &str) -> Result<String> {
 }
 
 /// What goes into the APK's manifest besides the fixed NativeActivity
-/// shape. `_config()` fields (version, orientation) join it in #85.
+/// shape.
 pub struct ManifestSpec<'a> {
     /// From [`package_name`].
     pub package: &'a str,
     /// The launcher label: the game's display name.
     pub label: &'a str,
+    /// `_config().android_version_code`.
+    pub version_code: u32,
+    /// `_config().android_version_name`.
+    pub version_name: &'a str,
+    /// `_config().orientation`.
+    pub orientation: Orientation,
+}
+
+/// The activity's `android:screenOrientation` for a game's orientation.
+fn screen_orientation(orientation: Orientation) -> &'static str {
+    match orientation {
+        // Either landscape direction, so a phone turned over isn't
+        // upside down.
+        Orientation::Landscape => "sensorLandscape",
+        Orientation::Portrait => "portrait",
+        // All four directions, but a player's rotation lock wins.
+        Orientation::Sensor => "fullUser",
+    }
 }
 
 /// The lowest Android the engine runs on: Rust's std calls bionic
 /// functions that only exist from API 28.
 pub const MIN_SDK: u32 = 28;
 
-/// The target API for an APK without an icon. API 30+ targets must ship
-/// an aligned `resources.arsc`, which the `apk` crate only writes along
-/// with icon mipmaps; with an icon (#85) this can become 30.
-const TARGET_SDK_NO_ICON: u32 = 29;
+/// The target API. API 30+ targets must ship an aligned
+/// `resources.arsc`, which the `apk` crate only writes along with icon
+/// mipmaps; every export has an icon (the engine's at least), so 30.
+/// Google Play wants 35, which needs a newer framework jar than the
+/// `apk` crate can read.
+const TARGET_SDK: u32 = 30;
 
 /// The library the NativeActivity loads: `lib/<abi>/libnekomata.so`.
 const LIB_NAME: &str = "nekomata";
@@ -87,11 +108,11 @@ pub fn manifest(spec: &ManifestSpec) -> apk::AndroidManifest {
     use apk::manifest::{Activity, IntentFilter, MetaData, Sdk};
     let mut m = apk::AndroidManifest::default();
     m.package = Some(spec.package.to_owned());
-    m.version_code = Some(1);
-    m.version_name = Some("1.0".into());
+    m.version_code = Some(spec.version_code);
+    m.version_name = Some(spec.version_name.to_owned());
     m.sdk = Sdk {
         min_sdk_version: Some(MIN_SDK),
-        target_sdk_version: Some(TARGET_SDK_NO_ICON),
+        target_sdk_version: Some(TARGET_SDK),
         max_sdk_version: None,
     };
     m.application.label = Some(spec.label.to_owned());
@@ -105,6 +126,7 @@ pub fn manifest(spec: &ManifestSpec) -> apk::AndroidManifest {
         config_changes: Some(
             "orientation|screenSize|screenLayout|keyboardHidden|density|uiMode".into(),
         ),
+        orientation: Some(screen_orientation(spec.orientation).into()),
         meta_data: vec![MetaData {
             name: "android.app.lib_name".into(),
             value: LIB_NAME.into(),
@@ -212,16 +234,18 @@ fn check_framework_jar(jar: &Path) -> Result<()> {
 const BUNDLE_ENTRY_DIR: &str = "assets";
 const BUNDLE_FILE: &str = "game.neko";
 
-/// Writes `out_path`: the compiled `manifest`, each of the template's
-/// libraries at `lib/<abi>/libnekomata.so`, and `bundle` at
-/// `assets/game.neko`, v2-signed. `signer` `None` signs with the debug
-/// key the `apk` crate ships, which is the same on every export, so a
-/// re-export installs over the last one; a release key (#86) passes its
-/// own.
+/// Writes `out_path`: the compiled `manifest`, the launcher icon
+/// `icon_png` (a square PNG of at least 512 px) scaled to each density
+/// under `res/icon/`, each of the template's libraries at
+/// `lib/<abi>/libnekomata.so`, and `bundle` at `assets/game.neko`,
+/// v2-signed. `signer` `None` signs with the debug key the `apk` crate
+/// ships, which is the same on every export, so a re-export installs
+/// over the last one; a release key (#86) passes its own.
 pub fn write_apk(
     bundle: &Bundle,
     template: &Template,
     manifest: &apk::AndroidManifest,
+    icon_png: &[u8],
     signer: Option<apk::Signer>,
     out_path: &Path,
 ) -> Result<()> {
@@ -244,15 +268,24 @@ pub fn write_apk(
         .write_to_path(&stage.path().join(BUNDLE_FILE))
         .map_err(|e| Error::Cli(format!("staging {BUNDLE_FILE}: {e}")))?;
     crate::export::write_license_notices(stage.path())?;
+    // `add_res` reads the icon from a path, outside the assets stage.
+    let icon_dir =
+        tempfile::tempdir().map_err(|e| Error::Cli(format!("creating icon stage dir: {e}")))?;
+    let icon_path = icon_dir.path().join("icon.png");
+    std::fs::write(&icon_path, icon_png)
+        .map_err(|e| Error::Cli(format!("staging the launcher icon: {e}")))?;
 
     let mut apk = apk::Apk::new(out_path.to_path_buf(), manifest.clone(), true)
         .map_err(|e| fail("creating", &e))?;
-    apk.add_res(None, &template.framework_jar).map_err(|e| {
-        fail(
-            &format!("compiling the manifest against {FRAMEWORK_JAR}"),
-            &e,
-        )
-    })?;
+    apk.add_res(Some(&icon_path), &template.framework_jar)
+        .map_err(|e| {
+            fail(
+                &format!(
+                    "adding the launcher icon and compiling the manifest against {FRAMEWORK_JAR}"
+                ),
+                &e,
+            )
+        })?;
     for (target, lib) in &template.libs {
         apk.add_lib(*target, lib)
             .map_err(|e| fail(&format!("adding {}", lib_rel_path(*target)), &e))?;
@@ -377,11 +410,64 @@ pub(crate) mod tests {
         let template = Template::locate(&tpl).unwrap();
         let out = dir.join("out/hello.apk");
         let spec = ManifestSpec {
-            package: "com.example.hello",
             label: "Hello",
+            ..hello_spec()
         };
-        write_apk(&hello_bundle(), &template, &manifest(&spec), None, &out).unwrap();
+        write_apk(
+            &hello_bundle(),
+            &template,
+            &manifest(&spec),
+            &hello_icon(),
+            None,
+            &out,
+        )
+        .unwrap();
         out
+    }
+
+    /// A 512 px solid-red PNG, the launcher icon the hello APK carries.
+    fn hello_icon() -> Vec<u8> {
+        let mut png = Vec::new();
+        let mut enc = png::Encoder::new(&mut png, 512, 512);
+        enc.set_color(png::ColorType::Rgba);
+        let mut w = enc.write_header().unwrap();
+        w.write_image_data(&[255, 0, 0, 255].repeat(512 * 512))
+            .unwrap();
+        drop(w);
+        png
+    }
+
+    #[test]
+    fn apk_carries_the_icon_at_every_launcher_density() {
+        let jar = require_sdk_jar!();
+        let dir = tempdir().unwrap();
+        let apk = write_hello_apk(dir.path(), &["x86_64"], &jar);
+        for size in [48u32, 72, 96, 144, 192] {
+            let bytes = apk_entry_bytes(&apk, &format!("res/icon/icon{size}.png"));
+            let decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+            let info = decoder.read_info().unwrap().info().clone();
+            assert_eq!((info.width, info.height), (size, size));
+        }
+    }
+
+    #[test]
+    fn write_apk_refuses_an_icon_that_isnt_a_square_of_512_or_more() {
+        let jar = require_sdk_jar!();
+        let dir = tempdir().unwrap();
+        let tpl = dir.path().join("template");
+        write_template(&tpl, &["x86_64"], Some(&jar));
+        let template = Template::locate(&tpl).unwrap();
+        let err = write_apk(
+            &hello_bundle(),
+            &template,
+            &manifest(&hello_spec()),
+            b"not a png",
+            None,
+            &dir.path().join("out.apk"),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("icon"), "{err}");
     }
 
     fn apk_entries(apk: &Path) -> Vec<String> {
@@ -413,6 +499,12 @@ pub(crate) mod tests {
                 "assets/game.neko",
                 "lib/arm64-v8a/libnekomata.so",
                 "lib/x86_64/libnekomata.so",
+                "res/icon/icon144.png",
+                "res/icon/icon192.png",
+                "res/icon/icon48.png",
+                "res/icon/icon72.png",
+                "res/icon/icon96.png",
+                "resources.arsc",
             ]
         );
         assert_eq!(apk_entry_bytes(&apk, "lib/x86_64/libnekomata.so"), FAKE_ELF);
@@ -529,12 +621,66 @@ pub(crate) mod tests {
         assert!(err.contains("API 34"), "{err}");
     }
 
-    fn hello_manifest() -> String {
-        manifest(&ManifestSpec {
+    fn hello_spec() -> ManifestSpec<'static> {
+        ManifestSpec {
             package: "com.example.hello",
             label: "Hello & Co",
+            version_code: 1,
+            version_name: "1.0",
+            orientation: Orientation::Landscape,
+        }
+    }
+
+    fn hello_manifest() -> String {
+        manifest(&hello_spec()).to_string()
+    }
+
+    #[test]
+    fn manifest_carries_the_version() {
+        let xml = manifest(&ManifestSpec {
+            version_code: 42,
+            version_name: "2.1.0 beta",
+            ..hello_spec()
         })
-        .to_string()
+        .to_string();
+        assert!(xml.contains(r#"android:versionCode="42""#), "{xml}");
+        assert!(xml.contains(r#"android:versionName="2.1.0 beta""#), "{xml}");
+    }
+
+    fn orientation_attr(orientation: Orientation) -> Option<String> {
+        let xml = manifest(&ManifestSpec {
+            orientation,
+            ..hello_spec()
+        })
+        .to_string();
+        let key = r#"android:screenOrientation=""#;
+        let start = xml.find(key)? + key.len();
+        Some(xml[start..start + xml[start..].find('"').unwrap()].to_owned())
+    }
+
+    #[test]
+    fn manifest_locks_landscape_to_either_landscape_direction() {
+        assert_eq!(
+            orientation_attr(Orientation::Landscape).as_deref(),
+            Some("sensorLandscape")
+        );
+    }
+
+    #[test]
+    fn manifest_locks_portrait_upright() {
+        assert_eq!(
+            orientation_attr(Orientation::Portrait).as_deref(),
+            Some("portrait")
+        );
+    }
+
+    #[test]
+    fn manifest_lets_sensor_turn_any_way_the_player_allows() {
+        // All four directions, unless the player has locked rotation.
+        assert_eq!(
+            orientation_attr(Orientation::Sensor).as_deref(),
+            Some("fullUser")
+        );
     }
 
     #[test]
@@ -572,8 +718,9 @@ pub(crate) mod tests {
     fn manifest_targets_api_28_up() {
         let xml = hello_manifest();
         assert!(xml.contains(r#"android:minSdkVersion="28""#), "{xml}");
-        // No icon yet, so no resources.arsc: API 30+ targets refuse that.
-        assert!(xml.contains(r#"android:targetSdkVersion="29""#), "{xml}");
+        // API 30 needs the aligned resources.arsc the launcher icon
+        // brings; Play's API 35 needs more than the `apk` crate can do.
+        assert!(xml.contains(r#"android:targetSdkVersion="30""#), "{xml}");
     }
 
     #[test]
@@ -707,8 +854,8 @@ pub(crate) mod tests {
         write_template(&tpl, &["x86_64"], Some(&jar));
         let template = Template::locate(&tpl).unwrap();
         let spec = ManifestSpec {
-            package: "com.example.hello",
             label: "Hello",
+            ..hello_spec()
         };
         let out = dir.path().join("release.apk");
         let signer = release_signer(&keystore, "s3cret").unwrap();
@@ -716,6 +863,7 @@ pub(crate) mod tests {
             &hello_bundle(),
             &template,
             &manifest(&spec),
+            &hello_icon(),
             Some(signer),
             &out,
         )

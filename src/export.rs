@@ -138,6 +138,8 @@ pub fn run(
         icns_bytes: app_icns.as_deref(),
         resolution: project_config.resolution,
         android_signer: android_signer.as_ref(),
+        config: &project_config,
+        script_path: &script_path,
     };
     let out_path = output
         .map(PathBuf::from)
@@ -194,6 +196,11 @@ struct Opts<'a> {
     resolution: crate::config::Resolution,
     /// The `--android-keystore` key. `None` signs APKs with the debug key.
     android_signer: Option<&'a apk::Signer>,
+    /// The whole `_config()`, for targets that read more of it (Android's
+    /// version, orientation and icon).
+    config: &'a crate::config::Config,
+    /// The project's `main.lua`, for reading `sprites.png` (Android icon).
+    script_path: &'a Path,
 }
 
 /// Opens `--android-keystore` for `target`, which must be one that
@@ -243,6 +250,8 @@ fn export_all(
         icns_bytes: opts.icns_bytes,
         resolution: opts.resolution,
         android_signer: opts.android_signer,
+        config: opts.config,
+        script_path: opts.script_path,
     };
     let slug = project_name.slug();
     let mut succeeded = 0;
@@ -379,14 +388,23 @@ fn export_android(
             opts.bundle_id
         );
     }
+    let config = opts.config;
     let manifest = crate::android_export::manifest(&crate::android_export::ManifestSpec {
         package: &package,
         label: project_name.display(),
+        version_code: config.android_version_code,
+        version_name: &config.android_version_name,
+        orientation: config.orientation,
     });
+    // The configured sprite tile, else the engine icon. Unlike the macOS
+    // icon this isn't optional: an APK without one can't target API 30.
+    let icon_png = crate::icon::launcher_png_for_export(config, opts.script_path)
+        .map_err(|e| Error::Cli(format!("Android launcher icon: {e}")))?;
     crate::android_export::write_apk(
         bundle,
         &template,
         &manifest,
+        &icon_png,
         opts.android_signer.cloned(),
         out_path,
     )?;
@@ -1213,6 +1231,8 @@ mod tests {
             icns_bytes: None,
             resolution: crate::config::Resolution::default(),
             android_signer: None,
+            config: Box::leak(Box::default()),
+            script_path: Path::new("main.lua"),
         }
     }
 

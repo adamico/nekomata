@@ -643,17 +643,30 @@ adb logcat -s nekomata   # boot: ... → bundle: ... → boot: session ready
 
 `src/android_export.rs` writes the APK in-process with the `apk` crate (no
 Java, Gradle or aapt2): the binary manifest (one NativeActivity, no DEX,
-minSdk 28, targetSdk 29), each ABI's library at `lib/<abi>/`, the bundle at
-`assets/game.neko` where `src/android.rs` reads it, and the license notices
-in `assets/LICENSES/`. The APK is v2-signed with the debug key the `apk`
-crate ships, the same on every export, so a re-export installs over the
-last one.
+minSdk 28, targetSdk 30), the launcher icon as `res/icon/icon<px>.png`
+mipmaps plus `resources.arsc`, each ABI's library at `lib/<abi>/`, the
+bundle at `assets/game.neko` where `src/android.rs` reads it, and the
+license notices in `assets/LICENSES/`. The APK is v2-signed with the debug
+key the `apk` crate ships, the same on every export, so a re-export
+installs over the last one.
 
 - **The framework jar must be API 34.** The manifest is compiled against
   the jar's `resources.arsc`, which `apk` 0.4 can't parse from API 35 on.
   The export checks the jar first and says so.
-- **targetSdk 29.** API 30+ targets must ship an aligned
-  `resources.arsc`, which `apk` only writes along with icon mipmaps.
+- **targetSdk 30.** API 30+ targets must ship an aligned
+  `resources.arsc`, which `apk` only writes along with icon mipmaps, so
+  every APK carries an icon: the `_config().icon` sprite tile, else the
+  engine's cat (`icon::launcher_png_for_export`, scaled nearest-neighbour
+  to the 512 px square `apk` needs).
+- **`_config()` sets the version and orientation**: `android_version_code`,
+  `android_version_name` and `orientation` (`landscape` →
+  `sensorLandscape`, `portrait`, `sensor` → `fullUser`).
+- **Immersive mode is always on** (`src/android_immersive.rs`). Hiding the
+  navigation bar takes `View.setSystemUiVisibility` on the UI thread, which
+  runs no code of ours in a NativeActivity, except the activity's native
+  callbacks. So `ANativeActivity_onCreate` hides the bars there and wraps
+  the glue's `onResume` and `onWindowFocusChanged` to hide them again after
+  a task switch or an edge swipe. No sola-raylib bridge is needed.
 - **The package name is the game id**, mapped when the id isn't a valid
   Android package (`android_export::package_name`, with a warning): empty
   segments are dropped, other characters become `_`, a segment that doesn't
