@@ -118,8 +118,9 @@ locally on port 3535. Needs emscripten on PATH; run
 `./scripts/setup_emscripten.sh` once to install it on Fedora.
 `brew install emscripten` works on macOS.
 
-`just build-android` builds `libnekomata.so` for Android and audits it. It
-needs the NDK; see [Android Build Notes](#android-build-notes).
+`just build-android` builds `libnekomata.so` for Android, audits it, and
+assembles the runtime template `--target android` exports from. It needs
+the NDK; see [Android Build Notes](#android-build-notes).
 
 See `justfile` for the full list of recipes.
 
@@ -587,6 +588,53 @@ above plus a clean one. Run it after changing the audit.
 If the audit flags a symbol after a sola-raylib bump, the fork's glue
 probably references something it doesn't define. Fix the fork rather than
 weakening the audit.
+
+### Exporting an APK
+
+`just build-android` also assembles a local runtime template in
+`target/android-template/`:
+
+```text
+lib/arm64-v8a/libnekomata.so
+lib/x86_64/libnekomata.so
+framework/android.jar        (copied from $ANDROID_HOME/platforms/android-34)
+```
+
+Android templates aren't published yet, so `--target android` needs
+`--template-path` (a directory or an archive) or `--template-url`:
+
+```sh
+cargo run -- export examples/hello_nekomata.lua --target android \
+    --template-path target/android-template
+adb install -r hello_nekomata-android.apk
+adb shell am start -n com.nekomata.hello_nekomata/android.app.NativeActivity
+adb logcat -s nekomata   # boot: ... → bundle: ... → boot: session ready
+```
+
+`src/android_export.rs` writes the APK in-process with the `apk` crate (no
+Java, Gradle or aapt2): the binary manifest (one NativeActivity, no DEX,
+minSdk 28, targetSdk 29), each ABI's library at `lib/<abi>/`, the bundle at
+`assets/game.neko` where `src/android.rs` reads it, and the license notices
+in `assets/LICENSES/`. The APK is v2-signed with the debug key the `apk`
+crate ships, the same on every export, so a re-export installs over the
+last one.
+
+- **The framework jar must be API 34.** The manifest is compiled against
+  the jar's `resources.arsc`, which `apk` 0.4 can't parse from API 35 on.
+  The export checks the jar first and says so.
+- **targetSdk 29.** API 30+ targets must ship an aligned
+  `resources.arsc`, which `apk` only writes along with icon mipmaps.
+- **The package name is the game id**, mapped when the id isn't a valid
+  Android package (`android_export::package_name`, with a warning): empty
+  segments are dropped, other characters become `_`, a segment that doesn't
+  start with a letter gets an `x` prefix, and a one-segment id gets
+  `com.nekomata.`. So `com.nekomata.my-game` ships as
+  `com.nekomata.my_game`. The package is the app's update identity and data
+  folder, so the mapping must never change.
+
+The host tests that compile a manifest need the API 34 jar: they look under
+`$ANDROID_HOME`, `$ANDROID_SDK_ROOT` and `~/Android/Sdk`, and skip without
+it.
 
 ## Porting from upstream usagi and rlyrvra/usagi
 

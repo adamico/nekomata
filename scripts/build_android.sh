@@ -4,9 +4,9 @@
 #   scripts/build_android.sh [--debug] [abi...]
 #
 # ABIs default to every shipped one (arm64-v8a x86_64). Release unless
-# --debug. Each library lands in target/android/<abi>/libnekomata.so and
-# is checked by scripts/android_symbol_audit.sh. See DEVELOPING.md
-# "Android Build Notes" for the toolchain setup.
+# --debug. Each library lands in target/android/<abi>/libnekomata.so, is
+# checked by scripts/android_symbol_audit.sh, and goes into the export
+# template target/android-template/. See DEVELOPING.md "Android Build Notes".
 #
 # The library is built as a cdylib with `cargo rustc`, because Cargo.toml
 # lists only `rlib` (ADR 0009). The linker and C compilers are the NDK's
@@ -67,3 +67,30 @@ for abi in "${abis[@]}"; do
   "$here/android_symbol_audit.sh" "$out/libnekomata.so" "$abi"
 done
 echo "[nekomata] Android libraries in target/android/"
+
+# A local runtime template for `nekomata export --target android
+# --template-path target/android-template`: this run's libraries plus the
+# API 34 framework jar the APK's manifest is compiled against. The `apk`
+# crate can't parse the API 35+ jars, so it has to be 34.
+template="target/android-template"
+rm -rf "$template"
+for abi in "${abis[@]}"; do
+  mkdir -p "$template/lib/$abi"
+  cp "target/android/$abi/libnekomata.so" "$template/lib/$abi/"
+done
+jar=""
+for sdk in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}"; do
+  if [ -n "$sdk" ] && [ -f "$sdk/platforms/android-34/android.jar" ]; then
+    jar="$sdk/platforms/android-34/android.jar"
+    break
+  fi
+done
+if [ -n "$jar" ]; then
+  mkdir -p "$template/framework"
+  cp "$jar" "$template/framework/android.jar"
+  echo "[nekomata] Android runtime template in $template/"
+else
+  echo "[nekomata] no API 34 android.jar under \$ANDROID_HOME/platforms/android-34;" \
+    "$template/ has no framework/android.jar, so exports from it fail." \
+    "Install it with: sdkmanager 'platforms;android-34'" >&2
+fi

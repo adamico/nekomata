@@ -129,7 +129,8 @@ example-web name: build-web
 
 [doc("""
 Build libnekomata.so for Android (arm64-v8a and x86_64, API 28) into
-target/android/<abi>/ and run the symbol audit on each. Pass ABIs to
+target/android/<abi>/ and run the symbol audit on each, then assemble
+the export template target/android-template/. Pass ABIs to
 build only those, and --debug for a debug build. Needs the NDK and the
 Rust targets: see DEVELOPING.md "Android Build Notes".
 Example: `just build-android arm64-v8a`.
