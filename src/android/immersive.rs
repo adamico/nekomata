@@ -15,7 +15,7 @@
 //! flags, deprecated from API 30 but honoured through at least 35, and
 //! the one way that works from API 28 (the engine's minimum) up.
 
-use jni_sys::{JNIEnv, JavaVM, jint, jobject, jvalue};
+use jni_sys::{JNIEnv, JavaVM, jint, jmethodID, jobject, jvalue};
 use std::ffi::{c_int, c_void};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -147,33 +147,52 @@ unsafe fn hide_system_bars(activity: *mut NativeActivity) {
             crate::msg::warn!("immersive: couldn't reach the decor view; system bars stay");
             return;
         };
-        let ok = call_void_int(env, decor, c"setSystemUiVisibility", IMMERSIVE_STICKY);
+        let hidden = call_void_int(env, decor, c"setSystemUiVisibility", IMMERSIVE_STICKY);
         delete_local(env, decor);
-        if !ok {
+        if hidden.is_none() {
             crate::msg::warn!("immersive: setSystemUiVisibility failed; system bars stay");
         }
     }
 }
 
+/// Looks up the instance method `name` with signature `sig` on `obj`'s
+/// class. `None` when the env lacks a JNI function this needs, or on a
+/// missing method (its Java exception is cleared).
+unsafe fn method_id(
+    env: *mut JNIEnv,
+    obj: jobject,
+    name: &std::ffi::CStr,
+    sig: &std::ffi::CStr,
+) -> Option<jmethodID> {
+    // SAFETY: `env` is the current thread's env and `obj` a live
+    // reference; the class reference is released before returning.
+    unsafe {
+        let f = &**env;
+        let (get_class, get_method) = (f.GetObjectClass?, f.GetMethodID?);
+        let class = get_class(env, obj);
+        let method = get_method(env, class, name.as_ptr(), sig.as_ptr());
+        delete_local(env, class);
+        if clear_exception(env) || method.is_null() {
+            return None;
+        }
+        Some(method)
+    }
+}
+
 /// Calls the no-argument method `name` returning an object on `obj`.
-/// `None` on a null result or a Java exception, which is cleared.
+/// `None` when a JNI function is missing, on a null result, or on a Java
+/// exception, which is cleared.
 unsafe fn call_object(
     env: *mut JNIEnv,
     obj: jobject,
     name: &std::ffi::CStr,
     sig: &std::ffi::CStr,
 ) -> Option<jobject> {
-    // SAFETY: `env` is the current thread's env and `obj` a live
-    // reference; the function table entries are always set.
+    // SAFETY: as in `method_id`.
     unsafe {
-        let f = &**env;
-        let class = (f.GetObjectClass?)(env, obj);
-        let method = (f.GetMethodID?)(env, class, name.as_ptr(), sig.as_ptr());
-        delete_local(env, class);
-        if clear_exception(env) || method.is_null() {
-            return None;
-        }
-        let result = (f.CallObjectMethodA?)(env, obj, method, std::ptr::null());
+        let call = (**env).CallObjectMethodA?;
+        let method = method_id(env, obj, name, sig)?;
+        let result = call(env, obj, method, std::ptr::null());
         if clear_exception(env) || result.is_null() {
             return None;
         }
@@ -181,30 +200,21 @@ unsafe fn call_object(
     }
 }
 
-/// Calls the `void name(int)` method on `obj`. `false` on a Java
-/// exception, which is cleared.
-unsafe fn call_void_int(env: *mut JNIEnv, obj: jobject, name: &std::ffi::CStr, arg: jint) -> bool {
-    // SAFETY: as in `call_object`.
+/// Calls the `void name(int)` method on `obj`. `None` when a JNI function
+/// is missing or on a Java exception, which is cleared.
+unsafe fn call_void_int(
+    env: *mut JNIEnv,
+    obj: jobject,
+    name: &std::ffi::CStr,
+    arg: jint,
+) -> Option<()> {
+    // SAFETY: as in `method_id`.
     unsafe {
-        let f = &**env;
-        let Some(get_class) = f.GetObjectClass else {
-            return false;
-        };
-        let class = get_class(env, obj);
-        let method = match f.GetMethodID {
-            Some(get) => get(env, class, name.as_ptr(), c"(I)V".as_ptr()),
-            None => std::ptr::null_mut(),
-        };
-        delete_local(env, class);
-        if clear_exception(env) || method.is_null() {
-            return false;
-        }
-        let Some(call) = f.CallVoidMethodA else {
-            return false;
-        };
+        let call = (**env).CallVoidMethodA?;
+        let method = method_id(env, obj, name, c"(I)V")?;
         let args = [jvalue { i: arg }];
         call(env, obj, method, args.as_ptr());
-        !clear_exception(env)
+        (!clear_exception(env)).then_some(())
     }
 }
 
