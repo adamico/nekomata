@@ -531,7 +531,7 @@ URL defaults to `game.neko` (relative to the page); set
 
 Android loads the engine as a shared library, `libnekomata.so`, from a
 NativeActivity (ADR 0009). There is no binary and no CLI on Android:
-`src/android.rs` exports the C `main` that raylib's glue calls, reads the
+`src/android/entry.rs` exports the C `main` that raylib's glue calls, reads the
 game's bundle from the APK's `assets/game.neko`, and runs it. Every
 desktop-only module (CLI, export, templates, tools, capture, live reload)
 is compiled out.
@@ -582,7 +582,7 @@ Then `just build-android` builds both ABIs into
 - **The `ANativeActivity_onCreate` forwarder.** The NDK glue inside raylib's
   static archive defines it, but a Rust cdylib hides every symbol that comes
   from a static archive. sola-raylib compiles the glue's copy as
-  `__sola_anative_activity_on_create`, and `android.rs` exports the real name
+  `__sola_anative_activity_on_create`, and `android/entry.rs` exports the real name
   and forwards to it.
 - **Logs go to logcat**, tag `nekomata`: `adb logcat -s nekomata`.
   stdout and stderr go nowhere on Android, so `msg::info!` and friends write
@@ -645,7 +645,7 @@ adb logcat -s nekomata   # boot: ... → bundle: ... → boot: session ready
 Java, Gradle or aapt2): the binary manifest (one NativeActivity, no DEX,
 minSdk 28, targetSdk 30), the launcher icon as `res/icon/icon<px>.png`
 mipmaps plus `resources.arsc`, each ABI's library at `lib/<abi>/`, the
-bundle at `assets/game.neko` where `src/android.rs` reads it, and the
+bundle at `assets/game.neko` where `src/android/entry.rs` reads it, and the
 license notices in `assets/LICENSES/`. The APK is v2-signed with the debug
 key the `apk` crate ships, the same on every export, so a re-export
 installs over the last one.
@@ -661,7 +661,7 @@ installs over the last one.
 - **`_config()` sets the version and orientation**: `android_version_code`,
   `android_version_name` and `orientation` (`landscape` →
   `sensorLandscape`, `portrait`, `sensor` → `fullUser`).
-- **Immersive mode is always on** (`src/android_immersive.rs`). Hiding the
+- **Immersive mode is always on** (`src/android/immersive.rs`). Hiding the
   navigation bar takes `View.setSystemUiVisibility` on the UI thread, which
   runs no code of ours in a NativeActivity, except the activity's native
   callbacks. So `ANativeActivity_onCreate` hides the bars there and wraps

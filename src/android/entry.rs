@@ -7,8 +7,8 @@
 //! `main` reads the game's bundle from the APK's `assets/game.neko` and
 //! runs it through the same path fused mode uses.
 
+use super::crash_report::{CAUGHT_SIGNALS, REPORT_FILE, ReportFile, SIGNAL_LINE_MAX, signal_line};
 use crate::bundle::Bundle;
-use crate::crash_report::{CAUGHT_SIGNALS, REPORT_FILE, ReportFile, SIGNAL_LINE_MAX, signal_line};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicPtr, Ordering};
@@ -238,7 +238,7 @@ fn show_boot_error(text: &str) {
         let char_w = ffi::MeasureText(c"M".as_ptr(), size).max(1) + size / 10;
         let cols = ((w - 2 * margin) / char_w).max(8) as usize;
         let max_lines = ((h - 2 * margin) / (size + size / 2) - 3).max(1) as usize;
-        let lines: Vec<CString> = crate::crash_report::boot_error_lines(text, cols, max_lines)
+        let lines: Vec<CString> = super::crash_report::boot_error_lines(text, cols, max_lines)
             .into_iter()
             .filter_map(|l| CString::new(l).ok())
             .collect();
@@ -354,6 +354,6 @@ pub unsafe extern "C" fn ANativeActivity_onCreate(
         );
         // Runs on the UI thread, the one place the system bars can be
         // hidden from.
-        crate::android_immersive::install(activity);
+        super::immersive::install(activity);
     }
 }

@@ -19,17 +19,15 @@
 //! wasm virtual FS before `main()` runs, and that bundle is executed.
 //!
 //! The Android build (`cfg(android)`) has no [`main`] at all: its entry
-//! is the C `main` in `android.rs`, which raylib's glue calls.
+//! is the C `main` in `android/entry.rs`, which raylib's glue calls.
 
 // Android compiles out the CLI, dev mode and tools, which leaves helpers
 // only those reach (filesystem projects, live-reload checks, terminal
 // colors) unused there. Desktop builds still catch real dead code.
 #![cfg_attr(android, allow(dead_code))]
 
-#[cfg(android)]
+#[cfg(any(android, all(test, unix)))]
 mod android;
-#[cfg(android)]
-mod android_immersive;
 mod api;
 mod assets;
 mod audio_engine;
@@ -37,8 +35,6 @@ mod bundle;
 #[cfg(not(android))]
 mod cli;
 mod config;
-#[cfg(any(android, all(test, unix)))]
-mod crash_report;
 mod debug;
 mod diag;
 mod effect;
