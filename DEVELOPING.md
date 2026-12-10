@@ -62,7 +62,7 @@ cargo build
 Linux and macOS find a usable zlib path automatically and don't need this step.
 The canonical reference for the Windows setup is the
 `Install Windows zlib for freetype-sys` step in
-[ci.yml](https://github.com/nekomata-engine/nekomata/blob/main/.github/workflows/ci.yml).
+[check.yml](https://github.com/nekomata-engine/nekomata/blob/main/.github/workflows/check.yml).
 
 ### Third-party licenses
 
@@ -267,7 +267,10 @@ walks through everything below, from Release Prep to Post Release: it runs the
 commands, pauses for the manual checks, and can be stopped and re-run, since
 finished stages skip themselves.
 
-1. Run `just ok` to ensure all checks pass
+1. Run `just ok` to ensure all checks pass, and start the platforms workflow
+   on `main` (`gh workflow run platforms.yml --ref main`) unless a run on
+   `origin/main`'s commit is already going or passed (see
+   [Platforms](#platforms-githubworkflowsplatformsyml))
 2. Run `just examples` to verify everything is working as expected
 3. Test syntax error recovery in a `require` to ensure it works
 4. Test `nekomata tools`
@@ -288,7 +291,10 @@ finished stages skip themselves.
    `Cargo.lock`. Review the diff and commit it. (See
    [Third-party licenses](#third-party-licenses) for setup.)
 10. Update the current version in README_DEV.md
-11. Run `just changelog --tag vX.Y.Z` to generate the new version's section,
+11. Wait for the platforms run from step 1 to pass (`gh run watch <id>`). If
+    it fails, re-run the failed jobs (`gh run rerun <id> --failed`) or fix
+    the breakage before going on
+12. Run `just changelog --tag vX.Y.Z` to generate the new version's section,
     commit it as `chore(release): vX.Y.Z`, and tag that commit before pushing
     (the drift check only matches once the tag exists; the release commit
     itself is excluded so the section stays stable after tagging)
