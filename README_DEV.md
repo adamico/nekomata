@@ -190,7 +190,7 @@ from the lint via `meta/nekomata.lua`.
 neko.GAME_W
 neko.GAME_H
 neko.SPRITE_SIZE
-neko.PLATFORM -- "web" | "macos" | "linux" | "windows" | "unknown"
+neko.PLATFORM -- "web" | "android" | "macos" | "linux" | "windows" | "unknown"
 neko.IS_DEV
 neko.IS_RELEASE
 neko.elapsed

@@ -241,12 +241,14 @@ pub fn text_arg(value: &LuaValue) -> String {
 /// device, etc.
 /// Build target the running binary was compiled for, exposed as
 /// `neko.PLATFORM`. Returned values mirror the export targets in
-/// `nekomata export`: web (emscripten), macos, linux, windows. Anything
-/// else (BSDs, exotic Unixes) reports as "unknown" rather than
+/// `nekomata export`: web (emscripten), android, macos, linux, windows.
+/// Anything else (BSDs, exotic Unixes) reports as "unknown" rather than
 /// silently masquerading as Linux.
 pub fn current_platform() -> &'static str {
     if cfg!(web) {
         "web"
+    } else if cfg!(android) {
+        "android"
     } else if cfg!(target_os = "macos") {
         "macos"
     } else if cfg!(target_os = "linux") {
@@ -1590,17 +1592,31 @@ mod tests {
         assert!(s.contains("<cycle>"), "got: {s}");
     }
 
+    /// The values `neko.PLATFORM` can take: a stable contract for games
+    /// doing `neko.PLATFORM == "web"` checks. Unknown is allowed for
+    /// builds on uncovered targets (BSDs etc.) but should never come up
+    /// on a shipped export target.
+    const KNOWN_PLATFORMS: [&str; 6] = ["web", "android", "macos", "linux", "windows", "unknown"];
+
     #[test]
     fn platform_is_one_of_the_known_values() {
-        // The set is a stable contract for games doing
-        // `neko.PLATFORM == "web"` checks. Unknown is allowed for
-        // builds on uncovered targets (BSDs etc.) but should never
-        // come up on the four shipped export targets.
         let p = current_platform();
-        assert!(
-            matches!(p, "web" | "macos" | "linux" | "windows" | "unknown"),
-            "unexpected platform: {p}",
-        );
+        assert!(KNOWN_PLATFORMS.contains(&p), "unexpected platform: {p}");
+    }
+
+    #[test]
+    fn lsp_stub_documents_every_platform_value() {
+        let meta = include_str!("../meta/nekomata.lua");
+        let line = meta
+            .lines()
+            .find(|l| l.contains("@field PLATFORM"))
+            .expect("meta/nekomata.lua documents neko.PLATFORM");
+        for p in KNOWN_PLATFORMS {
+            assert!(
+                line.contains(&format!("\"{p}\"")),
+                "{p} missing from: {line}"
+            );
+        }
     }
 
     #[test]

@@ -863,7 +863,7 @@ function input.mouse_visible() end
 ---@field GAME_W      number   game render width in pixels
 ---@field GAME_H      number   game render height in pixels
 ---@field SPRITE_SIZE integer  side length, in pixels, of one cell in `sprites.png` (drives `gfx.spr` indexing)
----@field PLATFORM    string   build target: "web" | "macos" | "linux" | "windows" | "unknown"
+---@field PLATFORM    string   build target: "web" | "android" | "macos" | "linux" | "windows" | "unknown"
 ---@field IS_DEV      boolean  true under `nekomata dev`; false for `nekomata run` and compiled binaries
 ---@field IS_RELEASE  boolean  inverse of IS_DEV; true for `nekomata run` and compiled binaries
 ---@field elapsed     number   wall-clock seconds since session start; updated once per frame before _update
