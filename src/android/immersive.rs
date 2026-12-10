@@ -1,0 +1,243 @@
+//! Immersive mode on Android: the game runs full-screen with the status
+//! and navigation bars hidden, always.
+//!
+//! raylib asks for `AWINDOW_FLAG_FULLSCREEN`, which hides only the status
+//! bar. Hiding the navigation bar takes a call on the activity's decor
+//! view, and views may only be touched from the UI thread. A
+//! NativeActivity runs no Java of ours there, but the framework calls the
+//! activity's native callbacks on it. So [`install`], run from
+//! `ANativeActivity_onCreate` (on the UI thread), hides the bars at once
+//! and wraps the glue's `onResume` and `onWindowFocusChanged` callbacks to
+//! hide them again whenever the game comes back: the system shows them on
+//! a task switch, a swipe from the edge, or a dialog.
+//!
+//! The call is `View.setSystemUiVisibility` with the sticky-immersive
+//! flags, deprecated from API 30 but honoured through at least 35, and
+//! the one way that works from API 28 (the engine's minimum) up.
+
+use jni_sys::{JNIEnv, JavaVM, jint, jmethodID, jobject, jvalue};
+use std::ffi::{c_int, c_void};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// The head of `ANativeActivity` from `android/native_activity.h`, up to
+/// the fields used here.
+#[repr(C)]
+struct NativeActivity {
+    callbacks: *mut NativeActivityCallbacks,
+    _vm: *mut JavaVM,
+    /// The UI thread's JNI env: only valid in callbacks, which run there.
+    env: *mut JNIEnv,
+    /// The `android.app.NativeActivity` Java object.
+    clazz: jobject,
+}
+
+type ActivityFn = unsafe extern "C" fn(*mut NativeActivity);
+type FocusFn = unsafe extern "C" fn(*mut NativeActivity, c_int);
+
+/// The head of `ANativeActivityCallbacks`, up to `onWindowFocusChanged`.
+#[repr(C)]
+struct NativeActivityCallbacks {
+    _on_start: Option<ActivityFn>,
+    on_resume: Option<ActivityFn>,
+    _on_save_instance_state:
+        Option<unsafe extern "C" fn(*mut NativeActivity, *mut usize) -> *mut c_void>,
+    _on_pause: Option<ActivityFn>,
+    _on_stop: Option<ActivityFn>,
+    _on_destroy: Option<ActivityFn>,
+    on_window_focus_changed: Option<FocusFn>,
+}
+
+/// `View.SYSTEM_UI_FLAG_*`: hide both bars, keep the layout stable and
+/// full-screen under them, and let a swipe show them only briefly.
+const IMMERSIVE_STICKY: jint = 0x0002 // HIDE_NAVIGATION
+    | 0x0004 // FULLSCREEN
+    | 0x0100 // LAYOUT_STABLE
+    | 0x0200 // LAYOUT_HIDE_NAVIGATION
+    | 0x0400 // LAYOUT_FULLSCREEN
+    | 0x1000; // IMMERSIVE_STICKY
+
+/// The glue's own callbacks, which the wrappers call first. Stored as
+/// addresses; zero means none. The glue sets the same functions on every
+/// activity, so a relaunch storing them again changes nothing.
+static GLUE_ON_RESUME: AtomicUsize = AtomicUsize::new(0);
+static GLUE_ON_FOCUS: AtomicUsize = AtomicUsize::new(0);
+
+/// Hides the system bars now and whenever the activity resumes or
+/// regains focus. Call on the UI thread, after the glue's
+/// `ANativeActivity_onCreate` has set its callbacks.
+///
+/// # Safety
+///
+/// `activity` is the live `ANativeActivity*` the framework passed to
+/// `ANativeActivity_onCreate`.
+pub unsafe fn install(activity: *mut c_void) {
+    let activity = activity.cast::<NativeActivity>();
+    // SAFETY: the caller passes the framework's activity, whose callback
+    // table lives as long as it does.
+    unsafe {
+        let Some(callbacks) = (*activity).callbacks.as_mut() else {
+            return;
+        };
+        GLUE_ON_RESUME.store(
+            callbacks.on_resume.map_or(0, |f| f as usize),
+            Ordering::Relaxed,
+        );
+        GLUE_ON_FOCUS.store(
+            callbacks.on_window_focus_changed.map_or(0, |f| f as usize),
+            Ordering::Relaxed,
+        );
+        callbacks.on_resume = Some(on_resume);
+        callbacks.on_window_focus_changed = Some(on_window_focus_changed);
+        hide_system_bars(activity);
+    }
+}
+
+unsafe extern "C" fn on_resume(activity: *mut NativeActivity) {
+    let glue = GLUE_ON_RESUME.load(Ordering::Relaxed);
+    // SAFETY: the framework calls this on the UI thread with its live
+    // activity; `glue` is the glue's own `onResume`, stored by `install`.
+    unsafe {
+        if glue != 0 {
+            std::mem::transmute::<usize, ActivityFn>(glue)(activity);
+        }
+        hide_system_bars(activity);
+    }
+}
+
+unsafe extern "C" fn on_window_focus_changed(activity: *mut NativeActivity, has_focus: c_int) {
+    let glue = GLUE_ON_FOCUS.load(Ordering::Relaxed);
+    // SAFETY: as in `on_resume`.
+    unsafe {
+        if glue != 0 {
+            std::mem::transmute::<usize, FocusFn>(glue)(activity, has_focus);
+        }
+        if has_focus != 0 {
+            hide_system_bars(activity);
+        }
+    }
+}
+
+/// `activity.getWindow().getDecorView().setSystemUiVisibility(flags)`.
+/// A failed step is logged and clears its Java exception, leaving the
+/// bars as they were rather than taking the app down.
+///
+/// # Safety
+///
+/// On the UI thread, with the framework's live activity.
+unsafe fn hide_system_bars(activity: *mut NativeActivity) {
+    // SAFETY: the UI thread's env and the activity object are valid for
+    // this callback; every local reference is released before returning.
+    unsafe {
+        let env = (*activity).env;
+        if env.is_null() {
+            return;
+        }
+        let window = call_object(
+            env,
+            (*activity).clazz,
+            c"getWindow",
+            c"()Landroid/view/Window;",
+        );
+        let decor = window.and_then(|w| {
+            let decor = call_object(env, w, c"getDecorView", c"()Landroid/view/View;");
+            delete_local(env, w);
+            decor
+        });
+        let Some(decor) = decor else {
+            crate::msg::warn!("immersive: couldn't reach the decor view; system bars stay");
+            return;
+        };
+        let hidden = call_void_int(env, decor, c"setSystemUiVisibility", IMMERSIVE_STICKY);
+        delete_local(env, decor);
+        if hidden.is_none() {
+            crate::msg::warn!("immersive: setSystemUiVisibility failed; system bars stay");
+        }
+    }
+}
+
+/// Looks up the instance method `name` with signature `sig` on `obj`'s
+/// class. `None` when the env lacks a JNI function this needs, or on a
+/// missing method (its Java exception is cleared).
+unsafe fn method_id(
+    env: *mut JNIEnv,
+    obj: jobject,
+    name: &std::ffi::CStr,
+    sig: &std::ffi::CStr,
+) -> Option<jmethodID> {
+    // SAFETY: `env` is the current thread's env and `obj` a live
+    // reference; the class reference is released before returning.
+    unsafe {
+        let f = &**env;
+        let (get_class, get_method) = (f.GetObjectClass?, f.GetMethodID?);
+        let class = get_class(env, obj);
+        let method = get_method(env, class, name.as_ptr(), sig.as_ptr());
+        delete_local(env, class);
+        if clear_exception(env) || method.is_null() {
+            return None;
+        }
+        Some(method)
+    }
+}
+
+/// Calls the no-argument method `name` returning an object on `obj`.
+/// `None` when a JNI function is missing, on a null result, or on a Java
+/// exception, which is cleared.
+unsafe fn call_object(
+    env: *mut JNIEnv,
+    obj: jobject,
+    name: &std::ffi::CStr,
+    sig: &std::ffi::CStr,
+) -> Option<jobject> {
+    // SAFETY: as in `method_id`.
+    unsafe {
+        let call = (**env).CallObjectMethodA?;
+        let method = method_id(env, obj, name, sig)?;
+        let result = call(env, obj, method, std::ptr::null());
+        if clear_exception(env) || result.is_null() {
+            return None;
+        }
+        Some(result)
+    }
+}
+
+/// Calls the `void name(int)` method on `obj`. `None` when a JNI function
+/// is missing or on a Java exception, which is cleared.
+unsafe fn call_void_int(
+    env: *mut JNIEnv,
+    obj: jobject,
+    name: &std::ffi::CStr,
+    arg: jint,
+) -> Option<()> {
+    // SAFETY: as in `method_id`.
+    unsafe {
+        let call = (**env).CallVoidMethodA?;
+        let method = method_id(env, obj, name, c"(I)V")?;
+        let args = [jvalue { i: arg }];
+        call(env, obj, method, args.as_ptr());
+        (!clear_exception(env)).then_some(())
+    }
+}
+
+/// Clears a pending Java exception, saying whether there was one.
+unsafe fn clear_exception(env: *mut JNIEnv) -> bool {
+    // SAFETY: `env` is the current thread's env.
+    unsafe {
+        let f = &**env;
+        let pending = f.ExceptionCheck.is_some_and(|check| check(env) != 0);
+        if pending && let Some(clear) = f.ExceptionClear {
+            clear(env);
+        }
+        pending
+    }
+}
+
+unsafe fn delete_local(env: *mut JNIEnv, obj: jobject) {
+    // SAFETY: `obj` is a local reference this module created.
+    unsafe {
+        if !obj.is_null()
+            && let Some(delete) = (**env).DeleteLocalRef
+        {
+            delete(env, obj);
+        }
+    }
+}

@@ -271,7 +271,7 @@ expected_assets() {
 
 run_wizard() {
 
-TOTAL_STAGES=15
+TOTAL_STAGES=16
 
 VERSION="${1:-}"
 if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
@@ -365,6 +365,19 @@ else
 fi
 
 # ── 6 ─────────────────────────────────────────────────────────────────────
+stage "Android on a real phone"
+say "Step 7: the release only smoke-tests the x86_64 emulator; check a phone."
+if confirm "Run 'just build-android' now? (needs the NDK and the API 34 platform)"; then
+  run just build-android
+fi
+step "Export from the local template, with no SDK involved:"
+step "  nekomata export examples/notetris --target android --template-path target/android-template"
+step "Install it on the phone: adb install -r notetris-android.apk"
+step "Play a round: touch controls, sound, the pause menu, and a save that"
+step "survives closing the app. Note the phone model and Android version."
+pause "Android build OK on the phone? Press Enter"
+
+# ── 7 ─────────────────────────────────────────────────────────────────────
 stage "Manual screenshots"
 say "The manual embeds docs/images/demo.gif and docs/images/menu.png from main."
 say "They must match the current build (for v1.2.0 this is issue #19)."
@@ -376,9 +389,9 @@ if ! confirm "Are both images current?"; then
   SKIPPED+=("re-record docs/images/demo.gif and menu.png")
 fi
 
-# ── 7 ─────────────────────────────────────────────────────────────────────
+# ── 8 ─────────────────────────────────────────────────────────────────────
 stage "Third-party licence notices"
-say "Step 8: regenerate THIRD_PARTY_LICENSES.md from Cargo.lock (issue #15)."
+say "Step 9: regenerate THIRD_PARTY_LICENSES.md from Cargo.lock (issue #15)."
 run just licenses
 if git diff --quiet -- THIRD_PARTY_LICENSES.md; then
   note "THIRD_PARTY_LICENSES.md is unchanged: nothing to commit."
@@ -399,12 +412,12 @@ else
 fi
 pause
 
-# ── 8 ─────────────────────────────────────────────────────────────────────
+# ── 9 ─────────────────────────────────────────────────────────────────────
 stage "Release commit: version, manual, changelog"
 if [[ "$(git log -1 --format=%s)" == "chore(release): $TAG" ]]; then
   note "HEAD is already the release commit: skipping."
 else
-  say "Steps 7, 9 and 10: bump Cargo.toml, the manual's \"Latest release\" line"
+  say "Steps 8, 10 and 11: bump Cargo.toml, the manual's \"Latest release\" line"
   say "and generate the $TAG section of CHANGELOG.md."
   [[ "$(cargo_version)" == "$VERSION" ]] || set_cargo_version "$VERSION"
   run perl -pi -e "s/^Latest release: \\*\\*v[^*]*\\*\\*/Latest release: **$TAG**/" README_DEV.md
@@ -428,7 +441,7 @@ else
 fi
 pause
 
-# ── 9 ─────────────────────────────────────────────────────────────────────
+# ── 10 ────────────────────────────────────────────────────────────────────
 stage "Tag $TAG"
 changelog_section > "$NOTES_FILE"
 if [[ -n "$(git tag -l "$TAG")" ]]; then
@@ -443,7 +456,7 @@ say "With the tag in place the drift check must pass:"
 run just changelog-check
 pause
 
-# ── 10 ────────────────────────────────────────────────────────────────────
+# ── 11 ────────────────────────────────────────────────────────────────────
 stage "Push main and $TAG"
 say "This publishes the release commit and starts the release workflow,"
 say "which builds every platform's runtime template. The pre-push hook runs 'just ok'."
@@ -453,7 +466,7 @@ run git push --atomic origin main "$TAG"
 
 fi  # end of the pre-tag stages
 
-# ── 11 ────────────────────────────────────────────────────────────────────
+# ── 12 ────────────────────────────────────────────────────────────────────
 stage "Release workflow"
 if [[ "$(release_state)" != "none" ]]; then
   note "The $TAG release already exists: skipping the wait."
@@ -481,7 +494,7 @@ else
 fi
 pause
 
-# ── 12 ────────────────────────────────────────────────────────────────────
+# ── 13 ────────────────────────────────────────────────────────────────────
 stage "Publish the GitHub release"
 state=$(release_state)
 if [[ "$state" == "published" ]]; then
@@ -516,7 +529,7 @@ while read -r asset; do
 done < <(expected_assets)
 pause
 
-# ── 13 ────────────────────────────────────────────────────────────────────
+# ── 14 ────────────────────────────────────────────────────────────────────
 stage "itch.io"
 if have butler && have ruby; then
   if confirm "Push the $TAG archives to itch.io (just push-itch $TAG)?"; then
@@ -535,7 +548,7 @@ step "Write a devlog post on the itch.io page with the changelog section."
 open_url "https://itch.io/dashboard"
 pause "Devlog posted (or skipped)? Press Enter"
 
-# ── 14 ────────────────────────────────────────────────────────────────────
+# ── 15 ────────────────────────────────────────────────────────────────────
 stage "Back to development"
 IFS=. read -r major minor _ <<<"${VERSION%%-*}"
 next_dev="$major.$((minor + 1)).0-dev"
@@ -553,7 +566,7 @@ else
 fi
 pause
 
-# ── 15 ────────────────────────────────────────────────────────────────────
+# ── 16 ────────────────────────────────────────────────────────────────────
 stage "Close issues and announce"
 say "Issues this release resolves get a comment and are closed."
 note "For v1.2.0: 15 (licences), 20 (the release), and 19 if the screenshots are done."

@@ -129,7 +129,8 @@ details, no specs.
   it is placed, for web; or packed with it into an **APK**, for Android).
 - **APK** — the single installable Android app file an `android` export
   produces: the **Android build** for each ABI, the **bundle**, and the
-  app's manifest, icon and signature. Its package name is the **game id**.
+  app's manifest, icon and signature. Its package name is the **game id**,
+  mapped to a valid Android package name when the id isn't one.
 - **Debug key** — the signing key that ships with the engine, used when no
   release key is given. Good for sideloading; a store needs the game
   maker's own key, kept the same across updates.

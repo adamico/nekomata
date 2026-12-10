@@ -9,9 +9,11 @@ itself is written in **Rust** (edition 2024) and renders via `sola-raylib`. Lua
 runs through `mlua` (vendored lua55). It features live reload, single-command
 cross-platform export, and a built-in pause menu with input remapping.
 
-The binary is `nekomata`. A shipped game is the engine binary with a `.neko`
-bundle appended ("fused mode") — at startup the binary detects an appended
-bundle and runs the embedded game directly, skipping the CLI.
+The binary is `nekomata`. A shipped desktop game is the engine binary with a
+`.neko` bundle appended ("fused mode") — at startup the binary detects an
+appended bundle and runs the embedded game directly, skipping the CLI. An
+Android game is an APK holding `libnekomata.so` per ABI and the bundle at
+`assets/game.neko`, written by `nekomata export --target android`.
 
 ## Commands
 
@@ -33,34 +35,60 @@ Web (wasm) build, `target_os = "emscripten"`, needs `emcc` on PATH:
 - `just example-web <name>` — rebundle a different game without rebuilding the runtime.
 - `just serve-web` — serve `target/web/` on :3535.
 
-CLI subcommands (`src/main.rs` `Command` enum): `run`, `dev`, `init`, `tools`,
+Android build, needs the NDK (r27d) and the Rust Android targets (see
+`DEVELOPING.md` "Android Build Notes"):
+- `just build-android [abi...]` — builds `libnekomata.so` per ABI, runs the
+  symbol audit, and assembles the export template `target/android-template/`.
+  `--crash-test` adds the `debug.nekomata.crash` trigger (never in games).
+
+CLI subcommands (`src/lib.rs` `Command` enum): `run`, `dev`, `init`, `tools`,
 `templates {list,clear}`, `export`, `update`, `refresh`, `font`.
 
 ## Architecture
 
-The Rust source is flat under `src/` with a few subdirs. Key modules:
+The engine is a library crate (`[lib] nekomata`) with a thin binary on top
+(ADR 0009). Cargo.toml lists only `rlib`; Android builds the `cdylib` with
+`cargo rustc --lib --crate-type cdylib` (a listed `cdylib` breaks the web link
+and collides with the bin's output names on web and Windows). The Rust source is flat under `src/` with a few
+subdirs. Key modules:
 
-- `main.rs` — entry. Two paths: normal CLI dispatch, or fused-mode (appended bundle → run embedded game). On web there is no CLI; the JS shell writes `/game.neko` into the wasm VFS before `main()`.
+- `lib.rs` — the library root: declares every module (all private to the crate) and holds the clap CLI types plus `nekomata::main()`, the only public entry. Dispatch: on web it runs `/game.neko` (the JS shell writes it into the wasm VFS before `main()`); on desktop it runs an appended bundle (fused mode), otherwise parses the CLI.
+- `main.rs` — the `nekomata` binary, one line: `nekomata::main()`. Desktop and web both build the bin (emcc links it into `.js`/`.wasm`); Android has no bin and loads the library as `libnekomata.so`.
+- `android/` — the Android port. `entry.rs` is the only Android entry: the C `main` raylib's glue calls (reads the bundle from APK assets and runs it like fused mode), the `ANativeActivity_onCreate` forwarder, logcat, the data path, and the panic/signal crash loggers. `crash_report.rs` writes `error.txt` (async-signal-safe; host-tested), `immersive.rs` hides the system bars over JNI. `apk_layout.rs` holds the APK/template paths export and runtime share, so it also compiles on desktop.
+- `android_export.rs` — `nekomata export --target android` (desktop-only): package name, manifest, template check, APK writing and signing with the `apk` crate.
 - `session.rs` (the largest module) — the run loop: load script, drive `_config`/`_init`/`_update`/`_draw`, live-reload on file save (F5 resets state).
 - `api.rs` — Lua bindings. Exposes the engine API tables to Lua (`gfx`, `input`, `sfx`, `music`, `neko`, etc.). `meta/nekomata.lua` is the LSP-facing type/annotation mirror of this surface (so user code doesn't trip `lowercase-global`).
 - `assets.rs` / `vfs.rs` — asset loading and the virtual filesystem abstraction (same code path for on-disk dev assets and bundled `.neko` archives).
-- `export.rs` / `bundle.rs` / `templates.rs` — cross-platform export. Per-platform runtime templates auto-fetch by version (SHA-256 verified), then a `.neko` bundle is appended.
+- `export.rs` / `bundle.rs` / `templates.rs` — cross-platform export. Per-platform runtime templates auto-fetch by version (SHA-256 verified), then a `.neko` bundle is appended (desktop) or packed into the APK (Android).
 - `input.rs` / `keymap.rs` / `pad_map.rs` — input, plus Pico-8-style per-game key/gamepad remapping (override replaces defaults).
 - `pause/` + `menu_items.rs` — built-in pause menu (settings, input config) and Lua-registered custom menu items (`neko.menu_item`).
-- `save.rs` / `settings.rs` / `game_id.rs` — per-game persistence. `game_id` namespaces save data across every target (native data dir, web localStorage, macOS CFBundleIdentifier).
-- `tools/` — in-engine dev tools (tilepicker, jukebox, save_inspector, color_palette). Native-only (`not(target_os = "emscripten")`).
-- `capture.rs`, `font_bake.rs`, `macos_app.rs`, `icon.rs` — native-only utilities (gated off web).
+- `save.rs` / `settings.rs` / `game_id.rs` — per-game persistence. `game_id` namespaces save data across every target (native data dir, web localStorage, the Android app's data folder, macOS CFBundleIdentifier, and the Android package name).
+- `tools/` — in-engine dev tools (tilepicker, jukebox, save_inspector, color_palette). Desktop-only (`#[cfg(desktop)]`).
+- `capture.rs`, `font_bake.rs`, `macos_app.rs`, `icon.rs` — desktop-only utilities (`icon.rs` is a no-op on web).
 
 `runtime/nekomata.lua` + `runtime/util.lua` are Lua shipped into every game.
 
 ### Platform gating
 
-Web (`target_os = "emscripten"`) is a real build target and a frequent source of
-breakage. Anything filesystem-, CLI-, or native-toolchain-bound is gated with
-`#[cfg(not(target_os = "emscripten"))]` (export, templates, tools, capture,
-font bake). Export-only deps are gated in `Cargo.toml` to keep the wasm
-build green (e.g. `ureq`/`ring` don't build for wasm). When adding deps or
-modules, consider whether they compile on wasm.
+Gate on the cfg aliases `build.rs` defines (via `cfg_aliases`), never on a
+raw `target_os = "emscripten"` / `"android"`:
+
+- `web` — `target_os = "emscripten"`
+- `android` — `target_os = "android"`
+- `desktop` — `not(any(web, android))`
+
+Web and Android are real build targets and frequent sources of breakage;
+`just build-web` and `just build-android` both have to stay green. Anything filesystem-, CLI-, or native-toolchain-bound is
+gated `#[cfg(desktop)]` (CLI dispatch, export, templates, init, update,
+refresh, launcher, tools, capture, font bake, the live-reload watcher).
+Platform arms inside core modules (save/settings paths, logging) take
+`#[cfg(web)]` / `#[cfg(android)]`. `Cargo.toml` target tables can't see
+the aliases, so they're the one place that names `target_os`: export-only
+deps are gated there to keep the wasm build green (e.g. `ureq`/`ring`
+don't build for wasm). When adding deps or modules, consider whether they
+compile on wasm and Android. A lib crate's `dead_code` lint differs from a
+bin's: code used only by a desktop-gated caller needs the same gate (there
+is no crate-wide allow; check the web and Android builds for warnings).
 
 ## Lua conventions (for engine API, examples, and templates)
 

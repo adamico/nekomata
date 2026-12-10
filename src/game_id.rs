@@ -65,6 +65,7 @@ impl GameId {
     /// `save::validate_game_id`. Used by tools / external surfaces
     /// that have an explicit id and want to either use it as-is or
     /// surface "no valid id", rather than fall back to a sentinel.
+    #[cfg(desktop)]
     pub fn try_from_explicit(id: &str) -> Option<Self> {
         validate_game_id(id).ok()?;
         Some(Self(id.to_string()))
@@ -86,6 +87,7 @@ impl GameId {
     /// The id is always restricted to filesystem-safe characters by the
     /// resolver, so the returned slice is always a usable filename
     /// component without further sanitization.
+    #[cfg(desktop)]
     pub fn short_name(&self) -> &str {
         let last = self.0.rsplit('.').next().unwrap_or("");
         if last.is_empty() || last == "unknown" {
@@ -112,7 +114,7 @@ impl std::fmt::Display for GameId {
 /// pre-read `Config` (so the export path doesn't spin up its own
 /// throwaway Lua VM just for this one field) plus the bundle for
 /// the hash fallback. Native-only because export itself is.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 pub fn resolve_for_export(config: &crate::config::Config, name: &str, bundle: &Bundle) -> GameId {
     GameId::resolve(config.game_id.as_deref(), Some(name), Some(bundle))
 }
@@ -326,7 +328,7 @@ mod tests {
         assert!(gid.as_str().starts_with("com.nekomata.auto"));
     }
 
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(desktop)]
     mod export_path {
         use super::super::*;
         use std::fs;

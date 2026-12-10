@@ -241,12 +241,14 @@ pub fn text_arg(value: &LuaValue) -> String {
 /// device, etc.
 /// Build target the running binary was compiled for, exposed as
 /// `neko.PLATFORM`. Returned values mirror the export targets in
-/// `nekomata export`: web (emscripten), macos, linux, windows. Anything
-/// else (BSDs, exotic Unixes) reports as "unknown" rather than
+/// `nekomata export`: web (emscripten), android, macos, linux, windows.
+/// Anything else (BSDs, exotic Unixes) reports as "unknown" rather than
 /// silently masquerading as Linux.
 pub fn current_platform() -> &'static str {
-    if cfg!(target_os = "emscripten") {
+    if cfg!(web) {
         "web"
+    } else if cfg!(android) {
+        "android"
     } else if cfg!(target_os = "macos") {
         "macos"
     } else if cfg!(target_os = "linux") {
@@ -258,8 +260,32 @@ pub fn current_platform() -> &'static str {
     }
 }
 
+/// Replaces Lua's `print` with one that formats its arguments the way the
+/// stock one does (each through `tostring`, joined by tabs) and hands the
+/// line to `sink`. Android's stdout goes nowhere, so there the sink is
+/// logcat.
+#[cfg(any(android, test))]
+pub fn install_print(lua: &Lua, sink: impl Fn(&str) + 'static) -> LuaResult<()> {
+    let print = lua.create_function(move |_, args: LuaMultiValue| {
+        let mut line = String::new();
+        for (i, value) in args.iter().enumerate() {
+            if i > 0 {
+                line.push('\t');
+            }
+            line.push_str(&value.to_string()?);
+        }
+        sink(&line);
+        Ok(())
+    })?;
+    lua.globals().set("print", print)
+}
+
 pub fn setup_api(lua: &Lua, dev: bool) -> LuaResult<()> {
     install_wrap_helper(lua)?;
+    #[cfg(android)]
+    install_print(lua, |line| {
+        crate::android::log(crate::android::LogPriority::Info, line)
+    })?;
 
     let gfx = lua.create_table()?;
     // Color slots are **1-based** to match `gfx.spr` and Lua array
@@ -585,6 +611,41 @@ mod tests {
     use super::*;
     use crate::input::is_valid_action;
     use crate::palette::color;
+
+    /// Installs `print` with a sink that keeps each line.
+    fn capture_print(lua: &Lua) -> std::rc::Rc<std::cell::RefCell<Vec<String>>> {
+        let lines = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let sink = lines.clone();
+        install_print(lua, move |line| sink.borrow_mut().push(line.to_owned())).unwrap();
+        lines
+    }
+
+    #[test]
+    fn print_hands_each_call_to_the_sink_as_one_line_like_lua() {
+        let lua = Lua::new();
+        let lines = capture_print(&lua);
+        lua.load(
+            r#"
+            print("score", 42, 1.5, nil, true)
+            print(setmetatable({}, { __tostring = function() return "Player" end }))
+            print()
+            "#,
+        )
+        .exec()
+        .unwrap();
+        assert_eq!(*lines.borrow(), ["score\t42\t1.5\tnil\ttrue", "Player", ""]);
+    }
+
+    #[test]
+    fn print_raises_when_tostring_does_not_return_a_string() {
+        let lua = Lua::new();
+        let _lines = capture_print(&lua);
+        let err = lua
+            .load(r#"print(setmetatable({}, { __tostring = function() return {} end }))"#)
+            .exec()
+            .unwrap_err();
+        assert!(err.to_string().contains("__tostring"), "{err}");
+    }
 
     #[test]
     fn setup_installs_expected_globals() {
@@ -1590,17 +1651,31 @@ mod tests {
         assert!(s.contains("<cycle>"), "got: {s}");
     }
 
+    /// The values `neko.PLATFORM` can take: a stable contract for games
+    /// doing `neko.PLATFORM == "web"` checks. Unknown is allowed for
+    /// builds on uncovered targets (BSDs etc.) but should never come up
+    /// on a shipped export target.
+    const KNOWN_PLATFORMS: [&str; 6] = ["web", "android", "macos", "linux", "windows", "unknown"];
+
     #[test]
     fn platform_is_one_of_the_known_values() {
-        // The set is a stable contract for games doing
-        // `neko.PLATFORM == "web"` checks. Unknown is allowed for
-        // builds on uncovered targets (BSDs etc.) but should never
-        // come up on the four shipped export targets.
         let p = current_platform();
-        assert!(
-            matches!(p, "web" | "macos" | "linux" | "windows" | "unknown"),
-            "unexpected platform: {p}",
-        );
+        assert!(KNOWN_PLATFORMS.contains(&p), "unexpected platform: {p}");
+    }
+
+    #[test]
+    fn lsp_stub_documents_every_platform_value() {
+        let meta = include_str!("../meta/nekomata.lua");
+        let line = meta
+            .lines()
+            .find(|l| l.contains("@field PLATFORM"))
+            .expect("meta/nekomata.lua documents neko.PLATFORM");
+        for p in KNOWN_PLATFORMS {
+            assert!(
+                line.contains(&format!("\"{p}\"")),
+                "{p} missing from: {line}"
+            );
+        }
     }
 
     #[test]

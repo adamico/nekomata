@@ -1,0 +1,542 @@
+//! Nekomata: rapid 2D game prototyping with Lua.
+//!
+//! The engine is this library. `main.rs` is a one-line shell over
+//! [`main`], and the Android build loads it as `libnekomata.so` (ADR 0009).
+//! Modules stay private to the crate.
+//!
+//! [`main`] has two modes of operation:
+//!
+//! 1. **Normal mode** parses the CLI and dispatches to a subcommand
+//!    (`run` / `dev` / `tools` / `templates` / `export` / `init`). With
+//!    no subcommand it opens a drop window (`launcher.rs`) that runs a
+//!    dropped project folder or `.lua` file.
+//! 2. **Fused mode** (when a `nekomata export` output has appended a bundle)
+//!    detects the bundle at startup and runs the embedded game directly,
+//!    skipping the CLI entirely. This is how shipped game binaries work.
+//!
+//! On the web build (`cfg(web)`) there is no CLI: the JS
+//! shell fetches a `.neko` bundle and writes it to `/game.neko` in the
+//! wasm virtual FS before `main()` runs, and that bundle is executed.
+//!
+//! The Android build (`cfg(android)`) has no [`main`] at all: its entry
+//! is the C `main` in `android/entry.rs`, which raylib's glue calls.
+
+#[cfg(any(android, desktop))]
+mod android;
+mod api;
+mod assets;
+mod audio_engine;
+mod bundle;
+#[cfg(not(android))]
+mod cli;
+mod config;
+mod debug;
+mod diag;
+mod effect;
+mod error;
+mod font;
+#[cfg(desktop)]
+mod font_bake;
+mod frame_dt;
+mod icon;
+mod images;
+mod input;
+mod modulator;
+mod msg;
+mod palette;
+mod pattern;
+mod pattern_registry;
+mod pause;
+mod pixels;
+mod preprocess;
+mod project_name;
+mod render;
+mod reset_debounce;
+mod save;
+mod session;
+mod shader;
+mod sprite_batch;
+mod synth;
+mod touch;
+mod touch_overlay;
+mod vfs;
+
+// `tools` don't run on web
+#[cfg(desktop)]
+mod tools;
+
+// In-game capture: GIF recorder (F9 / Cmd+G) + PNG screenshots
+// (F8 / Cmd+F). Both write to `<cwd>/captures/`. Native-only:
+// emscripten has no real filesystem to write artifacts to.
+#[cfg(desktop)]
+mod capture;
+
+// Per-game settings (volume, future user knobs). Native: persisted to
+// `settings.json` next to save.json in the OS data dir. Web: routed
+// through localStorage under `neko.settings.<game_id>`, sharing the
+// same JS storage shim that powers `neko.save` / `neko.load`.
+mod settings;
+
+// Per-game keyboard remapping. Sits next to settings.json in the same
+// per-game data dir; the pause menu's Configure Keys flow writes into
+// it and `input::action_*` reads through it to override defaults.
+mod keymap;
+
+// Per-game gamepad remapping for BTN1/BTN2/BTN3 only. Sibling to
+// keymap.rs: same data dir, same shim on web, same Pico-8-style
+// override-replaces-defaults semantics. Directional inputs stay on
+// dpad + left stick.
+mod pad_map;
+
+// Custom pause-menu items registered from Lua (neko.menu_item).
+// Storage + Lua bindings + clear/reset lifecycle live here; the
+// pause module renders the labels.
+mod menu_items;
+
+// game_id is universal: same id namespaces save data on every target,
+// including web localStorage, the macOS CFBundleIdentifier, and any future
+// per-game preference. Runtime save/load resolves through this module too,
+// so it's not export-only.
+mod game_id;
+
+// Export + templates aren't reachable from the wasm runtime (no CLI on
+// web) and their dep chain (ureq -> rustls -> ring) doesn't build for
+// emscripten anyway. Native-only.
+#[cfg(desktop)]
+mod android_export;
+#[cfg(desktop)]
+mod export;
+#[cfg(desktop)]
+mod init;
+#[cfg(desktop)]
+mod launcher;
+#[cfg(desktop)]
+mod macos_app;
+#[cfg(desktop)]
+mod refresh;
+#[cfg(desktop)]
+mod templates;
+#[cfg(desktop)]
+mod update;
+
+use error::{Error, Result};
+
+use bundle::Bundle;
+#[cfg(not(android))]
+use std::path::Path;
+#[cfg(not(android))]
+use std::process::ExitCode;
+use vfs::BundleBacked;
+#[cfg(not(android))]
+use vfs::FsBacked;
+
+#[cfg(desktop)]
+use clap::{Parser, Subcommand};
+#[cfg(desktop)]
+use export::ExportTarget;
+
+#[cfg(desktop)]
+#[derive(Parser)]
+#[command(
+    name = "nekomata",
+    version,
+    about = "Rapid 2D game prototyping with Lua",
+    after_help = "Run with no command to open a drop window: drop a project folder or a .lua file onto it to run it."
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+}
+
+#[cfg(desktop)]
+#[derive(Subcommand)]
+enum Command {
+    /// Run a game (no live-reload). Defaults to the current directory.
+    Run {
+        /// Path to a .lua file or a directory with main.lua. Defaults to ".".
+        path: Option<String>,
+        /// Launch fullscreen, overriding the player's saved setting for this
+        /// run only (the saved setting is not changed).
+        #[arg(long)]
+        fullscreen: bool,
+    },
+    /// Run a game with live-reload on save. F5 resets state. Defaults to
+    /// the current directory.
+    Dev {
+        /// Path to a .lua file or a directory with main.lua. Defaults to ".".
+        path: Option<String>,
+        /// Launch fullscreen, overriding the player's saved setting for this
+        /// run only (the saved setting is not changed).
+        #[arg(long)]
+        fullscreen: bool,
+    },
+    /// Bootstrap a new project (main.lua, .luarc.json, .gitignore, LSP
+    /// stubs, embedded docs). Defaults to the current directory.
+    Init {
+        /// Directory to initialize. Defaults to ".". Created if missing.
+        path: Option<String>,
+    },
+    /// Open the Nekomata tools window (jukebox, tile picker). Defaults to
+    /// the current directory.
+    Tools {
+        /// Path to the game project (dir or .lua file). Defaults to ".".
+        /// Tools use this to locate sprites.png, sfx/, etc.
+        path: Option<String>,
+    },
+    /// Inspect or wipe the local template cache.
+    Templates {
+        #[command(subcommand)]
+        cmd: TemplatesCmd,
+    },
+    /// Export a game as shippable artifacts (zips per platform, an
+    /// Android APK, and a `.neko` bundle). Defaults to the current directory.
+    Export {
+        /// Path to a .lua file or a directory with main.lua. Defaults to ".".
+        path: Option<String>,
+        /// Output path. Defaults to `export/` for `all`,
+        /// `<name>.neko` for `bundle`, `<name>-android.apk` for `android`,
+        /// `<name>-<target>.zip` otherwise.
+        #[arg(short, long)]
+        output: Option<String>,
+        /// What to produce. `all` (default) emits every platform zip, the
+        /// Android APK and the portable `.neko` bundle, skipping (with a
+        /// warning) any platform whose template can't be fetched.
+        /// `bundle` writes only the bundle. `linux` / `macos` / `windows`
+        /// / `web` write one platform zip. `android` writes an APK,
+        /// debug-signed unless `--android-keystore` is given.
+        /// Templates auto-fetch by version on first use; override with
+        /// `--template-path` or `--template-url`.
+        #[arg(long, value_enum, default_value_t = ExportTarget::All)]
+        target: ExportTarget,
+        /// Local template, either a release archive (`.tar.gz` for
+        /// linux/macos/web, `.zip` for windows) or an already-extracted
+        /// directory containing the runtime files. Pointing at the local
+        /// wasm build dir is the easy way to test web exports while
+        /// iterating: `--template-path target/wasm32-unknown-emscripten/release`.
+        /// For android, `just build-android` assembles one at
+        /// `target/android-template`.
+        #[arg(long, conflicts_with = "template_url")]
+        template_path: Option<String>,
+        /// HTTP(S) URL to fetch a release-archive template from. Useful
+        /// for forks, mirrors, and air-gapped registries.
+        #[arg(long)]
+        template_url: Option<String>,
+        /// Bypass the local template cache and re-download.
+        #[arg(long)]
+        no_cache: bool,
+        /// Custom HTML shell for the web export (the page that hosts the
+        /// canvas). Defaults to `<project>/shell.html` when present,
+        /// otherwise the shell baked into the web template. Ignored
+        /// for non-web targets.
+        #[arg(long)]
+        web_shell: Option<String>,
+        /// Release-sign the Android APK with this PKCS#12 keystore
+        /// (`.p12`, an RSA key) instead of the debug key. The password is
+        /// read from `NEKOMATA_ANDROID_KEYSTORE_PASSWORD`. Sign every
+        /// update with the same keystore: Android won't install an
+        /// update signed with a different key.
+        #[arg(long, value_name = "FILE.p12")]
+        android_keystore: Option<String>,
+    },
+    /// Update the nekomata binary in place to the latest GitHub release.
+    Update,
+    /// Re-sync engine-managed files (NEKOMATA.md, meta/nekomata.lua,
+    /// .luarc.json) from the running engine version. Interactive by
+    /// default; never touches main.lua or .gitignore.
+    Refresh {
+        /// Path to the project root. Defaults to ".".
+        path: Option<String>,
+        /// Skip prompts and overwrite all engine-managed files that differ.
+        #[arg(short, long, conflicts_with = "dry_run")]
+        yes: bool,
+        /// Report what would change without writing anything.
+        #[arg(long, conflicts_with = "yes")]
+        dry_run: bool,
+    },
+    /// Font asset commands.
+    Font {
+        #[command(subcommand)]
+        cmd: FontCmd,
+    },
+}
+
+#[cfg(desktop)]
+#[derive(Subcommand)]
+enum FontCmd {
+    /// Bake a TTF/OTF into a single PNG with embedded glyph metadata
+    /// for use as a custom font. Drop the output next to your
+    /// project's main.lua and the engine loads it automatically. Pass
+    /// the font's natural design size for crispest output (e.g., 15
+    /// for monogram, 18 for Silver, 8 for Misaki); FreeType-hinted
+    /// rendering means most pixel fonts look right at their design
+    /// size and slightly fuzzy at other sizes.
+    Bake {
+        /// Path to the .ttf or .otf file to bake.
+        ttf: String,
+        /// Pixel size to rasterize at.
+        size: u32,
+        /// Output PNG path. Defaults to `font.png` in the current
+        /// directory so the result is immediately a project drop-in.
+        #[arg(short, long, default_value = "font.png")]
+        out: String,
+        /// Which scripts to include, comma-separated. Use `all`
+        /// (default) for every supported script, `none` to start
+        /// empty, or any combination of: latin, latin-ext, greek,
+        /// cyrillic, punct, arrows, math (alias: math-ops),
+        /// box-drawing (alias: box), geometric (alias: shapes),
+        /// symbols (alias: misc-symbols), cjk-punct, hiragana,
+        /// katakana, hangul (alias: korean), cjk (alias: han),
+        /// halfwidth. Prefix a
+        /// name with `-` to subtract, e.g. `--scripts all,-cjk` to
+        /// drop the Han ideographs. The cmap filter drops codepoints
+        /// the font doesn't cover, so unused scripts cost nothing.
+        #[arg(long, default_value = "all", conflicts_with = "no_cjk")]
+        scripts: String,
+        /// Deprecated alias for `--scripts all,-cjk`. Will be removed
+        /// in a future major release.
+        #[arg(long, hide_short_help = true)]
+        no_cjk: bool,
+    },
+}
+
+#[cfg(desktop)]
+#[derive(Subcommand)]
+enum TemplatesCmd {
+    /// Show what's cached and total disk usage.
+    List,
+    /// Wipe every cached template.
+    Clear,
+}
+
+/// The engine entry point the binary calls: the web bundle on the web,
+/// otherwise fused mode, otherwise the CLI. Android has no binary and
+/// enters through `android::main` instead.
+#[cfg(not(android))]
+pub fn main() -> ExitCode {
+    // Web build: there is no CLI, no fused-exe trick, no export mode. The
+    // JS shell preloads the bundle at `/game.neko` in the wasm virtual FS
+    // before calling main(); the runtime then loads and runs it. See
+    // `web/shell.html` and `DEVELOPING.md`.
+    #[cfg(web)]
+    {
+        return finish(start_session("/game.neko", false, false));
+    }
+
+    // Native: if this binary has a fused bundle appended, run that;
+    // otherwise dispatch on the CLI.
+    #[cfg(desktop)]
+    {
+        if let Some(bundle) = Bundle::load_from_current_exe() {
+            // A fused game has no CLI; `mygame --fullscreen` is the one flag
+            // it honors, so launchers can force fullscreen.
+            return finish(run_bundled(bundle, fused_fullscreen_flag(std::env::args())));
+        }
+        let cli = Cli::parse();
+        let result = match cli.command {
+            // No subcommand (double-click / `.desktop` launch): open the
+            // drop-a-project window.
+            None => launcher::run(),
+            Some(Command::Run { path, fullscreen }) => {
+                start_session(path.as_deref().unwrap_or("."), false, fullscreen)
+            }
+            Some(Command::Dev { path, fullscreen }) => {
+                start_session(path.as_deref().unwrap_or("."), true, fullscreen)
+            }
+            Some(Command::Init { path }) => init::run(path.as_deref().unwrap_or(".")),
+            Some(Command::Tools { path }) => tools::run(Some(path.as_deref().unwrap_or("."))),
+            Some(Command::Templates { cmd }) => run_templates_cmd(cmd),
+            Some(Command::Export {
+                path,
+                output,
+                target,
+                template_path,
+                template_url,
+                no_cache,
+                web_shell,
+                android_keystore,
+            }) => export::run(
+                path.as_deref().unwrap_or("."),
+                output.as_deref(),
+                target,
+                template_path.as_deref(),
+                template_url.as_deref(),
+                no_cache,
+                web_shell.as_deref(),
+                android_keystore
+                    .as_deref()
+                    .map(|path| export::AndroidKeystore {
+                        path,
+                        password: std::env::var(export::KEYSTORE_PASSWORD_ENV).ok(),
+                    }),
+            ),
+            Some(Command::Update) => update::run(),
+            Some(Command::Refresh { path, yes, dry_run }) => {
+                refresh::run(path.as_deref().unwrap_or("."), yes, dry_run)
+            }
+            Some(Command::Font { cmd }) => run_font_cmd(cmd),
+        };
+        finish(result)
+    }
+}
+
+/// Whether a fused game was launched with `--fullscreen`. `args` includes
+/// the program name, as `std::env::args()` yields it.
+#[cfg(desktop)]
+fn fused_fullscreen_flag<I, S>(args: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    args.into_iter()
+        .skip(1)
+        .any(|a| a.as_ref() == "--fullscreen")
+}
+
+#[cfg(not(android))]
+fn finish(result: Result<()>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            crate::msg::err!("{e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(not(android))]
+fn start_session(path_arg: &str, dev: bool, force_fullscreen: bool) -> Result<()> {
+    if Path::new(path_arg)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("neko"))
+    {
+        if dev {
+            return Err(Error::Cli(
+                "live-reload (`nekomata dev`) only works on source projects, not .neko bundles"
+                    .into(),
+            ));
+        }
+        let bundle = Bundle::load_from_path(Path::new(path_arg))
+            .map_err(|e| Error::Cli(format!("loading bundle from {path_arg}: {e}")))?;
+        return run_bundled(bundle, force_fullscreen);
+    }
+
+    let script_path = cli::resolve_script_path(path_arg)?;
+    let mut vfs = FsBacked::from_script_path(Path::new(&script_path));
+    if dev {
+        vfs = vfs.with_case_check();
+    }
+    session::run(std::rc::Rc::new(vfs), dev, force_fullscreen)
+}
+
+/// Runs a game from a bundle: fused mode, `nekomata run game.neko`, and
+/// the bundle in an Android APK.
+fn run_bundled(bundle: Bundle, force_fullscreen: bool) -> Result<()> {
+    let vfs = std::rc::Rc::new(BundleBacked::new(bundle));
+    session::run(vfs, false, force_fullscreen)
+}
+
+#[cfg(desktop)]
+fn run_font_cmd(cmd: FontCmd) -> Result<()> {
+    match cmd {
+        FontCmd::Bake {
+            ttf,
+            size,
+            out,
+            scripts,
+            no_cjk,
+        } => {
+            let spec = if no_cjk {
+                eprintln!("warning: --no-cjk is deprecated; use --scripts all,-cjk instead");
+                "all,-cjk".to_string()
+            } else {
+                scripts
+            };
+            let selected = font_bake::parse_scripts(&spec).map_err(crate::Error::Cli)?;
+            font_bake::run(
+                std::path::Path::new(&ttf),
+                size,
+                std::path::Path::new(&out),
+                &selected,
+            )
+            .map_err(crate::Error::Cli)
+        }
+    }
+}
+
+#[cfg(desktop)]
+fn run_templates_cmd(cmd: TemplatesCmd) -> Result<()> {
+    let root = templates::cache_templates_root()?;
+    match cmd {
+        TemplatesCmd::List => templates::list_cache(&root),
+        TemplatesCmd::Clear => templates::clear_cache(&root),
+    }
+}
+
+#[cfg(all(test, desktop))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_arguments_parses_to_no_command() {
+        let cli = Cli::try_parse_from(["nekomata"]).unwrap();
+        assert!(cli.command.is_none());
+    }
+
+    #[test]
+    fn subcommands_still_parse() {
+        let cli = Cli::try_parse_from(["nekomata", "run", "game"]).unwrap();
+        assert!(
+            matches!(cli.command, Some(Command::Run { path: Some(p), fullscreen: false }) if p == "game")
+        );
+    }
+
+    #[test]
+    fn run_and_dev_take_a_fullscreen_flag() {
+        let cli = Cli::try_parse_from(["nekomata", "run", "game", "--fullscreen"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Command::Run {
+                fullscreen: true,
+                ..
+            })
+        ));
+        let cli = Cli::try_parse_from(["nekomata", "dev", "--fullscreen"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Command::Dev {
+                path: None,
+                fullscreen: true
+            })
+        ));
+    }
+
+    #[test]
+    fn loveify_is_an_unknown_command() {
+        let err = match Cli::try_parse_from(["nekomata", "loveify", "game", "out"]) {
+            Err(e) => e,
+            Ok(_) => panic!("loveify should no longer parse"),
+        };
+        assert_eq!(err.kind(), clap::error::ErrorKind::InvalidSubcommand);
+    }
+
+    #[test]
+    fn fused_game_reads_fullscreen_from_its_arguments() {
+        assert!(fused_fullscreen_flag(["my_game", "--fullscreen"]));
+        assert!(!fused_fullscreen_flag(["my_game"]));
+        // The program name is never a flag, even if it looks like one.
+        assert!(!fused_fullscreen_flag(["--fullscreen"]));
+    }
+
+    #[test]
+    fn help_still_prints_usage_and_mentions_drop_window() {
+        let err = match Cli::try_parse_from(["nekomata", "--help"]) {
+            Err(e) => e,
+            Ok(_) => panic!("--help should exit with usage"),
+        };
+        assert_eq!(err.kind(), clap::error::ErrorKind::DisplayHelp);
+        let help = err.to_string();
+        assert!(help.contains("Usage: nekomata"), "got: {help}");
+        assert!(help.contains("drop window"), "got: {help}");
+    }
+}

@@ -6,7 +6,7 @@
 use crate::game_id::GameId;
 use sola_raylib::prelude::*;
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(web))]
 const KEYMAP_FILE: &str = "keymap.json";
 
 const ACTION_COUNT: usize = 7;
@@ -108,12 +108,12 @@ pub fn write(game_id: &GameId, keymap: &Keymap) -> std::io::Result<()> {
     write_blob(game_id, &body)
 }
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(web))]
 pub fn keymap_path(game_id: &GameId) -> std::io::Result<std::path::PathBuf> {
     Ok(crate::save::save_dir(game_id)?.join(KEYMAP_FILE))
 }
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(web))]
 fn read_blob(game_id: &GameId) -> std::io::Result<Option<String>> {
     let path = keymap_path(game_id)?;
     match std::fs::read_to_string(&path) {
@@ -123,7 +123,7 @@ fn read_blob(game_id: &GameId) -> std::io::Result<Option<String>> {
     }
 }
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(web))]
 fn write_blob(game_id: &GameId, body: &str) -> std::io::Result<()> {
     let path = keymap_path(game_id)?;
     if let Some(parent) = path.parent() {
@@ -135,12 +135,12 @@ fn write_blob(game_id: &GameId, body: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "emscripten")]
+#[cfg(web)]
 fn read_blob(game_id: &GameId) -> std::io::Result<Option<String>> {
     crate::save::kv_read(&format!("neko.keymap.{}", game_id.as_str()))
 }
 
-#[cfg(target_os = "emscripten")]
+#[cfg(web)]
 fn write_blob(game_id: &GameId, body: &str) -> std::io::Result<()> {
     crate::save::kv_write(&format!("neko.keymap.{}", game_id.as_str()), body)
 }

@@ -10,6 +10,10 @@
 //! off since the browser devtools console prints stdout verbatim
 //! and would render the escape bytes as garbage.
 //!
+//! On Android, stdout and stderr go nowhere, so every level goes to
+//! logcat instead, under the `nekomata` tag with the matching priority
+//! (`adb logcat -s nekomata`).
+//!
 //! ANSI escapes are written by hand here (no extra crate) since
 //! we control all the call sites and the styling is uniform.
 //!
@@ -24,16 +28,25 @@
 //! (truly pre-Win10), color output is suppressed and we fall back to
 //! the plain `[nekomata]` prefix path.
 
+#[cfg(not(android))]
 use std::io::IsTerminal;
+#[cfg(not(android))]
 use std::sync::OnceLock;
 
+#[cfg(not(android))]
 const PREFIX: &str = "[nekomata]";
 
+#[cfg(not(android))]
 const RESET: &str = "\x1b[0m";
+#[cfg(not(android))]
 const DIM: &str = "\x1b[2m";
+#[cfg(not(android))]
 const GREEN: &str = "\x1b[32m";
+#[cfg(not(android))]
 const YELLOW: &str = "\x1b[33m";
+#[cfg(not(android))]
 const RED: &str = "\x1b[31m";
+#[cfg(not(android))]
 const CYAN: &str = "\x1b[36m";
 
 /// True when `NEKOMATA_VERBOSE` is set in the environment. Gates `msg::dbg!`
@@ -43,6 +56,7 @@ pub fn dbg_enabled() -> bool {
     std::env::var_os("NEKOMATA_VERBOSE").is_some()
 }
 
+#[cfg(not(android))]
 fn no_color_env() -> bool {
     std::env::var_os("NO_COLOR").is_some()
 }
@@ -52,6 +66,7 @@ fn no_color_env() -> bool {
 /// the first time it's consulted, enabling VT processing for the current
 /// process. Elsewhere it's unconditionally true (every Unix terminal we
 /// care about handles ANSI without setup).
+#[cfg(not(android))]
 fn ansi_supported() -> bool {
     static SUPPORTED: OnceLock<bool> = OnceLock::new();
     *SUPPORTED.get_or_init(|| {
@@ -66,15 +81,17 @@ fn ansi_supported() -> bool {
     })
 }
 
+#[cfg(not(android))]
 fn color_stdout() -> bool {
-    if cfg!(target_os = "emscripten") {
+    if cfg!(web) {
         return false;
     }
     ansi_supported() && !no_color_env() && std::io::stdout().is_terminal()
 }
 
+#[cfg(not(android))]
 fn color_stderr() -> bool {
-    if cfg!(target_os = "emscripten") {
+    if cfg!(web) {
         return false;
     }
     ansi_supported() && !no_color_env() && std::io::stderr().is_terminal()
@@ -84,6 +101,9 @@ fn color_stderr() -> bool {
 /// message to stdout, dimming the prefix and colorizing the body
 /// green when stdout is a terminal.
 pub fn __info_impl(args: std::fmt::Arguments) {
+    #[cfg(android)]
+    return crate::android::log(crate::android::LogPriority::Info, &args.to_string());
+    #[cfg(not(android))]
     if color_stdout() {
         println!("{DIM}{PREFIX}{RESET} {GREEN}{args}{RESET}");
     } else {
@@ -93,6 +113,9 @@ pub fn __info_impl(args: std::fmt::Arguments) {
 
 /// Hidden helper called by the `warn!` macro.
 pub fn __warn_impl(args: std::fmt::Arguments) {
+    #[cfg(android)]
+    return crate::android::log(crate::android::LogPriority::Warn, &args.to_string());
+    #[cfg(not(android))]
     if color_stderr() {
         eprintln!("{DIM}{PREFIX}{RESET} {YELLOW}{args}{RESET}");
     } else {
@@ -102,6 +125,9 @@ pub fn __warn_impl(args: std::fmt::Arguments) {
 
 /// Hidden helper called by the `err!` macro.
 pub fn __err_impl(args: std::fmt::Arguments) {
+    #[cfg(android)]
+    return crate::android::log(crate::android::LogPriority::Error, &args.to_string());
+    #[cfg(not(android))]
     if color_stderr() {
         eprintln!("{DIM}{PREFIX}{RESET} {RED}{args}{RESET}");
     } else {
@@ -112,6 +138,9 @@ pub fn __err_impl(args: std::fmt::Arguments) {
 /// Hidden helper called by the `dbg!` macro. Caller is expected to
 /// gate on `dbg_enabled()` before formatting, so this always writes.
 pub fn __dbg_impl(args: std::fmt::Arguments) {
+    #[cfg(android)]
+    return crate::android::log(crate::android::LogPriority::Debug, &args.to_string());
+    #[cfg(not(android))]
     if color_stdout() {
         println!("{DIM}{PREFIX}{RESET} {CYAN}{args}{RESET}");
     } else {

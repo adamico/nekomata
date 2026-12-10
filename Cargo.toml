@@ -10,10 +10,31 @@ keywords = ["gamedev", "lua"]
 categories = ["game-engines"]
 exclude = ["examples", ".zed", "docs", "justfile", "*.sh"]
 
+# The engine is a library with a thin `nekomata` binary over it (ADR 0009).
+# The bin links the `rlib`. Android loads the library as `libnekomata.so`,
+# which its build asks for explicitly:
+#   cargo rustc --lib --crate-type cdylib --target <abi>
+# `cdylib` is deliberately not listed here: cargo would then link it on
+# every target, and on the web emcc can't link it (the raylib objects
+# aren't -fPIC) and its `nekomata.wasm` collides with the bin's, as does
+# its `nekomata.pdb` on Windows (rust-lang/cargo#6313).
+[lib]
+name = "nekomata"
+path = "src/lib.rs"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "nekomata"
+path = "src/main.rs"
+
 [features]
 # Build against OpenGL ES 2.0 (GLSL 100) instead of desktop GL 3.3. Used by
 # the linux-aarch64 release for better compat (e.g. Raspberry Pi).
 gles = ["sola-raylib/opengl_es_20"]
+# Android only: crash on purpose when the `debug.nekomata.crash` system
+# property asks, to check crash reports on a device. Never in a game's
+# library; `just build-android --crash-test` turns it on (DEVELOPING.md).
+android-crash-test = []
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
@@ -30,6 +51,11 @@ sola-raylib = { version = "6.4.1", features = ["noscreenshot"] }
 # the native `nekomata font bake` subcommand.
 png = "0.17"
 
+# `build.rs` defines the `desktop` / `web` / `android` cfg aliases that
+# Rust code gates on (ADR 0009).
+[build-dependencies]
+cfg_aliases = "0.2"
+
 # Export-only deps. The wasm runtime never reaches `nekomata export`
 # (there's no CLI on web), and `ureq`'s rustls dep transitively pulls in
 # `ring`, which doesn't build for wasm32-unknown-emscripten. Gating the
@@ -44,7 +70,25 @@ png = "0.17"
 [target.'cfg(windows)'.dependencies]
 enable-ansi-support = "0.3"
 
-[target.'cfg(not(target_os = "emscripten"))'.dependencies]
+# Raw JNI bindings (no code, just the C types) for the Android-only calls
+# into the activity's Java side, such as hiding the system bars.
+[target.'cfg(target_os = "android")'.dependencies]
+jni-sys = "0.3"
+# Signal handling (sigaction) and the async-signal-safe calls the crash
+# report makes from a signal handler.
+libc = "0.2"
+
+# The crash report's host tests (src/android/crash_report.rs) run on any
+# Unix.
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"
+
+# Desktop-only deps: this table is the `desktop` alias spelled out.
+# Target tables can't see the `build.rs` cfg aliases, so this is the one
+# place that names `target_os` directly (ADR 0009). Android is excluded
+# too: it has no CLI, so none of these are reachable there, and `ring`,
+# `freetype` and `directories` don't build or don't work on it.
+[target.'cfg(not(any(target_os = "emscripten", target_os = "android")))'.dependencies]
 # Archive extraction for `nekomata export --template-path`. Pure-Rust gzip
 # (no system zlib needed); zip with only the deflate codec to keep size
 # down. `tempfile` is also used at runtime to extract templates into a
@@ -61,6 +105,21 @@ tempfile = "3"
 # rustls-only (no system openssl). Default features are heavy (cookies,
 # brotli, json, etc.) and we don't need any of them.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
+# APK writer for `nekomata export --target android`: compiles the binary
+# manifest against the framework `android.jar`, zips the libraries and the
+# bundle, and v2-signs the result in-process (no Java, Gradle or aapt2).
+# 0.4 can't parse the API 35+ framework jars, so Android runtime templates
+# ship the API 34 one.
+apk = "0.4"
+# Release signing for `--android-keystore`: decrypts the PKCS#12 keystore
+# in-process (PBES2/AES as written by keytool and OpenSSL 3, plus the
+# legacy 3DES/RC2 encodings), then hands the key and certificate to
+# `apk::Signer` as in-memory PEM, which is the only form it accepts.
+# `pem` is the major version `apk` itself parses with.
+p12-keystore = "0.4"
+pem = "1"
+# Wipes the decrypted signing key from memory once `apk::Signer` has it.
+zeroize = "1"
 # Per-OS cache directory resolver for runtime templates.
 directories = "6"
 # ICNS encoder for macOS .app bundles. Pure Rust, encodes a multi-

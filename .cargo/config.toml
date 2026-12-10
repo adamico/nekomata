@@ -59,3 +59,18 @@ rustflags = [
 [env]
 CFLAGS_wasm32_unknown_emscripten = "-fwasm-exceptions -sSUPPORT_LONGJMP=wasm"
 CXXFLAGS_wasm32_unknown_emscripten = "-fwasm-exceptions -sSUPPORT_LONGJMP=wasm"
+
+# Android link flags (`just build-android`, see `DEVELOPING.md` "Android
+# Build Notes"). The linker itself is the NDK's per-API clang wrapper,
+# which lives at a machine-specific path, so `scripts/build_android.sh`
+# passes it through the environment instead.
+# - 16 KB max page size: the library then loads on devices with 16 KB
+#   memory pages (Android 15+ hardware), and on 4 KB ones too.
+# - Static libc++: `libc++_shared.so` isn't on the device, and the APK
+#   doesn't ship it. (Nothing links C++ today; this keeps it that way if
+#   a C++ dependency arrives.)
+[target.aarch64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384", "-C", "link-arg=-static-libstdc++"]
+
+[target.x86_64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384", "-C", "link-arg=-static-libstdc++"]

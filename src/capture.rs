@@ -34,7 +34,7 @@
 //! Both paths produce 2x-upscaled output (640×360 at the default
 //! resolution).
 //!
-//! Native-only, doesn't work in web; `cfg(not(target_os = "emscripten"))` in `main.rs`.
+//! Native-only, doesn't work in web; `cfg(desktop)` in `main.rs`.
 
 use sola_raylib::prelude::*;
 use std::collections::{HashMap, VecDeque};

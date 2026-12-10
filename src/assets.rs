@@ -489,12 +489,14 @@ impl<'a> SfxLibrary<'a> {
         self.pools.len()
     }
 
+    #[cfg(desktop)]
     pub fn sorted_names(&self) -> Vec<String> {
         let mut names: Vec<String> = self.pools.keys().cloned().collect();
         names.sort();
         names
     }
 
+    #[cfg(desktop)]
     pub fn contains(&self, name: &str) -> bool {
         self.pools.contains_key(name)
     }
@@ -737,6 +739,7 @@ impl<'a> MusicLibrary<'a> {
     }
 
     /// Sorted list of track stems for tools UIs.
+    #[cfg(desktop)]
     pub fn track_names(&self) -> Vec<String> {
         let mut names: Vec<String> = self.tracks.keys().cloned().collect();
         names.sort();
@@ -744,6 +747,7 @@ impl<'a> MusicLibrary<'a> {
     }
 
     /// Stem of the track currently playing, if any.
+    #[cfg(desktop)]
     pub fn current(&self) -> Option<&str> {
         self.current.as_deref()
     }

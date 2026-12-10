@@ -15,7 +15,7 @@ pub const DEFAULT_SFX_VOLUME: f32 = 1.0;
 /// First-boot fullscreen state. False so the player picks via Alt+Enter.
 const DEFAULT_FULLSCREEN: bool = false;
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(web))]
 const SETTINGS_FILE: &str = "settings.json";
 
 /// User-tunable settings, loaded once at session creation and held
@@ -44,7 +44,7 @@ impl Default for Settings {
 
 /// Absolute path to `settings.json` for `game_id`. Native-only; on
 /// web there's no file path, just a `localStorage` key.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(web))]
 pub fn settings_path(game_id: &GameId) -> std::io::Result<std::path::PathBuf> {
     Ok(crate::save::save_dir(game_id)?.join(SETTINGS_FILE))
 }
@@ -52,14 +52,14 @@ pub fn settings_path(game_id: &GameId) -> std::io::Result<std::path::PathBuf> {
 /// Whether a settings blob has been saved for `game_id`. Tells a first
 /// run (apply `_config().initial_fullscreen`) from a returning player
 /// (honor their saved fullscreen choice).
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 pub fn exists(game_id: &GameId) -> bool {
     matches!(read_blob(game_id), Ok(Some(_)))
 }
 
 /// Fullscreen for one launch: what the window starts in, and the
 /// player's own preference, which is what gets saved.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LaunchFullscreen {
     /// Whether the window opens fullscreen.
@@ -73,7 +73,7 @@ pub struct LaunchFullscreen {
 /// Resolves launch fullscreen. Precedence: the `--fullscreen` flag, then
 /// the player's saved setting (`None` on a first run), then
 /// `_config().initial_fullscreen`.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 pub fn launch_fullscreen(flag: bool, saved: Option<bool>, initial: bool) -> LaunchFullscreen {
     let preference = saved.unwrap_or(initial);
     LaunchFullscreen {
@@ -142,7 +142,7 @@ pub fn write(game_id: &GameId, settings: &Settings) -> std::io::Result<()> {
     write_blob(game_id, &body)
 }
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(web))]
 fn read_blob(game_id: &GameId) -> std::io::Result<Option<String>> {
     let path = settings_path(game_id)?;
     match std::fs::read_to_string(&path) {
@@ -152,7 +152,7 @@ fn read_blob(game_id: &GameId) -> std::io::Result<Option<String>> {
     }
 }
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(web))]
 fn write_blob(game_id: &GameId, body: &str) -> std::io::Result<()> {
     let path = settings_path(game_id)?;
     if let Some(parent) = path.parent() {
@@ -164,12 +164,12 @@ fn write_blob(game_id: &GameId, body: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "emscripten")]
+#[cfg(web)]
 fn read_blob(game_id: &GameId) -> std::io::Result<Option<String>> {
     crate::save::kv_read(&format!("neko.settings.{}", game_id.as_str()))
 }
 
-#[cfg(target_os = "emscripten")]
+#[cfg(web)]
 fn write_blob(game_id: &GameId, body: &str) -> std::io::Result<()> {
     crate::save::kv_write(&format!("neko.settings.{}", game_id.as_str()), body)
 }
@@ -181,7 +181,7 @@ mod tests {
     /// Every combination of `--fullscreen` flag x saved setting (none,
     /// off, on) x `_config().initial_fullscreen`, with the expected window
     /// state and the preference persisted for the player.
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(desktop)]
     #[test]
     fn fullscreen_precedence_is_flag_then_saved_then_initial() {
         #[rustfmt::skip]

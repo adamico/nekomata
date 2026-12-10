@@ -23,10 +23,14 @@ module paths from `lib.rs` as a compatibility facade.
 ## Decision
 
 - **One package, two targets.** `[lib] name = "nekomata"`,
-  `crate-type = ["rlib", "cdylib"]`, plus the existing `nekomata` bin. On
-  Android the library builds `libnekomata.so`. On the other targets the
-  `rlib` is what the bin links. The `cdylib` is an unused extra there,
-  so only Android builds ask for it (`cargo build --lib`).
+  `crate-type = ["rlib"]`, plus the existing `nekomata` bin. On the other
+  targets the `rlib` is what the bin links. Only Android builds ask for
+  the `cdylib`, `libnekomata.so`, with
+  `cargo rustc --lib --crate-type cdylib`. (Amended in #79: listing
+  `cdylib` in `Cargo.toml` makes cargo link it on every target, which
+  fails on the web, where emcc can't link the non-PIC raylib objects
+  into a side module, and its output names collide with the bin's on
+  the web and Windows, rust-lang/cargo#6313.)
 - **`src/` stays flat.** `lib.rs` takes over every `mod` declaration
   from `main.rs`, with the same files at the same paths. No `core/` or
   `features/` folders, and no compatibility re-exports. Modules stay

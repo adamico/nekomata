@@ -11,15 +11,17 @@ use sola_raylib::prelude::*;
 /// Default 16x16 PNG used when the game doesn't set `_config().icon`.
 /// Public so the export path can hand the same bytes to
 /// `png_to_icns` for the macOS bundle.
+#[cfg(desktop)]
 pub const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 
 /// Decodes the embedded default PNG and hands it to raylib as the
 /// current window icon. No-op on emscripten because the browser tab
-/// uses an HTML favicon, not an OS window icon.
+/// uses an HTML favicon, not an OS window icon. Android too: its launcher
+/// icon comes from the APK.
 pub fn apply(rl: &mut RaylibHandle) {
-    #[cfg(target_os = "emscripten")]
+    #[cfg(not(desktop))]
     let _ = rl;
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(desktop)]
     match Image::load_image_from_mem(".png", ICON_PNG) {
         Ok(image) => apply_multires(rl, &image),
         Err(e) => crate::msg::err!("failed to decode icon.png: {e}"),
@@ -38,12 +40,12 @@ pub fn apply_from_sprites(
     index: u32,
     sprite_size: i32,
 ) {
-    #[cfg(target_os = "emscripten")]
+    #[cfg(not(desktop))]
     {
         let _ = (rl, sprites_bytes, index, sprite_size);
         return;
     }
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(desktop)]
     {
         let Some(tile) = slice_sprite_tile(sprites_bytes, index, sprite_size) else {
             apply(rl);
@@ -58,7 +60,7 @@ pub fn apply_from_sprites(
 /// 16x16 source keep pixel art crisp at every size. macOS is excluded
 /// because Cocoa ignores per-window icons (see `apply_multires`), so
 /// the const would be dead code there.
-#[cfg(all(not(target_os = "emscripten"), not(target_os = "macos")))]
+#[cfg(all(desktop, not(target_os = "macos")))]
 const ICON_RES_PX: &[u32] = &[16, 32, 48, 64, 128, 256];
 
 /// GLFW copies the pixel data during `SetWindowIcons`, so the scaled
@@ -70,7 +72,7 @@ const ICON_RES_PX: &[u32] = &[16, 32, 48, 64, 128, 256];
 /// `.app` bundle's `Resources/AppIcon.icns` (generated at
 /// `nekomata export --target macos` time via `resolve_icns_for_export`)
 /// is the supported path on macOS.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 fn apply_multires(rl: &mut RaylibHandle, src: &Image) {
     #[cfg(target_os = "macos")]
     {
@@ -107,7 +109,7 @@ fn apply_multires(rl: &mut RaylibHandle, src: &Image) {
 /// region at the 1-based `index` (matches `gfx.spr` semantics: `1` =
 /// top-left cell, then row-major). Returns `None` on any failure so
 /// the caller can fall back to the default icon.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 fn slice_sprite_tile(sprites_bytes: &[u8], index: u32, sprite_size: i32) -> Option<Image> {
     if index < 1 || sprite_size < 1 {
         return None;
@@ -140,7 +142,7 @@ fn slice_sprite_tile(sprites_bytes: &[u8], index: u32, sprite_size: i32) -> Opti
 /// default. Takes a pre-read `Config` so the export path doesn't
 /// spin up its own throwaway Lua VM. `script_path` is still needed
 /// for the vfs that reads `sprites.png`.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 pub fn resolve_icns_for_export(
     config: &crate::config::Config,
     script_path: &std::path::Path,
@@ -151,10 +153,33 @@ pub fn resolve_icns_for_export(
     image_to_icns(&source)
 }
 
+/// Side of the PNG an Android export hands the `apk` crate, which needs
+/// a square of at least 512 px and scales it down to each launcher size.
+#[cfg(desktop)]
+const LAUNCHER_ICON_PX: i32 = 512;
+
+/// Resolves the Android launcher icon for `nekomata export --target
+/// android`, from the same source as the macOS icon (the configured
+/// sprite tile, else the engine icon), scaled up nearest-neighbour to a
+/// 512 px PNG so the pixel art stays crisp.
+#[cfg(desktop)]
+pub fn launcher_png_for_export(
+    config: &crate::config::Config,
+    script_path: &std::path::Path,
+) -> std::io::Result<Vec<u8>> {
+    let mut source = sprite_icon_source(config, script_path)
+        .or_else(|| Image::load_image_from_mem(".png", ICON_PNG).ok())
+        .ok_or_else(|| std::io::Error::other("no usable icon source"))?;
+    source.resize_nn(LAUNCHER_ICON_PX, LAUNCHER_ICON_PX);
+    source
+        .export_image_to_memory(".png")
+        .map_err(|e| std::io::Error::other(format!("encoding launcher icon: {e}")))
+}
+
 /// Tries to load the project's `config.icon` tile from
 /// `sprites.png`. Returns `None` (no error) when any step doesn't
 /// resolve, so the caller can fall through to the default.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 fn sprite_icon_source(
     config: &crate::config::Config,
     script_path: &std::path::Path,
@@ -174,7 +199,7 @@ fn sprite_icon_source(
 /// `get_image_data` normalizes whatever pixel format the source is
 /// in down to RGBA8888, so PNGs that decode as RGB or palette-
 /// indexed still produce correct icns entries.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 fn image_to_icns(src: &Image) -> std::io::Result<Vec<u8>> {
     let src_w = src.width() as u32;
     let src_h = src.height() as u32;
@@ -200,7 +225,7 @@ fn image_to_icns(src: &Image) -> std::io::Result<Vec<u8>> {
 /// Flattens a raylib `Image` into a `Vec<u8>` in RGBA8888 layout.
 /// `get_image_data` does the format conversion internally; we
 /// just need a contiguous byte buffer for `icns::Image::from_data`.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 fn image_to_rgba(img: &Image) -> Vec<u8> {
     let pixels = img.get_image_data();
     let mut out = Vec::with_capacity(pixels.len() * 4);
@@ -216,7 +241,7 @@ fn image_to_rgba(img: &Image) -> Vec<u8> {
 /// Nearest-neighbor scale of a packed RGBA byte buffer. Integer
 /// math so the destination grid samples line up exactly on the
 /// source grid for pixel-art-friendly upscaling.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 fn scale_nearest(src: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> Vec<u8> {
     let mut dst = vec![0u8; (dst_w * dst_h * 4) as usize];
     for y in 0..dst_h {
@@ -260,6 +285,68 @@ mod tests {
                 assert_eq!(&dst[i..i + 4], &[255, 255, 255, 255]);
             }
         }
+    }
+
+    /// A project dir with an empty `main.lua` and, when `sprites` is
+    /// given, that image as `sprites.png`.
+    fn project_with(sprites: Option<&Image>) -> (tempfile::TempDir, std::path::PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("main.lua");
+        std::fs::write(&script, b"").unwrap();
+        if let Some(img) = sprites {
+            let bytes = img.export_image_to_memory(".png").unwrap();
+            std::fs::write(dir.path().join("sprites.png"), bytes).unwrap();
+        }
+        (dir, script)
+    }
+
+    fn decode(png: &[u8]) -> Image {
+        Image::load_image_from_mem(".png", png).expect("a PNG")
+    }
+
+    #[test]
+    fn launcher_icon_without_a_configured_tile_is_the_engine_icon_at_512() {
+        let (_dir, script) = project_with(None);
+        let config = crate::config::Config::default();
+        let mut icon = decode(&launcher_png_for_export(&config, &script).unwrap());
+        assert_eq!((icon.width(), icon.height()), (512, 512));
+        // Nearest-neighbour: each engine-icon pixel is a 32x32 block.
+        let mut engine = decode(ICON_PNG);
+        for (x, y) in [(0, 0), (7, 9), (15, 15)] {
+            assert_eq!(
+                icon.get_color(x * 32 + 16, y * 32 + 16),
+                engine.get_color(x, y),
+                "pixel {x},{y}"
+            );
+        }
+    }
+
+    #[test]
+    fn launcher_icon_is_the_configured_sprite_tile_at_512() {
+        // Two 8px tiles side by side: red, then green.
+        let mut sheet = Image::gen_image_color(16, 8, Color::RED);
+        sheet.draw_rectangle(8, 0, 8, 8, Color::GREEN);
+        let (_dir, script) = project_with(Some(&sheet));
+        let config = crate::config::Config {
+            icon: Some(2),
+            sprite_size: 8,
+            ..Default::default()
+        };
+        let mut icon = decode(&launcher_png_for_export(&config, &script).unwrap());
+        assert_eq!((icon.width(), icon.height()), (512, 512));
+        assert_eq!(icon.get_color(0, 0), Color::GREEN);
+        assert_eq!(icon.get_color(511, 511), Color::GREEN);
+    }
+
+    #[test]
+    fn launcher_icon_falls_back_to_the_engine_icon_when_the_tile_is_missing() {
+        let (_dir, script) = project_with(None);
+        let config = crate::config::Config {
+            icon: Some(3),
+            ..Default::default()
+        };
+        let mut icon = decode(&launcher_png_for_export(&config, &script).unwrap());
+        assert_eq!(icon.get_color(0, 0), decode(ICON_PNG).get_color(0, 0));
     }
 
     #[test]

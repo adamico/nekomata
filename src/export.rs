@@ -30,6 +30,10 @@ pub enum ExportTarget {
     Windows,
     /// Web export packaged as `<name>-web.zip` (index.html + neko.{js,wasm} + game.neko).
     Web,
+    /// Android APK, `<name>-android.apk`, signed with the debug key unless
+    /// `--android-keystore` gives a release key. Its
+    /// package name is the game id.
+    Android,
     /// Fuse against the running binary regardless of host platform.
     /// Lets devs on platforms outside the published-template set
     /// (FreeBSD, Windows on ARM, other unpublished OS/arch pairs)
@@ -38,8 +42,20 @@ pub enum ExportTarget {
     Host,
 }
 
+/// The environment variable `--android-keystore`'s password comes from.
+/// Never an argument: those show up in shell history and `ps`.
+pub const KEYSTORE_PASSWORD_ENV: &str = "NEKOMATA_ANDROID_KEYSTORE_PASSWORD";
+
+/// `--android-keystore`: the PKCS#12 keystore an Android export is
+/// release-signed with, and its password (from [`KEYSTORE_PASSWORD_ENV`]).
+pub struct AndroidKeystore<'a> {
+    pub path: &'a str,
+    pub password: Option<String>,
+}
+
 /// Top-level entry from `Command::Export`. Validates flag combinations,
 /// builds the bundle, then dispatches to the target-specific path.
+#[allow(clippy::too_many_arguments)]
 pub fn run(
     path_arg: &str,
     output: Option<&str>,
@@ -48,7 +64,13 @@ pub fn run(
     template_url: Option<&str>,
     no_cache: bool,
     web_shell: Option<&str>,
+    android_keystore: Option<AndroidKeystore>,
 ) -> Result<()> {
+    // The release key is opened first, so a wrong password or an
+    // unreadable keystore fails before anything is built or written.
+    let android_signer = android_keystore
+        .map(|keystore| android_release_signer(target, keystore))
+        .transpose()?;
     let script_path = PathBuf::from(cli::resolve_script_path(path_arg)?);
     // Canonicalize so `nekomata export .` from inside the project dir gives
     // the dir's name, not "main" (project_name keys off the script's
@@ -63,10 +85,13 @@ pub fn run(
     let path_hint = path_name_hint(&script_path).to_owned();
 
     let template_target = template_target_for(target);
-    if template_target.is_none() && (template_path.is_some() || template_url.is_some()) {
+    if template_target.is_none()
+        && target != ExportTarget::Android
+        && (template_path.is_some() || template_url.is_some())
+    {
         return Err(Error::Cli(
             "--template-path / --template-url only apply to \
-             --target {linux,macos,windows,web}"
+             --target {linux,macos,windows,web,android}"
                 .into(),
         ));
     }
@@ -99,7 +124,9 @@ pub fn run(
                 None
             }
         };
+    let template_source = templates::Source::release()?;
     let opts = Opts {
+        template_source: &template_source,
         template_path,
         template_url,
         no_cache,
@@ -110,13 +137,22 @@ pub fn run(
         bundle_id: bundle_id.as_str(),
         icns_bytes: app_icns.as_deref(),
         resolution: project_config.resolution,
+        android_signer: android_signer.as_ref(),
+        config: &project_config,
+        script_path: &script_path,
     };
     let out_path = output
         .map(PathBuf::from)
         .unwrap_or_else(|| default_output_path(&project_name, target));
 
     match target {
-        ExportTarget::All => export_all(&bundle, &project_name, &out_path, &opts),
+        ExportTarget::All => export_all(
+            &bundle,
+            &project_name,
+            &out_path,
+            &opts,
+            &templates::Target::ALL,
+        ),
         ExportTarget::Bundle => write_bundle(&bundle, &out_path),
         ExportTarget::Linux
         | ExportTarget::LinuxAarch64
@@ -126,6 +162,7 @@ pub fn run(
             let target_kind = template_target.expect("validated above");
             export_one_target(&bundle, &project_name, target_kind, &opts, &out_path)
         }
+        ExportTarget::Android => export_android(&bundle, &project_name, &opts, &out_path),
         ExportTarget::Host => export_from_host_exe(
             &bundle,
             &project_name,
@@ -139,6 +176,8 @@ pub fn run(
 /// Inputs that flow from the CLI into per-target export steps. Grouped
 /// to keep call sites readable as the option set grows.
 struct Opts<'a> {
+    /// Cache, base URL and version for auto-fetched templates.
+    template_source: &'a templates::Source,
     template_path: Option<&'a str>,
     template_url: Option<&'a str>,
     no_cache: bool,
@@ -155,11 +194,35 @@ struct Opts<'a> {
     /// resolutions ship with the right aspect ratio. Other targets
     /// don't read it (the runtime resolves from `_config()` at boot).
     resolution: crate::config::Resolution,
+    /// The `--android-keystore` key. `None` signs APKs with the debug key.
+    android_signer: Option<&'a apk::Signer>,
+    /// The whole `_config()`, for targets that read more of it (Android's
+    /// version, orientation and icon).
+    config: &'a crate::config::Config,
+    /// The project's `main.lua`, for reading `sprites.png` (Android icon).
+    script_path: &'a Path,
 }
 
-/// Builds every cross-platform zip plus the portable `.neko` bundle.
-/// The host target fuses against the running binary (offline); the
-/// others come from the cache, downloading on first use.
+/// Opens `--android-keystore` for `target`, which must be one that
+/// writes an APK.
+fn android_release_signer(target: ExportTarget, keystore: AndroidKeystore) -> Result<apk::Signer> {
+    if !matches!(target, ExportTarget::Android | ExportTarget::All) {
+        return Err(Error::Cli(
+            "--android-keystore only applies to --target {android,all}".into(),
+        ));
+    }
+    let password = keystore.password.ok_or_else(|| {
+        Error::Cli(format!(
+            "--android-keystore needs the keystore password in {KEYSTORE_PASSWORD_ENV}"
+        ))
+    })?;
+    crate::android_export::release_signer(Path::new(keystore.path), &password)
+}
+
+/// Builds a zip for each of `zip_targets` (every published platform in
+/// production), the Android APK, and the portable `.neko` bundle. The
+/// host target fuses against the running binary (offline); the others
+/// come from the cache, downloading on first use.
 ///
 /// Per-target failures are logged and the loop keeps going. The common
 /// case for this is a dev checkout exporting at a version that hasn't
@@ -171,12 +234,14 @@ fn export_all(
     project_name: &crate::project_name::ProjectName,
     out_dir: &Path,
     opts: &Opts,
+    zip_targets: &[templates::Target],
 ) -> Result<()> {
     std::fs::create_dir_all(out_dir)
         .map_err(|e| Error::Cli(format!("creating export dir {}: {e}", out_dir.display())))?;
     // --target all walks every platform via the cache; per-target archive
     // overrides don't apply.
     let inner = Opts {
+        template_source: opts.template_source,
         template_path: None,
         template_url: None,
         no_cache: opts.no_cache,
@@ -184,11 +249,14 @@ fn export_all(
         bundle_id: opts.bundle_id,
         icns_bytes: opts.icns_bytes,
         resolution: opts.resolution,
+        android_signer: opts.android_signer,
+        config: opts.config,
+        script_path: opts.script_path,
     };
     let slug = project_name.slug();
     let mut succeeded = 0;
     let mut last_err: Option<Error> = None;
-    for target in templates::Target::ALL {
+    for &target in zip_targets {
         let zip = out_dir.join(format!("{slug}-{}.zip", target.as_str()));
         match export_one_target(bundle, project_name, target, &inner, &zip) {
             Ok(()) => succeeded += 1,
@@ -196,6 +264,16 @@ fn export_all(
                 crate::msg::warn!("skipping {target:?}: {e}");
                 last_err = Some(e);
             }
+        }
+    }
+    // Android is an APK rather than a fused zip, and has no host
+    // shortcut: it always comes from the cached template.
+    let apk = out_dir.join(format!("{slug}-android.apk"));
+    match export_android(bundle, project_name, &inner, &apk) {
+        Ok(()) => succeeded += 1,
+        Err(e) => {
+            crate::msg::warn!("skipping Android: {e}");
+            last_err = Some(e);
         }
     }
     // On hosts outside the published set (FreeBSD, Windows on ARM, ...),
@@ -256,16 +334,113 @@ fn export_one_target(
     if templates::Target::host() == Some(target) {
         return export_from_host_exe(bundle, project_name, target, opts, out_path);
     }
-    let cache_root = templates::cache_dir()?;
-    let base = templates::template_base();
-    let runtime_dir = templates::ensure_cached(
-        &cache_root,
-        &base,
-        env!("CARGO_PKG_VERSION"),
-        target,
-        opts.no_cache,
-    )?;
+    let runtime_dir = opts.template_source.ensure_cached(target, opts.no_cache)?;
     export_from_runtime_dir(bundle, project_name, &runtime_dir, target, opts, out_path)
+}
+
+/// Writes an APK, release-signed with `--android-keystore` or else
+/// debug-signed. The Android runtime template comes from
+/// `--template-path` (a directory as-is, or an archive to extract),
+/// `--template-url`, or the cache (fetched and verified on first use,
+/// like the other targets).
+fn export_android(
+    bundle: &Bundle,
+    project_name: &crate::project_name::ProjectName,
+    opts: &Opts,
+    out_path: &Path,
+) -> Result<()> {
+    // The game runs with defaults for these, but an APK would carry them
+    // into its manifest for good (the version code most of all), so the
+    // export stops instead.
+    if !opts.config.android_field_errors.is_empty() {
+        return Err(Error::Cli(format!(
+            "can't export for Android until _config() is fixed:\n  {}",
+            opts.config.android_field_errors.join("\n  ")
+        )));
+    }
+    // Keeps a downloaded or extracted template alive until the APK is
+    // written.
+    let scratch = tempfile::tempdir()
+        .map_err(|e| Error::Cli(format!("creating template scratch dir: {e}")))?;
+    let template_dir = match (opts.template_path, opts.template_url) {
+        (Some(p), _) if Path::new(p).is_dir() => PathBuf::from(p),
+        (Some(p), _) => {
+            let archive = Path::new(p);
+            if !archive.is_file() {
+                return Err(Error::Cli(format!(
+                    "template archive not found: {}",
+                    archive.display()
+                )));
+            }
+            let dir = scratch.path().join("extracted");
+            templates::extract(archive, &dir)?;
+            dir
+        }
+        (None, Some(url)) => {
+            let archive = scratch.path().join(archive_name_from_url(url));
+            crate::msg::info!("downloading {url}");
+            templates::download_with_verify(url, &archive)?;
+            let dir = scratch.path().join("extracted");
+            templates::extract(&archive, &dir)?;
+            dir
+        }
+        (None, None) => opts
+            .template_source
+            .ensure_cached(templates::Target::Android, opts.no_cache)?,
+    };
+    let template = crate::android_export::Template::locate(&template_dir)?;
+    let package = crate::android_export::package_name(opts.bundle_id)?;
+    if let Some(warning) = crate::android_export::package_warning(
+        opts.bundle_id,
+        &package,
+        opts.config.game_id.is_some(),
+    ) {
+        crate::msg::warn!("{warning}");
+    }
+    let config = opts.config;
+    let manifest = crate::android_export::manifest(&crate::android_export::ManifestSpec {
+        package: &package,
+        label: project_name.display(),
+        version_code: config.android_version_code,
+        version_name: &config.android_version_name,
+        orientation: config.orientation,
+    });
+    // The configured sprite tile, else the engine icon. Unlike the macOS
+    // icon this isn't optional: an APK without one can't target API 30.
+    let icon_png = crate::icon::launcher_png_for_export(config, opts.script_path)
+        .map_err(|e| Error::Cli(format!("Android launcher icon: {e}")))?;
+    crate::android_export::write_apk(
+        bundle,
+        &template,
+        &manifest,
+        &icon_png,
+        opts.android_signer.cloned(),
+        out_path,
+    )?;
+    let abis: Vec<&str> = template.libs.iter().map(|(t, _)| t.android_abi()).collect();
+    let signing = if opts.android_signer.is_some() {
+        "release-signed"
+    } else {
+        "debug-signed"
+    };
+    crate::msg::info!(
+        "wrote {} (target: android, package: {package}, ABIs: {}, {signing}, {} game file(s), {} bundle bytes)",
+        out_path.display(),
+        abis.join(", "),
+        bundle.file_count(),
+        bundle.total_bytes(),
+    );
+    if opts.android_signer.is_none() {
+        crate::msg::warn!(
+            "signed with the debug key: fine for sideloading and itch.io, not for \
+             app stores. Release-sign with --android-keystore <file.p12> and \
+             {KEYSTORE_PASSWORD_ENV}, and keep that one key for every update: \
+             Android won't install an update signed with a different key"
+        );
+    }
+    crate::msg::info!("install with: adb install -r {}", out_path.display());
+    crate::msg::info!("logs: adb logcat -s nekomata");
+    Ok(())
 }
 
 /// Fuses against the currently-running binary. Used when the requested
@@ -360,6 +535,11 @@ fn export_from_runtime_dir(
             bundle
                 .write_to_path(&stage.path().join("game.neko"))
                 .map_err(|e| Error::Cli(format!("staging game.neko: {e}")))?;
+        }
+        templates::Runtime::Android => {
+            return Err(Error::Cli(
+                "an Android template builds an APK, not a zip (use --target android)".into(),
+            ));
         }
     }
     package_stage(stage.path(), out_path)?;
@@ -606,6 +786,7 @@ fn default_output_path(
         ExportTarget::Macos => PathBuf::from(format!("{slug}-macos.zip")),
         ExportTarget::Windows => PathBuf::from(format!("{slug}-windows.zip")),
         ExportTarget::Web => PathBuf::from(format!("{slug}-web.zip")),
+        ExportTarget::Android => PathBuf::from(format!("{slug}-android.apk")),
         ExportTarget::Host => PathBuf::from(format!("{slug}-{}.zip", host_platform_string())),
     }
 }
@@ -706,7 +887,7 @@ fn package_stage(stage: &Path, out_path: &Path) -> Result<()> {
 }
 
 /// Writes the license notices into `parent/LICENSES/`.
-fn write_license_notices(parent: &Path) -> Result<()> {
+pub(crate) fn write_license_notices(parent: &Path) -> Result<()> {
     let dir = parent.join("LICENSES");
     std::fs::create_dir_all(&dir)
         .map_err(|e| Error::Cli(format!("creating {}: {e}", dir.display())))?;
@@ -1005,6 +1186,7 @@ mod tests {
         assert!(!target_produces_web(ExportTarget::Macos));
         assert!(!target_produces_web(ExportTarget::Windows));
         assert!(!target_produces_web(ExportTarget::Host));
+        assert!(!target_produces_web(ExportTarget::Android));
     }
 
     #[test]
@@ -1047,8 +1229,9 @@ mod tests {
         );
     }
 
-    fn test_opts() -> Opts<'static> {
+    fn test_opts(template_source: &templates::Source) -> Opts<'_> {
         Opts {
+            template_source,
             template_path: None,
             template_url: None,
             no_cache: false,
@@ -1056,6 +1239,9 @@ mod tests {
             bundle_id: "com.example.test",
             icns_bytes: None,
             resolution: crate::config::Resolution::default(),
+            android_signer: None,
+            config: Box::leak(Box::default()),
+            script_path: Path::new("main.lua"),
         }
     }
 
@@ -1097,7 +1283,9 @@ mod tests {
         bundle.insert("main.lua", b"function _draw() end".to_vec());
         let name = crate::project_name::ProjectName::resolve(Some("License Test"), None);
         let out = dir.path().join("out.zip");
-        export_from_runtime_dir(&bundle, &name, &runtime, target, &test_opts(), &out).unwrap();
+        let source = offline_source(&dir.path().join("cache"));
+        export_from_runtime_dir(&bundle, &name, &runtime, target, &test_opts(&source), &out)
+            .unwrap();
         dir
     }
 
@@ -1122,5 +1310,226 @@ mod tests {
         let out = dir.path().join("out.zip");
         assert_licenses_in(&out);
         assert_licenses_under(&out, "License Test.app/Contents/Resources/LICENSES");
+    }
+
+    /// A one-file project to export, in `dir`.
+    fn hello_project(dir: &Path) -> String {
+        let script = dir.join("main.lua");
+        std::fs::write(&script, "function _draw() end").unwrap();
+        script.to_string_lossy().into_owned()
+    }
+
+    /// Runs an export with `keystore` from a project whose template is
+    /// missing, expecting it to fail.
+    fn export_err(target: ExportTarget, out: &Path, keystore: AndroidKeystore) -> String {
+        let dir = tempdir().unwrap();
+        let script = hello_project(dir.path());
+        let missing_template = dir.path().join("no-template");
+        match run(
+            &script,
+            Some(out.to_str().unwrap()),
+            target,
+            Some(missing_template.to_str().unwrap()),
+            None,
+            false,
+            None,
+            Some(keystore),
+        ) {
+            Ok(()) => panic!("expected the export to fail"),
+            Err(e) => e.to_string(),
+        }
+    }
+
+    /// Templates from an empty cache under `cache` and a base URL that
+    /// refuses connections, so any download fails.
+    fn offline_source(cache: &Path) -> templates::Source {
+        templates::Source {
+            cache_root: cache.to_path_buf(),
+            base_url: "http://127.0.0.1:1".into(),
+            version: "9.9.9".into(),
+        }
+    }
+
+    fn hello_bundle() -> Bundle {
+        let mut bundle = Bundle::new();
+        bundle.insert("main.lua", b"function _draw() end".to_vec());
+        bundle
+    }
+
+    /// A cached Android template for `version`, with the SDK's API 34 jar.
+    fn cache_android_template(cache: &Path, version: &str, jar: &Path) {
+        let dir = cache.join("templates").join(version).join("android");
+        for abi in ["arm64-v8a", "x86_64"] {
+            std::fs::create_dir_all(dir.join("lib").join(abi)).unwrap();
+            std::fs::write(
+                dir.join("lib").join(abi).join("libnekomata.so"),
+                b"\x7fELF fake",
+            )
+            .unwrap();
+        }
+        std::fs::create_dir_all(dir.join("framework")).unwrap();
+        std::fs::copy(jar, dir.join("framework/android.jar")).unwrap();
+    }
+
+    fn cache_web_template(cache: &Path, version: &str) {
+        let dir = cache.join("templates").join(version).join("web");
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in ["nekomata.js", "nekomata.wasm", "shell.html"] {
+            std::fs::write(dir.join(f), b"fake runtime").unwrap();
+        }
+    }
+
+    #[test]
+    fn android_export_with_an_unreadable_keystore_fails_before_anything_else() {
+        let dir = tempdir().unwrap();
+        let out = dir.path().join("game.apk");
+        let keystore = dir.path().join("missing.p12");
+        let err = export_err(
+            ExportTarget::Android,
+            &out,
+            AndroidKeystore {
+                path: keystore.to_str().unwrap(),
+                password: Some("s3cret".into()),
+            },
+        );
+        // The keystore's error, not the (also missing) template's.
+        assert!(err.contains("missing.p12"), "{err}");
+        assert!(!out.exists());
+    }
+
+    #[test]
+    fn android_keystore_without_the_password_variable_names_it() {
+        let dir = tempdir().unwrap();
+        let out = dir.path().join("game.apk");
+        let err = export_err(
+            ExportTarget::Android,
+            &out,
+            AndroidKeystore {
+                path: "release.p12",
+                password: None,
+            },
+        );
+        assert!(err.contains("NEKOMATA_ANDROID_KEYSTORE_PASSWORD"), "{err}");
+        assert!(!out.exists());
+    }
+
+    #[test]
+    fn android_keystore_only_applies_to_android_exports() {
+        let dir = tempdir().unwrap();
+        let err = export_err(
+            ExportTarget::Linux,
+            &dir.path().join("game.zip"),
+            AndroidKeystore {
+                path: "release.p12",
+                password: Some("s3cret".into()),
+            },
+        );
+        assert!(
+            err.contains("--android-keystore only applies to --target {android,all}"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn android_export_refuses_a_bad_android_config_field() {
+        let lua = mlua::Lua::new();
+        lua.load(r#"function _config() return { orientation = "sideways" } end"#)
+            .exec()
+            .unwrap();
+        let config = crate::config::Config::read_from_lua(&lua, None);
+        let dir = tempdir().unwrap();
+        let source = templates::Source {
+            cache_root: dir.path().join("cache"),
+            base_url: "http://127.0.0.1:1".into(),
+            version: "1.4.0".into(),
+        };
+        let opts = Opts {
+            config: &config,
+            ..test_opts(&source)
+        };
+        let name = crate::project_name::ProjectName::resolve(Some("Hello"), None);
+        let out = dir.path().join("hello.apk");
+        let err = export_android(&hello_bundle(), &name, &opts, &out)
+            .unwrap_err()
+            .to_string();
+        // The field and what it allows, not the (also missing) template.
+        assert!(err.contains("orientation"), "{err}");
+        assert!(
+            err.contains(r#""landscape", "portrait" or "sensor""#),
+            "{err}"
+        );
+        assert!(!out.exists());
+    }
+
+    #[test]
+    fn android_export_fetches_verifies_and_caches_its_template() {
+        let Some(jar) = crate::android_export::tests::sdk_android_jar() else {
+            eprintln!("skipped: no API 34 android.jar (set ANDROID_HOME)");
+            return;
+        };
+        use templates::tests::{canned_server, make_tar_gz, sha256_hex};
+        let jar_bytes = std::fs::read(&jar).unwrap();
+        let payload = make_tar_gz(&[
+            ("lib/arm64-v8a/libnekomata.so", b"\x7fELF fake"),
+            ("lib/x86_64/libnekomata.so", b"\x7fELF fake"),
+            ("framework/android.jar", &jar_bytes),
+        ]);
+        let sidecar = format!("{}  nekomata-1.4.0-android.tar.gz\n", sha256_hex(&payload));
+        let base_url = canned_server(vec![("200 OK", payload), ("200 OK", sidecar.into_bytes())]);
+        let dir = tempdir().unwrap();
+        let source = templates::Source {
+            cache_root: dir.path().join("cache"),
+            base_url: base_url.trim_end_matches('/').into(),
+            version: "1.4.0".into(),
+        };
+        let name = crate::project_name::ProjectName::resolve(Some("Hello"), None);
+        let out = dir.path().join("hello.apk");
+        export_android(&hello_bundle(), &name, &test_opts(&source), &out).unwrap();
+        assert!(out.is_file());
+        let cached = dir.path().join("cache/templates/1.4.0/android");
+        assert!(cached.join("framework/android.jar").is_file());
+
+        // Warm cache: the server is gone, and the export still works.
+        let offline = templates::Source {
+            base_url: "http://127.0.0.1:1".into(),
+            ..source
+        };
+        let again = dir.path().join("again.apk");
+        export_android(&hello_bundle(), &name, &test_opts(&offline), &again).unwrap();
+        assert!(again.is_file());
+    }
+
+    #[test]
+    fn plain_export_includes_android_when_its_template_is_cached() {
+        let Some(jar) = crate::android_export::tests::sdk_android_jar() else {
+            eprintln!("skipped: no API 34 android.jar (set ANDROID_HOME)");
+            return;
+        };
+        let dir = tempdir().unwrap();
+        let cache = dir.path().join("cache");
+        cache_web_template(&cache, "9.9.9");
+        cache_android_template(&cache, "9.9.9", &jar);
+        let source = offline_source(&cache);
+        let name = crate::project_name::ProjectName::resolve(Some("Hello"), None);
+        let out = dir.path().join("export");
+        let zips = [templates::Target::Wasm];
+        export_all(&hello_bundle(), &name, &out, &test_opts(&source), &zips).unwrap();
+        assert!(out.join("hello-web.zip").is_file());
+        assert!(out.join("hello-android.apk").is_file());
+    }
+
+    #[test]
+    fn plain_export_without_an_android_template_still_exports_the_rest() {
+        let dir = tempdir().unwrap();
+        let cache = dir.path().join("cache");
+        cache_web_template(&cache, "9.9.9");
+        let source = offline_source(&cache);
+        let name = crate::project_name::ProjectName::resolve(Some("Hello"), None);
+        let out = dir.path().join("export");
+        let zips = [templates::Target::Wasm];
+        export_all(&hello_bundle(), &name, &out, &test_opts(&source), &zips).unwrap();
+        assert!(out.join("hello-web.zip").is_file());
+        assert!(out.join("hello.neko").is_file());
+        assert!(!out.join("hello-android.apk").exists());
     }
 }

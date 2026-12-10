@@ -19,6 +19,10 @@
 //!   the `directories` crate considers right for the OS (linux:
 //!   `~/.local/share`, macOS: `~/Library/Application Support`, Windows:
 //!   `%APPDATA%`).
+//! - Android: `<internalDataPath>/<game_id>/save.json`, i.e.
+//!   `/data/user/0/<package>/files/<game_id>/`. The app's private data
+//!   folder comes from the activity (`directories` has no Android
+//!   backend). Settings, keymap and pad map live beside the save.
 //! - Web: `localStorage` under key `neko.save.<game_id>`. localStorage
 //!   was picked over IDBFS so the save layer Just Works regardless of
 //!   what custom shells do — there's no `FS.syncfs()` dance, no
@@ -43,10 +47,12 @@
 use crate::game_id::GameId;
 use mlua::{Lua, LuaSerdeExt, Value};
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(web))]
 use std::path::PathBuf;
 
+#[cfg(not(web))]
 const SAVE_FILE: &str = "save.json";
+#[cfg(not(web))]
 const SAVE_FILE_TMP: &str = "save.json.tmp";
 
 /// Serializes a Lua value (typically a table) to a pretty-printed JSON
@@ -148,7 +154,7 @@ pub fn validate_game_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 pub fn save_dir(game_id: &GameId) -> std::io::Result<PathBuf> {
     use directories::ProjectDirs;
     // ProjectDirs::from(qualifier, organization, application). Empty
@@ -160,10 +166,34 @@ pub fn save_dir(game_id: &GameId) -> std::io::Result<PathBuf> {
         .ok_or_else(|| std::io::Error::other("could not resolve data dir for this OS"))
 }
 
+/// Android: the save location is `<game_id>/` in the app's private data
+/// folder (`/data/user/0/<package>/files`), which the platform hands the
+/// activity at boot. `directories` has no Android backend.
+#[cfg(android)]
+pub fn save_dir(game_id: &GameId) -> std::io::Result<PathBuf> {
+    android_save_dir(crate::android::data_path().as_deref(), game_id)
+}
+
+/// The Android save location for `game_id` under the app data folder
+/// `data_root`. Errors when the platform gave no folder (null or empty),
+/// which settings treat as "use the defaults".
+#[cfg(any(android, test))]
+fn android_save_dir(
+    data_root: Option<&std::path::Path>,
+    game_id: &GameId,
+) -> std::io::Result<PathBuf> {
+    match data_root {
+        Some(root) if !root.as_os_str().is_empty() => Ok(root.join(game_id.as_str())),
+        _ => Err(std::io::Error::other(
+            "the Android app data folder is unavailable",
+        )),
+    }
+}
+
 /// Absolute path to the save file for `game_id`. Returns the path even
 /// if the file or its parent directory don't exist yet, so callers can
 /// display "would be saved at: ..." messaging.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(web))]
 pub fn save_path(game_id: &GameId) -> std::io::Result<PathBuf> {
     Ok(save_dir(game_id)?.join(SAVE_FILE))
 }
@@ -172,7 +202,7 @@ pub fn save_path(game_id: &GameId) -> std::io::Result<PathBuf> {
 /// empty save shouldn't error). The parent directory is left in
 /// place; an empty `<game_id>/` dir is harmless and gets reused on
 /// next write.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(web))]
 pub fn clear_save(game_id: &GameId) -> std::io::Result<()> {
     let path = save_path(game_id)?;
     match std::fs::remove_file(&path) {
@@ -182,7 +212,7 @@ pub fn clear_save(game_id: &GameId) -> std::io::Result<()> {
     }
 }
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(web))]
 pub fn write_save(game_id: &GameId, contents: &str) -> std::io::Result<()> {
     let dir = save_dir(game_id)?;
     std::fs::create_dir_all(&dir)?;
@@ -193,7 +223,7 @@ pub fn write_save(game_id: &GameId, contents: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(web))]
 pub fn read_save(game_id: &GameId) -> std::io::Result<Option<String>> {
     let path = save_dir(game_id)?.join(SAVE_FILE);
     match std::fs::read_to_string(&path) {
@@ -203,7 +233,7 @@ pub fn read_save(game_id: &GameId) -> std::io::Result<Option<String>> {
     }
 }
 
-#[cfg(target_os = "emscripten")]
+#[cfg(web)]
 mod web {
     use std::ffi::{CStr, CString};
     use std::os::raw::c_char;
@@ -276,13 +306,13 @@ mod web {
     }
 }
 
-#[cfg(target_os = "emscripten")]
+#[cfg(web)]
 pub use web::{clear_save, read_save, write_save};
 
 // Shared key/value primitives backed by the same JS storage shim as
 // save data. Used by `settings.rs` to land on web localStorage with
 // the same persistence semantics as `neko.save` / `neko.load`.
-#[cfg(target_os = "emscripten")]
+#[cfg(web)]
 pub(crate) use web::{kv_read, kv_write};
 
 #[cfg(test)]
@@ -431,5 +461,26 @@ mod tests {
         assert!(validate_game_id("com.example.snake").is_ok());
         assert!(validate_game_id("brett_snake").is_ok());
         assert!(validate_game_id("Snake-2026").is_ok());
+    }
+
+    #[test]
+    fn android_save_location_is_the_game_id_folder_in_the_app_data_folder() {
+        let gid = GameId::resolve(Some("com.example.snake"), None, None);
+        let dir = android_save_dir(
+            Some(std::path::Path::new("/data/user/0/com.example.snake/files")),
+            &gid,
+        )
+        .unwrap();
+        assert_eq!(
+            dir,
+            PathBuf::from("/data/user/0/com.example.snake/files/com.example.snake")
+        );
+    }
+
+    #[test]
+    fn android_save_location_errors_without_an_app_data_folder() {
+        let gid = GameId::resolve(Some("com.example.snake"), None, None);
+        assert!(android_save_dir(None, &gid).is_err());
+        assert!(android_save_dir(Some(std::path::Path::new("")), &gid).is_err());
     }
 }

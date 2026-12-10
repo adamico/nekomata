@@ -14,7 +14,7 @@ use crate::game_id::GameId;
 use crate::input::{ACTION_BTN1, ACTION_BTN2, ACTION_BTN3};
 use sola_raylib::prelude::*;
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(web))]
 const PAD_MAP_FILE: &str = "pad_map.json";
 
 /// One slot per remappable action. Index 0 = BTN1, 1 = BTN2, 2 = BTN3.
@@ -122,12 +122,12 @@ pub fn write(game_id: &GameId, pad_map: &PadMap) -> std::io::Result<()> {
     write_blob(game_id, &body)
 }
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(web))]
 pub fn pad_map_path(game_id: &GameId) -> std::io::Result<std::path::PathBuf> {
     Ok(crate::save::save_dir(game_id)?.join(PAD_MAP_FILE))
 }
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(web))]
 fn read_blob(game_id: &GameId) -> std::io::Result<Option<String>> {
     let path = pad_map_path(game_id)?;
     match std::fs::read_to_string(&path) {
@@ -137,7 +137,7 @@ fn read_blob(game_id: &GameId) -> std::io::Result<Option<String>> {
     }
 }
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(web))]
 fn write_blob(game_id: &GameId, body: &str) -> std::io::Result<()> {
     let path = pad_map_path(game_id)?;
     if let Some(parent) = path.parent() {
@@ -149,12 +149,12 @@ fn write_blob(game_id: &GameId, body: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(target_os = "emscripten")]
+#[cfg(web)]
 fn read_blob(game_id: &GameId) -> std::io::Result<Option<String>> {
     crate::save::kv_read(&format!("neko.pad_map.{}", game_id.as_str()))
 }
 
-#[cfg(target_os = "emscripten")]
+#[cfg(web)]
 fn write_blob(game_id: &GameId, body: &str) -> std::io::Result<()> {
     crate::save::kv_write(&format!("neko.pad_map.{}", game_id.as_str()), body)
 }

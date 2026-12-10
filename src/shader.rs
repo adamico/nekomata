@@ -227,22 +227,22 @@ fn file_mtime(vfs: &dyn VirtualFs, key: &str) -> Option<SystemTime> {
     vfs.file_mtime(key)
 }
 
-// GLES contexts (web, and the `gles` feature for Linux ARM builds) want the
-// v100 `_es` shaders; desktop GL 3.3 wants the v330 `.fs`. Prefer the
-// matching variant, fall back to the other.
-#[cfg(any(target_os = "emscripten", feature = "gles"))]
+// GLES contexts (web, Android, and the `gles` feature for Linux ARM
+// builds) want the v100 `_es` shaders; desktop GL 3.3 wants the v330
+// `.fs`. Prefer the matching variant, fall back to the other.
+#[cfg(any(web, android, feature = "gles"))]
 fn primary_key(name: &str, ext: &str) -> String {
     format!("shaders/{name}_es.{ext}")
 }
-#[cfg(any(target_os = "emscripten", feature = "gles"))]
+#[cfg(any(web, android, feature = "gles"))]
 fn alt_key(name: &str, ext: &str) -> String {
     format!("shaders/{name}.{ext}")
 }
-#[cfg(not(any(target_os = "emscripten", feature = "gles")))]
+#[cfg(not(any(web, android, feature = "gles")))]
 fn primary_key(name: &str, ext: &str) -> String {
     format!("shaders/{name}.{ext}")
 }
-#[cfg(not(any(target_os = "emscripten", feature = "gles")))]
+#[cfg(not(any(web, android, feature = "gles")))]
 fn alt_key(name: &str, ext: &str) -> String {
     format!("shaders/{name}_es.{ext}")
 }
@@ -268,7 +268,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(any(target_os = "emscripten", feature = "gles")))]
+    #[cfg(not(any(web, android, feature = "gles")))]
     fn desktop_gl_build_prefers_the_330_variant() {
         let vfs = project_with_both_crt_variants();
         let (key, bytes) = read_with_fallback(&vfs, "crt", "fs").unwrap();
@@ -277,7 +277,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(any(target_os = "emscripten", feature = "gles"))]
+    #[cfg(any(web, android, feature = "gles"))]
     fn gles_build_prefers_the_es_variant() {
         let vfs = project_with_both_crt_variants();
         let (key, bytes) = read_with_fallback(&vfs, "crt", "fs").unwrap();

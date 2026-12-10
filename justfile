@@ -128,6 +128,21 @@ example-web name: build-web
     @echo "[nekomata] target/web/game.neko swapped to examples/{{ name }}"
 
 [doc("""
+Build libnekomata.so for Android (arm64-v8a and x86_64, API 28) into
+target/android/<abi>/ and run the symbol audit on each, then assemble
+the export template target/android-template/. Pass ABIs to
+build only those, and --debug for a debug build. Needs the NDK and the
+Rust targets: see DEVELOPING.md "Android Build Notes".
+Example: `just build-android arm64-v8a`.
+""")]
+build-android *args:
+    scripts/build_android.sh {{ args }}
+
+# Test the Android symbol audit against small fixture libraries built with the NDK.
+test-android-audit:
+    scripts/test_android_symbol_audit.sh
+
+[doc("""
 Serve target/web/ locally on port 3535. Does NOT rebuild; pair with
 `just build-web` (one-time runtime build) and `just example-web <name>`
 (swap games without clobbering the runtime).

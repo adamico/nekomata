@@ -22,7 +22,7 @@ const PIXEL_PERFECT_EPSILON: f32 = 0.02;
 /// [`game_view_transform`] never draws below scale 1: the browser then
 /// scales the canvas down instead of the game being cropped.
 /// Web-only at runtime; pure so native tests cover it.
-#[cfg_attr(not(target_os = "emscripten"), allow(dead_code))]
+#[cfg_attr(not(web), allow(dead_code))]
 pub fn canvas_backing_size(
     css_w: f64,
     css_h: f64,

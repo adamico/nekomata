@@ -108,7 +108,49 @@ pub struct Config {
     /// action `i + 1`). Set via `_config().touch_buttons = { input.LEFT,
     /// … }`. Zero (the default) means no overlay.
     pub touch_buttons: u32,
+    /// Android `versionCode`: the integer Android compares to decide an
+    /// install is an update. Defaults to 1. Set via
+    /// `_config().android_version_code`.
+    pub android_version_code: u32,
+    /// Android `versionName`: the version players see. Defaults to
+    /// `"1.0"`. Set via `_config().android_version_name`.
+    pub android_version_name: String,
+    /// Which way the screen faces on Android. Defaults to landscape. Set
+    /// via `_config().orientation`.
+    pub orientation: Orientation,
+    /// What was wrong with the three Android fields above, one message
+    /// each, naming the field and what it allows. The game runs with the
+    /// defaults (the messages are logged); an Android export refuses to
+    /// ship them.
+    pub android_field_errors: Vec<String>,
 }
+
+/// The screen orientation a game runs in on a phone, from
+/// `_config().orientation`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Orientation {
+    /// Either landscape direction, following the sensor. The default.
+    #[default]
+    Landscape,
+    /// Upright portrait.
+    Portrait,
+    /// Whichever way the device is held.
+    Sensor,
+}
+
+impl Orientation {
+    fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "landscape" => Some(Self::Landscape),
+            "portrait" => Some(Self::Portrait),
+            "sensor" => Some(Self::Sensor),
+            _ => None,
+        }
+    }
+}
+
+/// The largest `versionCode` Google Play accepts.
+pub const MAX_ANDROID_VERSION_CODE: u32 = 2_100_000_000;
 
 impl Default for Config {
     fn default() -> Self {
@@ -123,6 +165,10 @@ impl Default for Config {
             initial_fullscreen: false,
             pause_on_focus_lost: true,
             touch_buttons: 0,
+            android_version_code: 1,
+            android_version_name: "1.0".into(),
+            orientation: Orientation::Landscape,
+            android_field_errors: Vec::new(),
         }
     }
 }
@@ -184,6 +230,7 @@ impl Config {
                     config.pause_on_focus_lost = b;
                 }
                 config.touch_buttons = touch_buttons(&tbl, error_sink.as_deref_mut());
+                read_android_fields(&tbl, &mut config, error_sink.as_deref_mut());
             }
             Err(e) => {
                 let msg = format!("_config: {}", e);
@@ -204,7 +251,7 @@ impl Config {
     /// `_config()` raising, etc.) returns `Self::default()` so the
     /// export keeps moving rather than aborting over a broken
     /// project file.
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(desktop)]
     pub fn read_for_export(script_path: &std::path::Path) -> Self {
         use crate::api::{register_data_api, setup_api};
         use crate::assets::{install_require, load_script};
@@ -274,6 +321,84 @@ fn touch_buttons(tbl: &LuaTable, mut error_sink: Option<&mut Option<String>>) ->
     buttons
 }
 
+/// Reads the Android app identity and display fields into `config`. A
+/// field of the wrong type or out of range is logged, recorded in
+/// `error_sink` and `config.android_field_errors`, and keeps its default.
+fn read_android_fields(
+    tbl: &LuaTable,
+    config: &mut Config,
+    mut error_sink: Option<&mut Option<String>>,
+) {
+    let mut errors = Vec::new();
+    let mut report = |msg: String| {
+        crate::msg::err!("{}", msg);
+        if let Some(sink) = error_sink.as_deref_mut() {
+            *sink = Some(msg.clone());
+        }
+        errors.push(msg);
+    };
+    let field = |key: &str| tbl.get::<LuaValue>(key).unwrap_or(LuaValue::Nil);
+
+    let code = field("android_version_code");
+    if !code.is_nil() {
+        let n = match code {
+            LuaValue::Integer(n) => Some(n),
+            LuaValue::Number(n) if n.fract() == 0.0 => Some(n as i64),
+            _ => None,
+        };
+        match n {
+            Some(n) if (1..=i64::from(MAX_ANDROID_VERSION_CODE)).contains(&n) => {
+                config.android_version_code = n as u32;
+            }
+            _ => report(format!(
+                "_config: android_version_code must be a whole number from 1 to \
+                 {MAX_ANDROID_VERSION_CODE}, got {}",
+                describe(&code)
+            )),
+        }
+    }
+
+    let name = field("android_version_name");
+    if !name.is_nil() {
+        match &name {
+            LuaValue::String(s) if !s.to_string_lossy().trim().is_empty() => {
+                config.android_version_name = s.to_string_lossy();
+            }
+            _ => report(format!(
+                "_config: android_version_name must be a non-empty string, got {}",
+                describe(&name)
+            )),
+        }
+    }
+
+    let orientation = field("orientation");
+    if !orientation.is_nil() {
+        let parsed = match &orientation {
+            LuaValue::String(s) => Orientation::from_name(&s.to_string_lossy()),
+            _ => None,
+        };
+        match parsed {
+            Some(o) => config.orientation = o,
+            None => report(format!(
+                "_config: orientation must be \"landscape\", \"portrait\" or \"sensor\", got {}",
+                describe(&orientation)
+            )),
+        }
+    }
+    config.android_field_errors = errors;
+}
+
+/// A short description of a bad `_config()` value for an error message:
+/// numbers and strings by value, anything else by type.
+fn describe(value: &LuaValue) -> String {
+    match value {
+        LuaValue::Integer(n) => n.to_string(),
+        LuaValue::Number(n) => n.to_string(),
+        LuaValue::String(s) => format!("{:?}", s.to_string_lossy()),
+        other => other.type_name().to_owned(),
+    }
+}
+
 /// Reads `_config().<key>` as a strict boolean. mlua's `bool` conversion
 /// takes any value by truthiness, so a string would silently read as
 /// `true`; instead a non-boolean is logged and recorded in `error_sink`,
@@ -292,6 +417,127 @@ fn strict_bool(tbl: &LuaTable, key: &str, error_sink: Option<&mut Option<String>
                 *sink = Some(msg);
             }
             None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reads `_config()` from `src`, returning the config and the last
+    /// error it reported.
+    fn read(src: &str) -> (Config, Option<String>) {
+        let lua = Lua::new();
+        lua.load(src).exec().unwrap();
+        let mut err = None;
+        let config = Config::read_from_lua(&lua, Some(&mut err));
+        (config, err)
+    }
+
+    #[test]
+    fn android_version_defaults_to_1_and_1_0() {
+        let (config, err) = read("function _config() return {} end");
+        assert_eq!(config.android_version_code, 1);
+        assert_eq!(config.android_version_name, "1.0");
+        assert_eq!(err, None);
+    }
+
+    #[test]
+    fn android_version_reads_code_and_name() {
+        let (config, err) = read(
+            r#"function _config() return { android_version_code = 42, android_version_name = "2.1.0" } end"#,
+        );
+        assert_eq!(config.android_version_code, 42);
+        assert_eq!(config.android_version_name, "2.1.0");
+        assert_eq!(err, None);
+    }
+
+    /// The error a bad `_config()` entry `field = value` reports, after
+    /// checking the field keeps its default.
+    fn error_for(field_and_value: &str) -> String {
+        let (config, err) = read(&format!(
+            "function _config() return {{ {field_and_value} }} end"
+        ));
+        let defaults = Config::default();
+        assert_eq!(config.android_version_code, defaults.android_version_code);
+        assert_eq!(config.android_version_name, defaults.android_version_name);
+        assert_eq!(config.orientation, defaults.orientation);
+        err.unwrap_or_else(|| panic!("{field_and_value} reported no error"))
+    }
+
+    #[test]
+    fn android_version_code_must_be_a_whole_number_in_range() {
+        for bad in ["0", "-3", "1.5", "2100000001", r#""7""#] {
+            let msg = error_for(&format!("android_version_code = {bad}"));
+            assert!(msg.contains("android_version_code"), "{msg}");
+            assert!(msg.contains("2100000000"), "{msg}");
+        }
+        let (config, err) =
+            read("function _config() return { android_version_code = 2100000000 } end");
+        assert_eq!(config.android_version_code, 2_100_000_000);
+        assert_eq!(err, None);
+    }
+
+    #[test]
+    fn android_version_name_must_be_a_non_empty_string() {
+        for bad in ["3", r#""""#, r#""   ""#, "{}"] {
+            let msg = error_for(&format!("android_version_name = {bad}"));
+            assert!(msg.contains("android_version_name"), "{msg}");
+            assert!(msg.contains("non-empty string"), "{msg}");
+        }
+    }
+
+    #[test]
+    fn orientation_defaults_to_landscape() {
+        let (config, _) = read("function _config() return {} end");
+        assert_eq!(config.orientation, Orientation::Landscape);
+    }
+
+    #[test]
+    fn orientation_reads_each_value() {
+        for (name, want) in [
+            ("landscape", Orientation::Landscape),
+            ("portrait", Orientation::Portrait),
+            ("sensor", Orientation::Sensor),
+        ] {
+            let (config, err) = read(&format!(
+                r#"function _config() return {{ orientation = "{name}" }} end"#
+            ));
+            assert_eq!(config.orientation, want, "{name}");
+            assert_eq!(err, None);
+        }
+    }
+
+    #[test]
+    fn bad_android_fields_are_kept_for_export_to_refuse() {
+        let (config, _) = read(
+            r#"function _config() return { orientation = "sideways", android_version_code = 0 } end"#,
+        );
+        assert_eq!(config.android_field_errors.len(), 2);
+        assert!(
+            config.android_field_errors[0].contains("android_version_code"),
+            "{:?}",
+            config.android_field_errors
+        );
+        assert!(
+            config.android_field_errors[1].contains("orientation"),
+            "{:?}",
+            config.android_field_errors
+        );
+        let (config, _) = read(r#"function _config() return { orientation = "portrait" } end"#);
+        assert!(config.android_field_errors.is_empty());
+    }
+
+    #[test]
+    fn orientation_rejects_an_unknown_value_naming_the_allowed_ones() {
+        for bad in [r#""upside_down""#, r#""Landscape""#, "1"] {
+            let msg = error_for(&format!("orientation = {bad}"));
+            assert!(msg.contains("orientation"), "{msg}");
+            assert!(
+                msg.contains(r#""landscape", "portrait" or "sensor""#),
+                "{msg}"
+            );
         }
     }
 }

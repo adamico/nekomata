@@ -14,6 +14,7 @@
 --   macos  : ~/Library/Application Support/com.neko.savedemo/save.json
 --   windows: %APPDATA%\com.neko.savedemo\save.json
 --   web    : window.localStorage, key "neko.save.com.neko.savedemo"
+--   android: /data/user/0/<package>/files/com.neko.savedemo/save.json
 
 function _config()
   return { name = "Save Demo", game_id = "com.neko.savedemo" }

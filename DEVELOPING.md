@@ -118,6 +118,10 @@ locally on port 3535. Needs emscripten on PATH; run
 `./scripts/setup_emscripten.sh` once to install it on Fedora.
 `brew install emscripten` works on macOS.
 
+`just build-android` builds `libnekomata.so` for Android, audits it, and
+assembles the runtime template `--target android` exports from. It needs
+the NDK; see [Android Build Notes](#android-build-notes).
+
 See `justfile` for the full list of recipes.
 
 ## Developing
@@ -210,7 +214,8 @@ used with `notetris`.
 Runs on every push to `main` and every pull request. Jobs:
 
 - `changes`: decides whether the build jobs need to run. A change that only
-  touches `docs/**` or top-level `*.md` files skips `check` and `web`.
+  touches `docs/**` or top-level `*.md` files skips `check`, `web` and
+  `android`.
   `README_DEV.md` and `THIRD_PARTY_LICENSES.md` are compiled into the binary,
   so changing them runs everything.
 - `changelog`: checks `CHANGELOG.md` against a fresh `git-cliff` run. Always
@@ -221,6 +226,8 @@ Runs on every push to `main` and every pull request. Jobs:
   Uploads the binary as an artifact.
 - `web`: builds the emscripten wasm runtime. Uploads `nekomata.js` and
   `nekomata.wasm`.
+- `android`: tests the symbol audit script, then builds `libnekomata.so` for
+  arm64-v8a with NDK r27d and audits it. Skipped by the same filter as `web`.
 - `ci-ok` (check name `ci ok`): passes when every other job succeeded or was
   skipped. It is the only status check the `main` ruleset requires, because
   skipped matrix jobs never report their per-OS names.
@@ -250,13 +257,21 @@ finished stages skip themselves.
 5. Verify web builds work with `just push-web-test notetris` and test at
    [https://github.com/nekomata-engine/nekomata](https://github.com/nekomata-engine/nekomata)
 6. Verify gamepads work
-7. Bump `version` in `Cargo.toml` and run `cargo update -p nekomata` to refresh
+7. Check Android on a real phone. Build the template and export a game from
+   it, with nothing but the template (no SDK in the environment):
+   `just build-android`, then
+   `nekomata export examples/notetris --target android --template-path target/android-template`.
+   Install it with `adb install -r notetris-android.apk` and play a round:
+   touch controls, sound, the pause menu, and that a save survives closing
+   the app. Note the phone model and Android version in the release notes.
+   (The release workflow only smoke-tests the x86_64 emulator.)
+8. Bump `version` in `Cargo.toml` and run `cargo update -p nekomata` to refresh
    `Cargo.lock` before tagging. The tag should match the manifest version
-8. Run `just licenses` to regenerate `THIRD_PARTY_LICENSES.md` from the current
+9. Run `just licenses` to regenerate `THIRD_PARTY_LICENSES.md` from the current
    `Cargo.lock`. Review the diff and commit it. (See
    [Third-party licenses](#third-party-licenses) for setup.)
-9. Update the current version in README_DEV.md
-10. Run `just changelog --tag vX.Y.Z` to generate the new version's section,
+10. Update the current version in README_DEV.md
+11. Run `just changelog --tag vX.Y.Z` to generate the new version's section,
     commit it as `chore(release): vX.Y.Z`, and tag that commit before pushing
     (the drift check only matches once the tag exists; the release commit
     itself is excluded so the section stays stable after tagging)
@@ -291,6 +306,8 @@ prereleases following semver convention.
 | `nekomata-<ver>-macos-aarch64.tar.gz` | Alias of the universal binary; kept so `nekomata update` from <= v1.2.x arm Macs still resolves |
 | `nekomata-<ver>-windows-x86_64.zip`   | Windows 10+                                          |
 | `nekomata-<ver>-wasm.tar.gz`          | Web runtime (`nekomata.js` + `nekomata.wasm` + shell.html) |
+| `nekomata-<ver>-android.tar.gz`       | Android runtime: `lib/<abi>/libnekomata.so` (arm64-v8a, x86_64) + `framework/android.jar` (API 34) |
+| `nekomata-<ver>-android-demo.apk`     | `hello_nekomata` exported from that template; what the emulator smoke test installs |
 
 Each artifact also publishes a `<file>.sha256` sidecar (sha256sum format).
 `nekomata export` fetches the sidecar alongside the archive and verifies before
@@ -302,6 +319,17 @@ the URL convention `${NEKOMATA_TEMPLATE_BASE}/v<ver>/<file>`. The lookup is
 keyed by version: for releases before v1.3.0, `--target macos` resolves to
 `macos-aarch64` (the only macOS asset back then); from v1.3.0 it resolves to the
 universal `macos` asset.
+
+The Android jobs: `build-android` builds and audits both ABIs
+(`scripts/build_android.sh`), packages the template
+(`scripts/package_android_template.sh`) and exports the demo APK from the
+packaged archive with every `ANDROID_*` variable blank. `smoke-android` boots
+an x86_64 API 34 emulator on a KVM runner and runs
+`scripts/android_smoke_test.sh`: install, launch, wait for
+`boot: session ready` in logcat. `publish` needs it, so an APK that can't
+boot never reaches a draft release. Run the smoke test locally against any
+emulator or device with
+`scripts/android_smoke_test.sh <apk> com.nekomata.hello_nekomata`.
 
 ### Update itch.io
 
@@ -498,6 +526,225 @@ until the user clicks. It does three things on click:
 moment the runtime initializes; the click handler drives it instead. The bundle
 URL defaults to `game.neko` (relative to the page); set
 `window.NEKOMATA_BUNDLE_URL` before loading `nekomata.js` to override.
+
+## Android Build Notes
+
+Android loads the engine as a shared library, `libnekomata.so`, from a
+NativeActivity (ADR 0009). There is no binary and no CLI on Android:
+`src/android/entry.rs` exports the C `main` that raylib's glue calls, reads the
+game's bundle from the APK's `assets/game.neko`, and runs it. Every
+desktop-only module (CLI, export, templates, tools, capture, live reload)
+is compiled out.
+
+### Toolchain
+
+- **Android NDK r27d.** Install it with Android Studio's SDK Manager, or
+  unzip `android-ndk-r27d-<host>.zip` from
+  <https://developer.android.com/ndk/downloads>. Point the build at it with
+  `ANDROID_NDK_HOME`, or set `ANDROID_HOME` (or `ANDROID_SDK_ROOT`) and keep
+  the NDK under `$ANDROID_HOME/ndk/<version>`, where the newest wins:
+
+  ```sh
+  export ANDROID_NDK_HOME=~/Android/Sdk/ndk/android-ndk-r27d
+  ```
+
+  Linux and macOS hosts only. The scripts use the NDK's
+  `<triple>28-clang` wrappers as linker and C compiler, so no
+  `.cargo/config.toml` edit is needed.
+- **Rust targets:**
+
+  ```sh
+  rustup target add aarch64-linux-android x86_64-linux-android
+  ```
+
+- **cmake** (raylib's C build) and **libclang** (bindgen), the same as the
+  desktop and web builds need.
+
+Then `just build-android` builds both ABIs into
+`target/android/<abi>/libnekomata.so` and audits each.
+`just build-android arm64-v8a` builds one; `--debug` makes a debug build.
+Export refuses a template that lacks an ABI, so a broken template can't
+ship an APK missing one. A build of fewer ABIs notes them in
+`target/android-template/partial-abis.txt`, and export packs just those;
+release packaging never copies the note.
+
+### What the build fixes, and why
+
+- **minSdk 28.** Rust's std calls bionic functions that only exist from
+  API 28 (`getrandom` among them), and bionic resolves every symbol when
+  the library loads, so a library built for a lower level fails to load
+  anywhere. `ANDROID_API_LEVEL` overrides it; don't.
+- **ABIs: arm64-v8a** (phones) and **x86_64** (the emulator). 32-bit armv7 is
+  not built.
+- **16 KB pages** and **static libc++.** `.cargo/config.toml` links with
+  `-Wl,-z,max-page-size=16384` so the library loads on devices with 16 KB
+  memory pages, and with `-static-libstdc++` because `libc++_shared.so`
+  isn't on the device. A `RUSTFLAGS` in your environment replaces those
+  flags; the audit catches the page size.
+- **A cdylib on request.** `Cargo.toml` lists only `rlib`; the script builds
+  the `.so` with `cargo rustc --lib --crate-type cdylib` (ADR 0009).
+- **The `ANativeActivity_onCreate` forwarder.** The NDK glue inside raylib's
+  static archive defines it, but a Rust cdylib hides every symbol that comes
+  from a static archive. sola-raylib compiles the glue's copy as
+  `__sola_anative_activity_on_create`, and `android/entry.rs` exports the real name
+  and forwards to it.
+- **Logs go to logcat**, tag `nekomata`: `adb logcat -s nekomata`.
+  stdout and stderr go nowhere on Android, so `msg::info!` and friends write
+  through `__android_log_write` there, and so does Lua's `print`
+  (`api::install_print`), at info priority. raylib logs under the tag `raylib`.
+- **Save data lives in the app's private data folder**, which
+  `sola_android_data_path()` returns (`/data/user/0/<package>/files`):
+  `<game_id>/save.json` plus the settings, keymap and pad map files beside
+  it. `directories` has no Android backend, so `save::save_dir` has an
+  Android arm. Uninstalling the app deletes it. On the emulator's default
+  (non-Play) image, `adb root` then
+  `adb shell ls /data/data/<package>/files/<game_id>` shows the files.
+
+### The symbol audit
+
+`scripts/android_symbol_audit.sh <lib.so> <abi>` runs after every build, in
+`just build-android` and in CI. A library that imports a symbol the device
+lacks fails at load, and the player sees "app has stopped" with nothing from
+us in logcat. The audit turns that into a build failure. It fails when:
+
+- a needed library (`DT_NEEDED`) isn't a system library at API 28;
+- a non-weak undefined symbol isn't exported by those libraries' API 28
+  stubs in the NDK (catching anything newer than minSdk);
+- `main` or `ANativeActivity_onCreate` isn't exported;
+- any GLFW symbol is defined or imported (the desktop backend leaked in);
+- a LOAD segment is aligned below 16 KB.
+
+`just test-android-audit` (`scripts/test_android_symbol_audit.sh`) checks the
+audit itself against tiny libraries built with the NDK, one per failure
+above plus a clean one. Run it after changing the audit.
+
+If the audit flags a symbol after a sola-raylib bump, the fork's glue
+probably references something it doesn't define. Fix the fork rather than
+weakening the audit.
+
+### Exporting an APK
+
+`just build-android` also assembles a local runtime template in
+`target/android-template/`:
+
+```text
+lib/arm64-v8a/libnekomata.so
+lib/x86_64/libnekomata.so
+framework/android.jar        (copied from $ANDROID_HOME/platforms/android-34)
+```
+
+Releases publish this layout as `nekomata-<ver>-android.tar.gz` (see
+[Release Artifacts](#release-artifacts)), and `--target android` fetches it
+like any other template. A development build's version isn't published, so
+pass the local one with `--template-path` (a directory or an archive):
+
+```sh
+cargo run -- export examples/hello_nekomata.lua --target android \
+    --template-path target/android-template
+adb install -r hello_nekomata-android.apk
+adb shell am start -n com.nekomata.hello_nekomata/android.app.NativeActivity
+adb logcat -s nekomata   # boot: ... → bundle: ... → boot: session ready
+```
+
+`src/android_export.rs` writes the APK in-process with the `apk` crate (no
+Java, Gradle or aapt2): the binary manifest (one NativeActivity, no DEX,
+minSdk 28, targetSdk 30), the launcher icon as `res/icon/icon<px>.png`
+mipmaps plus `resources.arsc`, each ABI's library at `lib/<abi>/`, the
+bundle at `assets/game.neko` where `src/android/entry.rs` reads it, and the
+license notices in `assets/LICENSES/`. The APK is v2-signed with the debug
+key the `apk` crate ships, the same on every export, so a re-export
+installs over the last one.
+
+- **The framework jar must be API 34.** The manifest is compiled against
+  the jar's `resources.arsc`, which `apk` 0.4 can't parse from API 35 on.
+  The export checks the jar first and says so.
+- **targetSdk 30.** API 30+ targets must ship an aligned
+  `resources.arsc`, which `apk` only writes along with icon mipmaps, so
+  every APK carries an icon: the `_config().icon` sprite tile, else the
+  engine's cat (`icon::launcher_png_for_export`, scaled nearest-neighbour
+  to the 512 px square `apk` needs).
+- **`_config()` sets the version and orientation**: `android_version_code`,
+  `android_version_name` and `orientation` (`landscape` →
+  `sensorLandscape`, `portrait`, `sensor` → `fullUser`).
+- **Immersive mode is always on** (`src/android/immersive.rs`). Hiding the
+  navigation bar takes `View.setSystemUiVisibility` on the UI thread, which
+  runs no code of ours in a NativeActivity, except the activity's native
+  callbacks. So `ANativeActivity_onCreate` hides the bars there and wraps
+  the glue's `onResume` and `onWindowFocusChanged` to hide them again after
+  a task switch or an edge swipe. No sola-raylib bridge is needed.
+- **The package name is the game id**, mapped when the id isn't a valid
+  Android package (`android_export::package_name`): empty
+  segments are dropped, other characters become `_`, a segment that doesn't
+  start with a letter gets an `x` prefix, a Java keyword segment gets a `_`
+  suffix, and a one-segment id gets `com.nekomata.`. Only an id set in
+  `_config().game_id` warns; the engine's `com.nekomata.<name>` fallback is
+  mapped silently. So `com.nekomata.my-game` ships as
+  `com.nekomata.my_game`. The package is the app's update identity and data
+  folder, so the mapping must never change.
+
+The host tests that compile a manifest need the API 34 jar: they look under
+`$ANDROID_HOME`, `$ANDROID_SDK_ROOT` and `~/Android/Sdk`, and skip without
+it.
+
+### Android logs and crash reports
+
+Every engine message goes to logcat under the `nekomata` tag:
+
+```sh
+adb logcat -s nekomata
+```
+
+A boot prints `boot: nekomata <version> android`, `boot: data path = …`,
+`bundle: …` and `boot: session ready, entering frame loop`. If the first
+line is missing, the library never loaded.
+
+A failed launch also leaves `error.txt` in the app's data folder
+(`/data/data/<package>/files/`), which survives the crash so the reason
+can be read after the fact:
+
+- a Rust panic writes `panic: <message and location>`;
+- a native crash (SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL) appends
+  `nekomata crash: signal <n> <NAME>`, then passes the signal on to the
+  handler that was there before (debuggerd's), so the tombstone, the crash
+  dump in logcat and the system's "keeps stopping" dialog still happen. A
+  panic is followed by its abort line;
+- a boot error the engine survives (missing or corrupt bundle, a game that
+  fails to load) writes its reason and also shows it on screen for 12
+  seconds, which is what a player without adb sees.
+
+Exported APKs aren't debuggable, so `adb shell run-as <package>` can't reach
+the file and a stock phone can't read it without root. On an emulator image
+that allows `adb root` (not the Google Play ones):
+
+```sh
+adb root
+adb shell cat /data/data/<package>/files/error.txt
+```
+
+On a phone, use logcat instead: panics and boot errors are logged under
+`nekomata`, and the system logs a native crash's tombstone under `DEBUG`
+(`adb logcat -s nekomata DEBUG`).
+
+A clean launch removes the last launch's `error.txt`. While a boot runs, the
+report is kept open as `files/error.txt.pending` and only renamed to
+`error.txt` when something is written to it, so the async-signal-safe handler
+has a file to write to without creating one.
+
+To check the reports on a device, build a library that can crash on
+request, export from it, and ask the next launch to crash (`debug.*`
+properties are settable from adb only). The trigger is the
+`android-crash-test` cargo feature, which `just build-android` leaves off,
+so game exports never carry it:
+
+```sh
+just build-android --crash-test x86_64
+cargo run -- export examples/hello_nekomata.lua --target android \
+    --template-path target/android-template
+adb install -r hello_nekomata-android.apk
+adb shell setprop debug.nekomata.crash panic   # or: segv
+adb shell am start -n <package>/android.app.NativeActivity
+adb shell setprop debug.nekomata.crash ''      # back to normal
+```
 
 ## Porting from upstream usagi and rlyrvra/usagi
 
