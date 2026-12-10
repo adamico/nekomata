@@ -66,6 +66,11 @@ cfg_aliases = "0.2"
 [target.'cfg(windows)'.dependencies]
 enable-ansi-support = "0.3"
 
+# Raw JNI bindings (no code, just the C types) for the Android-only calls
+# into the activity's Java side, such as hiding the system bars.
+[target.'cfg(target_os = "android")'.dependencies]
+jni-sys = "0.3"
+
 # Desktop-only deps: this table is the `desktop` alias spelled out.
 # Target tables can't see the `build.rs` cfg aliases, so this is the one
 # place that names `target_os` directly (ADR 0009). Android is excluded

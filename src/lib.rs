@@ -28,6 +28,8 @@
 
 #[cfg(android)]
 mod android;
+#[cfg(android)]
+mod android_immersive;
 mod api;
 mod assets;
 mod audio_engine;

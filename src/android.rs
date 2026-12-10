@@ -140,5 +140,8 @@ pub unsafe extern "C" fn ANativeActivity_onCreate(
             saved_state,
             saved_state_size,
         );
+        // Runs on the UI thread, the one place the system bars can be
+        // hidden from.
+        crate::android_immersive::install(activity);
     }
 }

@@ -631,6 +631,12 @@ installs over the last one.
 - **`_config()` sets the version and orientation**: `android_version_code`,
   `android_version_name` and `orientation` (`landscape` →
   `sensorLandscape`, `portrait`, `sensor` → `fullUser`).
+- **Immersive mode is always on** (`src/android_immersive.rs`). Hiding the
+  navigation bar takes `View.setSystemUiVisibility` on the UI thread, which
+  runs no code of ours in a NativeActivity, except the activity's native
+  callbacks. So `ANativeActivity_onCreate` hides the bars there and wraps
+  the glue's `onResume` and `onWindowFocusChanged` to hide them again after
+  a task switch or an edge swipe. No sola-raylib bridge is needed.
 - **The package name is the game id**, mapped when the id isn't a valid
   Android package (`android_export::package_name`, with a warning): empty
   segments are dropped, other characters become `_`, a segment that doesn't
