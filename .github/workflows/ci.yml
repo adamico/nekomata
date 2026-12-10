@@ -252,8 +252,6 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 45
-    env:
-      NDK_VERSION: r27d
     steps:
       - uses: actions/checkout@v4
 
@@ -263,18 +261,14 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          # Keyed on the NDK: objects built by another NDK's clang can't
-          # be reused.
+          # Keyed on the NDK (scripts/install_ndk.sh pins it): objects
+          # built by another NDK's clang can't be reused.
           shared-key: android-ndk-r27d
 
       - name: Install NDK
-        # Pinned to the documented NDK rather than whatever the runner
-        # image preinstalls under $ANDROID_HOME/ndk.
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/ndk.zip" \
-            "https://dl.google.com/android/repository/android-ndk-${NDK_VERSION}-linux.zip"
-          unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
-          echo "ANDROID_NDK_HOME=$RUNNER_TEMP/android-ndk-${NDK_VERSION}" >> "$GITHUB_ENV"
+        # The pinned NDK, checksum-verified, rather than whatever the
+        # runner image preinstalls under $ANDROID_HOME/ndk.
+        run: scripts/install_ndk.sh "$RUNNER_TEMP"
 
       - name: Test the symbol audit
         run: scripts/test_android_symbol_audit.sh

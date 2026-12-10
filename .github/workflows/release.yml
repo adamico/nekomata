@@ -226,7 +226,6 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     env:
-      NDK_VERSION: r27d
       # hello_nekomata has no _config().game_id, so this is the package
       # its path derives. The export step fails if that ever changes.
       DEMO_PACKAGE: com.nekomata.hello_nekomata
@@ -239,8 +238,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          # Keyed on the NDK: objects built by another NDK's clang can't
-          # be reused.
+          # Keyed on the NDK (scripts/install_ndk.sh pins it): objects
+          # built by another NDK's clang can't be reused.
           shared-key: release-android-ndk-r27d
 
       - name: Install Linux system deps
@@ -253,12 +252,8 @@ jobs:
             libgles-dev libglvnd-dev libegl-dev
 
       - name: Install NDK
-        # Pinned, as in ci.yml, rather than the runner image's NDK.
-        run: |
-          curl -fsSL -o "$RUNNER_TEMP/ndk.zip" \
-            "https://dl.google.com/android/repository/android-ndk-${NDK_VERSION}-linux.zip"
-          unzip -q "$RUNNER_TEMP/ndk.zip" -d "$RUNNER_TEMP"
-          echo "ANDROID_NDK_HOME=$RUNNER_TEMP/android-ndk-${NDK_VERSION}" >> "$GITHUB_ENV"
+        # The pinned NDK, checksum-verified, as in ci.yml.
+        run: scripts/install_ndk.sh "$RUNNER_TEMP"
 
       - name: Install the API 34 platform
         # The template's framework jar. The `apk` crate can't parse the
