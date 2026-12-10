@@ -174,3 +174,25 @@ is wrong or can't exist in nekomata, and some was changed on purpose:
   swallow covers touch. Native desktop reports no touch points, and
   there is no mouse-as-touch emulation. Taps shorter than one frame are
   missed.
+
+## Amendment, 2026-12-10 (after the port)
+
+- **The port is complete.** Upstream usagi, images, batching and
+  performance, touch and Android have all landed in nekomata.
+- **rlyrvra/usagi is not archived.** zeafy keeps developing it as an
+  experimental fork, starting with the GPU compute surface and GPU batch
+  draw image binding in v2.3.0. It is a lab beside nekomata, not a fork
+  waiting to be retired. This replaces the "archived with a pointer to
+  nekomata" line above.
+- **nekomata stays small.** Small means the Lua API surface and the
+  feature scope, not the size of the code. Internal fixes and refactors
+  are unaffected.
+- **Experiments in rlyrvra/usagi are out of scope by default.** nekomata
+  doesn't port them or design rival versions of them. One comes in only
+  through the bar in the LuaJIT amendment: a real game misses its frame
+  budget, a focused engine feature fixes its hot loop, and the feature
+  works on desktop, web and Android alike. GPU compute fails that last
+  test today, because the web build runs on WebGL2, which has no compute
+  shaders.
+- **Anything that does come across** keeps the `Ported-from:` and
+  `Based-on:` trailers and credits zeafy as co-author.
