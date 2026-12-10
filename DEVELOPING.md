@@ -642,7 +642,9 @@ pass the local one with `--template-path` (a directory or an archive):
 cargo run -- export examples/hello_nekomata.lua --target android \
     --template-path target/android-template
 adb install -r hello_nekomata-android.apk
-adb shell am start -n com.nekomata.hello_nekomata/android.app.NativeActivity
+adb shell am start -a android.intent.action.MAIN \
+    -c android.intent.category.LAUNCHER \
+    -n com.nekomata.hello_nekomata/android.app.NativeActivity
 adb logcat -s nekomata   # boot: ... → bundle: ... → boot: session ready
 ```
 
@@ -742,7 +744,8 @@ cargo run -- export examples/hello_nekomata.lua --target android \
     --template-path target/android-template
 adb install -r hello_nekomata-android.apk
 adb shell setprop debug.nekomata.crash panic   # or: segv
-adb shell am start -n <package>/android.app.NativeActivity
+adb shell am start -a android.intent.action.MAIN \
+    -c android.intent.category.LAUNCHER -n <package>/android.app.NativeActivity
 adb shell setprop debug.nekomata.crash ''      # back to normal
 ```
 
