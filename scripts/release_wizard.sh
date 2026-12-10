@@ -213,9 +213,31 @@ finish() {
 
 REPO="nekomata-engine/nekomata"
 
+# A run can sit at a prompt for hours. Bash holds the code it started with, so
+# if the script changes meanwhile (a pull, a merged fix) this run carries on
+# with old steps the new script no longer takes: the v1.3.0 run woke up after
+# the wizard moved to PRs and still committed the -dev bump to main and pushed
+# it. run() checks this fingerprint before every command and stops a stale run.
+WIZARD_FILE="$(realpath "${BASH_SOURCE[0]}")"
+WIZARD_SUM="$(cksum < "$WIZARD_FILE")"
+
+# stale_stop WHY: stop a run whose code is out of date, before it acts.
+stale_stop() {
+  warn "this run of the wizard is out of date: $1."
+  warn "nothing was run. Start it again: scripts/release_wizard.sh $VERSION"
+  exit 1
+}
+
+# check_fresh: stop if the script on disk differs from the one this run started with.
+check_fresh() {
+  [[ "$(cksum < "$WIZARD_FILE" 2>/dev/null || true)" == "$WIZARD_SUM" ]] ||
+    stale_stop "scripts/release_wizard.sh changed since it started"
+}
+
 # run CMD...: echo the command, then run it. On failure, stop the wizard with
 # a hint; re-running resumes because finished stages skip themselves.
 run() {
+  check_fresh
   printf '  %s$ %s%s\n' "$DIM" "$*" "$RESET"
   if ! "$@"; then
     warn "command failed: $*"
@@ -235,8 +257,11 @@ need() {
 # have TOOL: quiet check for optional tools.
 have() { command -v "$1" >/dev/null 2>&1; }
 
-# cargo_version: the [package] version in Cargo.toml (first version line).
-cargo_version() { grep -m1 -E '^version = ' Cargo.toml | sed -E 's/^version = "([^"]*)"/\1/'; }
+# version_of: the [package] version (first version line) of the Cargo.toml on stdin.
+version_of() { grep -m1 -E '^version = ' | sed -E 's/^version = "([^"]*)"/\1/'; }
+
+# cargo_version: the [package] version in the working tree's Cargo.toml.
+cargo_version() { version_of < Cargo.toml; }
 
 # set_cargo_version V: rewrite the [package] version and refresh Cargo.lock.
 set_cargo_version() {
@@ -658,19 +683,37 @@ if [[ "$(pr_state "$RELEASE_BRANCH")" != "MERGED" ]]; then
   warn "conflict with it. Merge it once CI passes, then re-run this wizard."
   SKIPPED+=("bump main to $next_dev once the release PR is merged (re-run the wizard)")
 else
-  run git pull --ff-only origin main
-  if [[ "$(cargo_version)" == *-dev ]]; then
-    note "main is already at $(cargo_version): skipping."
+  # Everything here reads origin/main, not local main: a stray local commit
+  # (like a -dev bump that never got pushed) must neither skip this stage nor
+  # ride along in the bump PR.
+  run git fetch origin main
+  # The bump branch is cut from origin/main, so switching to it swaps in
+  # origin/main's wizard. Stop now if that differs from the one running.
+  [[ "$(git show origin/main:scripts/release_wizard.sh | cksum)" == "$WIZARD_SUM" ]] ||
+    stale_stop "origin/main has a newer scripts/release_wizard.sh (pull main first)"
+  main_version=$(git show origin/main:Cargo.toml | version_of)
+  ahead=$(git rev-list --count origin/main..main)
+  if (( ahead )); then
+    warn "local main has $ahead commit(s) that aren't on origin/main; they stay out of the bump."
+  fi
+  if [[ "$main_version" == *-dev ]]; then
+    note "origin/main is already at $main_version: skipping."
   elif git ls-remote --exit-code --heads origin "chore/start-$next_dev" >/dev/null 2>&1; then
     note "chore/start-$next_dev is already on origin: skipping."
   else
     ask NEXT_DEV "Next dev version [$next_dev]:" || true
     NEXT_DEV="${NEXT_DEV:-$next_dev}"
     dev_branch="chore/start-$NEXT_DEV"
-    run git switch -c "$dev_branch"
-    set_cargo_version "$NEXT_DEV"
-    run git add Cargo.toml Cargo.lock
-    run git commit -m "chore: start $NEXT_DEV"
+    if git show-ref --verify --quiet "refs/heads/$dev_branch"; then
+      run git switch "$dev_branch"   # left by an earlier run that stopped before pushing
+    else
+      run git switch --no-track -c "$dev_branch" origin/main
+    fi
+    if [[ "$(cargo_version)" != "$NEXT_DEV" ]]; then
+      set_cargo_version "$NEXT_DEV"
+      run git add Cargo.toml Cargo.lock
+      run git commit -m "chore: start $NEXT_DEV"
+    fi
     run git push -u origin "$dev_branch"
     run gh pr create --repo "$REPO" --base main --head "$dev_branch" \
       --title "chore: start $NEXT_DEV" \
