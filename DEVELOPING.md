@@ -548,6 +548,10 @@ is compiled out.
   export ANDROID_NDK_HOME=~/Android/Sdk/ndk/android-ndk-r27d
   ```
 
+  With none of these set, the scripts use Android Studio's default SDK
+  folder (`~/Android/Sdk` on Linux, `~/Library/Android/sdk` on macOS) when
+  it exists, so a standard install needs no exports.
+
   Linux and macOS hosts only. The scripts use the NDK's
   `<triple>28-clang` wrappers as linker and C compiler, so no
   `.cargo/config.toml` edit is needed.

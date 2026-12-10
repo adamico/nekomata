@@ -6,6 +6,19 @@
 # under ANDROID_HOME or ANDROID_SDK_ROOT. Exports ANDROID_NDK_HOME so the
 # Cargo build scripts agree with us.
 
+# With no SDK variable set, use Android Studio's default SDK folder, so a
+# standard install builds without any exports. CI sets ANDROID_HOME itself.
+if [ -z "${ANDROID_HOME:-}" ] && [ -z "${ANDROID_SDK_ROOT:-}" ]; then
+  case "$(uname -s)" in
+    Darwin) android_default_sdk="$HOME/Library/Android/sdk" ;;
+    *) android_default_sdk="$HOME/Android/Sdk" ;;
+  esac
+  if [ -d "$android_default_sdk" ]; then
+    ANDROID_HOME="$android_default_sdk"
+    export ANDROID_HOME
+  fi
+fi
+
 # minSdk. Rust's std calls bionic functions that only exist from API 28,
 # so a lower level gives a library that fails to load.
 ANDROID_API_LEVEL="${ANDROID_API_LEVEL:-28}"
