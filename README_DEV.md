@@ -1833,6 +1833,11 @@ like the others.
 - **Signing.** The APK is signed with a debug key, which is fine for
   sideloading and itch.io. An update installs over an earlier export only
   when both were signed with the same key.
+- **Version, orientation and icon.** [`_config`](#_config) sets
+  `android_version_code` (raise it for every release you publish),
+  `android_version_name` and `orientation` (landscape by default). The
+  launcher icon is your `icon` sprite tile, or the nekomata cat. The game
+  runs full-screen, with the status and navigation bars hidden.
 
 **Try it on a device (sideloading).** Either:
 
