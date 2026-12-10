@@ -131,7 +131,7 @@ my_game/
     boss.ogg
   shaders/           -- optional: post-process GLSL shaders (advanced; see Shaders)
     crt.fs           -- desktop GLSL 330
-    crt_es.fs        -- web + Linux ARM GLSL ES 100
+    crt_es.fs        -- web + Android + Linux ARM GLSL ES 100
 ```
 
 `require "name"` resolves to `name.lua` in the project root, falling back to
@@ -1482,7 +1482,7 @@ support both:
 
 GLES targets prefer `_es.fs` and fall back to `.fs`; desktop GL is the reverse.
 If only one is included, every platform that loads it runs that one, so ship the
-`_es.fs` variant if you want Raspberry Pi and web support. The `fragTexCoord`,
+`_es.fs` variant if you want Raspberry Pi, web and Android support. The `fragTexCoord`,
 `fragColor`, and `texture0` inputs are provided by raylib on both targets. See
 `examples/shader/` for a runnable CRT effect plus a Game Boy palette swap with
 both variants of each.

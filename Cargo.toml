@@ -66,9 +66,12 @@ cfg_aliases = "0.2"
 [target.'cfg(windows)'.dependencies]
 enable-ansi-support = "0.3"
 
+# Desktop-only deps: this table is the `desktop` alias spelled out.
 # Target tables can't see the `build.rs` cfg aliases, so this is the one
-# place that names `target_os` directly (ADR 0009).
-[target.'cfg(not(target_os = "emscripten"))'.dependencies]
+# place that names `target_os` directly (ADR 0009). Android is excluded
+# too: it has no CLI, so none of these are reachable there, and `ring`,
+# `freetype` and `directories` don't build or don't work on it.
+[target.'cfg(not(any(target_os = "emscripten", target_os = "android")))'.dependencies]
 # Archive extraction for `nekomata export --template-path`. Pure-Rust gzip
 # (no system zlib needed); zip with only the deflate codec to keep size
 # down. `tempfile` is also used at runtime to extract templates into a

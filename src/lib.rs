@@ -17,11 +17,22 @@
 //! On the web build (`cfg(web)`) there is no CLI: the JS
 //! shell fetches a `.neko` bundle and writes it to `/game.neko` in the
 //! wasm virtual FS before `main()` runs, and that bundle is executed.
+//!
+//! The Android build (`cfg(android)`) has no [`main`] at all: its entry
+//! is the C `main` in `android.rs`, which raylib's glue calls.
 
+// Android compiles out the CLI, dev mode and tools, which leaves helpers
+// only those reach (filesystem projects, live-reload checks, terminal
+// colors) unused there. Desktop builds still catch real dead code.
+#![cfg_attr(android, allow(dead_code))]
+
+#[cfg(android)]
+mod android;
 mod api;
 mod assets;
 mod audio_engine;
 mod bundle;
+#[cfg(not(android))]
 mod cli;
 mod config;
 mod debug;
@@ -114,9 +125,13 @@ mod update;
 use error::{Error, Result};
 
 use bundle::Bundle;
+#[cfg(not(android))]
 use std::path::Path;
+#[cfg(not(android))]
 use std::process::ExitCode;
-use vfs::{BundleBacked, FsBacked};
+use vfs::BundleBacked;
+#[cfg(not(android))]
+use vfs::FsBacked;
 
 #[cfg(desktop)]
 use clap::{Parser, Subcommand};
@@ -284,7 +299,9 @@ enum TemplatesCmd {
 }
 
 /// The engine entry point the binary calls: the web bundle on the web,
-/// otherwise fused mode, otherwise the CLI.
+/// otherwise fused mode, otherwise the CLI. Android has no binary and
+/// enters through `android::main` instead.
+#[cfg(not(android))]
 pub fn main() -> ExitCode {
     // Web build: there is no CLI, no fused-exe trick, no export mode. The
     // JS shell preloads the bundle at `/game.neko` in the wasm virtual FS
@@ -358,6 +375,7 @@ where
         .any(|a| a.as_ref() == "--fullscreen")
 }
 
+#[cfg(not(android))]
 fn finish(result: Result<()>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -368,6 +386,7 @@ fn finish(result: Result<()>) -> ExitCode {
     }
 }
 
+#[cfg(not(android))]
 fn start_session(path_arg: &str, dev: bool, force_fullscreen: bool) -> Result<()> {
     if Path::new(path_arg)
         .extension()
@@ -393,6 +412,8 @@ fn start_session(path_arg: &str, dev: bool, force_fullscreen: bool) -> Result<()
     session::run(std::rc::Rc::new(vfs), dev, force_fullscreen)
 }
 
+/// Runs a game from a bundle: fused mode, `nekomata run game.neko`, and
+/// the bundle in an Android APK.
 fn run_bundled(bundle: Bundle, force_fullscreen: bool) -> Result<()> {
     let vfs = std::rc::Rc::new(BundleBacked::new(bundle));
     session::run(vfs, false, force_fullscreen)

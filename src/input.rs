@@ -924,8 +924,8 @@ pub fn set_mouse_visible(rl: &mut RaylibHandle, visible: bool) {
 /// This frame's raw touch points, read once per frame. On the web they
 /// come from the browser's touch events (`web/neko_touch.js`), every
 /// active touch included; [`crate::touch::FingerTracker`] applies the
-/// [`MAX_TOUCHES`] cap. On native desktop they come from raylib, where
-/// GLFW reports none.
+/// [`MAX_TOUCHES`] cap. Elsewhere they come from raylib: the Android
+/// touch screen, or GLFW on desktop, which reports none.
 pub struct RawTouches {
     points: Vec<RawTouch>,
 }
@@ -972,7 +972,7 @@ impl RawTouches {
         Self::from_canvas(&canvas, rl.get_screen_width(), rl.get_screen_height())
     }
 
-    #[cfg(desktop)]
+    #[cfg(not(web))]
     pub fn read(rl: &RaylibHandle) -> Self {
         let len = (rl.get_touch_point_count() as usize).min(MAX_TOUCHES);
         let points = (0..len as u32)

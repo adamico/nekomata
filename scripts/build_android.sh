@@ -1,0 +1,69 @@
+#!/usr/bin/env bash
+# Build libnekomata.so for Android and audit it. Usage:
+#
+#   scripts/build_android.sh [--debug] [abi...]
+#
+# ABIs default to every shipped one (arm64-v8a x86_64). Release unless
+# --debug. Each library lands in target/android/<abi>/libnekomata.so and
+# is checked by scripts/android_symbol_audit.sh. See DEVELOPING.md
+# "Android Build Notes" for the toolchain setup.
+#
+# The library is built as a cdylib with `cargo rustc`, because Cargo.toml
+# lists only `rlib` (ADR 0009). The linker and C compilers are the NDK's
+# per-API clang wrappers, passed through environment variables so no
+# machine-specific path has to live in a config file.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(cd "$here/.." && pwd)"
+# shellcheck source=android_env.sh
+source "$here/android_env.sh"
+
+profile=release
+abis=()
+for arg in "$@"; do
+  case "$arg" in
+    --debug) profile=debug ;;
+    -h | --help)
+      sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    *) abis+=("$arg") ;;
+  esac
+done
+[ "${#abis[@]}" -gt 0 ] || abis=("${ANDROID_ABIS[@]}")
+
+cd "$root"
+for abi in "${abis[@]}"; do
+  target="$(android_rust_target "$abi")"
+  clang="$(android_clang "$abi")"
+  if [ ! -x "$clang" ]; then
+    echo "[nekomata] missing NDK clang wrapper: $clang" >&2
+    exit 1
+  fi
+  if ! rustup target list --installed 2>/dev/null | grep -qx "$target"; then
+    echo "[nekomata] Rust target $target is not installed: rustup target add $target" >&2
+    exit 1
+  fi
+
+  upper="$(echo "$target" | tr 'a-z-' 'A-Z_')"
+  lower="${target//-/_}"
+  echo "[nekomata] building libnekomata.so for $abi ($target, API $ANDROID_API_LEVEL, $profile)"
+  # The link flags (16 KB pages, static libc++) are in .cargo/config.toml.
+  # A RUSTFLAGS in the environment would replace them; the audit's page
+  # alignment check catches that.
+  release=()
+  [ "$profile" = release ] && release=(--release)
+  env \
+    "CARGO_TARGET_${upper}_LINKER=$clang" \
+    "CC_${lower}=$clang" \
+    "CXX_${lower}=${clang}++" \
+    "AR_${lower}=$ANDROID_LLVM/bin/llvm-ar" \
+    cargo rustc --lib --crate-type cdylib --target "$target" "${release[@]}"
+
+  out="target/android/$abi"
+  mkdir -p "$out"
+  cp "target/$target/$profile/libnekomata.so" "$out/libnekomata.so"
+  "$here/android_symbol_audit.sh" "$out/libnekomata.so" "$abi"
+done
+echo "[nekomata] Android libraries in target/android/"

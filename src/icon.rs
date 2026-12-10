@@ -15,9 +15,10 @@ pub const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 
 /// Decodes the embedded default PNG and hands it to raylib as the
 /// current window icon. No-op on emscripten because the browser tab
-/// uses an HTML favicon, not an OS window icon.
+/// uses an HTML favicon, not an OS window icon. Android too: its launcher
+/// icon comes from the APK.
 pub fn apply(rl: &mut RaylibHandle) {
-    #[cfg(web)]
+    #[cfg(not(desktop))]
     let _ = rl;
     #[cfg(desktop)]
     match Image::load_image_from_mem(".png", ICON_PNG) {
@@ -38,7 +39,7 @@ pub fn apply_from_sprites(
     index: u32,
     sprite_size: i32,
 ) {
-    #[cfg(web)]
+    #[cfg(not(desktop))]
     {
         let _ = (rl, sprites_bytes, index, sprite_size);
         return;

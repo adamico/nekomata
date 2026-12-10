@@ -19,6 +19,7 @@
 //!   the `directories` crate considers right for the OS (linux:
 //!   `~/.local/share`, macOS: `~/Library/Application Support`, Windows:
 //!   `%APPDATA%`).
+//! - Android: not yet supported (#83).
 //! - Web: `localStorage` under key `neko.save.<game_id>`. localStorage
 //!   was picked over IDBFS so the save layer Just Works regardless of
 //!   what custom shells do — there's no `FS.syncfs()` dance, no
@@ -43,7 +44,7 @@
 use crate::game_id::GameId;
 use mlua::{Lua, LuaSerdeExt, Value};
 
-#[cfg(desktop)]
+#[cfg(not(web))]
 use std::path::PathBuf;
 
 const SAVE_FILE: &str = "save.json";
@@ -160,10 +161,22 @@ pub fn save_dir(game_id: &GameId) -> std::io::Result<PathBuf> {
         .ok_or_else(|| std::io::Error::other("could not resolve data dir for this OS"))
 }
 
+/// Android: the save location is the app's private data folder, which
+/// #83 wires up. Until then every save, settings, keymap and pad map
+/// read or write fails with `Unsupported`, which settings treat as
+/// "use the defaults".
+#[cfg(android)]
+pub fn save_dir(_game_id: &GameId) -> std::io::Result<PathBuf> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        "save data isn't supported on Android yet",
+    ))
+}
+
 /// Absolute path to the save file for `game_id`. Returns the path even
 /// if the file or its parent directory don't exist yet, so callers can
 /// display "would be saved at: ..." messaging.
-#[cfg(desktop)]
+#[cfg(not(web))]
 pub fn save_path(game_id: &GameId) -> std::io::Result<PathBuf> {
     Ok(save_dir(game_id)?.join(SAVE_FILE))
 }
@@ -172,7 +185,7 @@ pub fn save_path(game_id: &GameId) -> std::io::Result<PathBuf> {
 /// empty save shouldn't error). The parent directory is left in
 /// place; an empty `<game_id>/` dir is harmless and gets reused on
 /// next write.
-#[cfg(desktop)]
+#[cfg(not(web))]
 pub fn clear_save(game_id: &GameId) -> std::io::Result<()> {
     let path = save_path(game_id)?;
     match std::fs::remove_file(&path) {
@@ -182,7 +195,7 @@ pub fn clear_save(game_id: &GameId) -> std::io::Result<()> {
     }
 }
 
-#[cfg(desktop)]
+#[cfg(not(web))]
 pub fn write_save(game_id: &GameId, contents: &str) -> std::io::Result<()> {
     let dir = save_dir(game_id)?;
     std::fs::create_dir_all(&dir)?;
@@ -193,7 +206,7 @@ pub fn write_save(game_id: &GameId, contents: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(desktop)]
+#[cfg(not(web))]
 pub fn read_save(game_id: &GameId) -> std::io::Result<Option<String>> {
     let path = save_dir(game_id)?.join(SAVE_FILE);
     match std::fs::read_to_string(&path) {

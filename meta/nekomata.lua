@@ -353,7 +353,7 @@ function gfx.has_img(name) end
 ---Activates a post-process fragment shader. Loads `shaders/<name>.fs`
 ---(and optional `<name>.vs`) and runs it as the final pass when the
 ---game render target is blitted to the window. Pass nil to clear.
----On GLES targets (web, Linux ARM) the loader prefers `<name>_es.fs`
+---On GLES targets (web, Android, Linux ARM) the loader prefers `<name>_es.fs`
 ---(GLSL ES 100); on desktop GL it prefers `<name>.fs` (GLSL 330). Shader source live-reloads on
 ---save in `nekomata dev`.
 ---@param name string|nil  shader name (file stem under `shaders/`), or nil to clear

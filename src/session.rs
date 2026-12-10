@@ -1845,7 +1845,9 @@ impl Boot {
         // fullscreen branch below never runs on web, and so any stale
         // `true` left in localStorage by a prior crashing session
         // gets overwritten on the next settings write.
-        #[cfg(web)]
+        // Android has no windowed mode either: the app always fills the
+        // screen, and raylib's Android `ToggleFullscreen` does nothing.
+        #[cfg(not(desktop))]
         let fullscreen_preference = {
             let _ = force_fullscreen;
             settings.fullscreen = false;
@@ -2111,7 +2113,7 @@ impl Session {
         // lifecycle and `emscripten_set_main_loop_arg` already yields
         // between frames, so the call carries no information on web.
         // Quit requests still flow through the explicit flags below.
-        #[cfg(desktop)]
+        #[cfg(not(web))]
         let window_closed = self.rl.window_should_close();
         #[cfg(web)]
         let window_closed = false;
@@ -3802,7 +3804,7 @@ pub fn run(vfs: Rc<dyn VirtualFs>, dev: bool, force_fullscreen: bool) -> crate::
         return Ok(());
     }
 
-    #[cfg(desktop)]
+    #[cfg(not(web))]
     {
         let mut session = session;
         while session.frame() {}

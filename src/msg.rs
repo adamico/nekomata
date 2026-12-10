@@ -10,6 +10,10 @@
 //! off since the browser devtools console prints stdout verbatim
 //! and would render the escape bytes as garbage.
 //!
+//! On Android, stdout and stderr go nowhere, so every level goes to
+//! logcat instead, under the `nekomata` tag with the matching priority
+//! (`adb logcat -s nekomata`).
+//!
 //! ANSI escapes are written by hand here (no extra crate) since
 //! we control all the call sites and the styling is uniform.
 //!
@@ -84,6 +88,9 @@ fn color_stderr() -> bool {
 /// message to stdout, dimming the prefix and colorizing the body
 /// green when stdout is a terminal.
 pub fn __info_impl(args: std::fmt::Arguments) {
+    #[cfg(android)]
+    return crate::android::log(crate::android::LogPriority::Info, &args.to_string());
+    #[cfg(not(android))]
     if color_stdout() {
         println!("{DIM}{PREFIX}{RESET} {GREEN}{args}{RESET}");
     } else {
@@ -93,6 +100,9 @@ pub fn __info_impl(args: std::fmt::Arguments) {
 
 /// Hidden helper called by the `warn!` macro.
 pub fn __warn_impl(args: std::fmt::Arguments) {
+    #[cfg(android)]
+    return crate::android::log(crate::android::LogPriority::Warn, &args.to_string());
+    #[cfg(not(android))]
     if color_stderr() {
         eprintln!("{DIM}{PREFIX}{RESET} {YELLOW}{args}{RESET}");
     } else {
@@ -102,6 +112,9 @@ pub fn __warn_impl(args: std::fmt::Arguments) {
 
 /// Hidden helper called by the `err!` macro.
 pub fn __err_impl(args: std::fmt::Arguments) {
+    #[cfg(android)]
+    return crate::android::log(crate::android::LogPriority::Error, &args.to_string());
+    #[cfg(not(android))]
     if color_stderr() {
         eprintln!("{DIM}{PREFIX}{RESET} {RED}{args}{RESET}");
     } else {
@@ -112,6 +125,9 @@ pub fn __err_impl(args: std::fmt::Arguments) {
 /// Hidden helper called by the `dbg!` macro. Caller is expected to
 /// gate on `dbg_enabled()` before formatting, so this always writes.
 pub fn __dbg_impl(args: std::fmt::Arguments) {
+    #[cfg(android)]
+    return crate::android::log(crate::android::LogPriority::Debug, &args.to_string());
+    #[cfg(not(android))]
     if color_stdout() {
         println!("{DIM}{PREFIX}{RESET} {CYAN}{args}{RESET}");
     } else {

@@ -15,7 +15,7 @@ pub const DEFAULT_SFX_VOLUME: f32 = 1.0;
 /// First-boot fullscreen state. False so the player picks via Alt+Enter.
 const DEFAULT_FULLSCREEN: bool = false;
 
-#[cfg(desktop)]
+#[cfg(not(web))]
 const SETTINGS_FILE: &str = "settings.json";
 
 /// User-tunable settings, loaded once at session creation and held
@@ -44,7 +44,7 @@ impl Default for Settings {
 
 /// Absolute path to `settings.json` for `game_id`. Native-only; on
 /// web there's no file path, just a `localStorage` key.
-#[cfg(desktop)]
+#[cfg(not(web))]
 pub fn settings_path(game_id: &GameId) -> std::io::Result<std::path::PathBuf> {
     Ok(crate::save::save_dir(game_id)?.join(SETTINGS_FILE))
 }
@@ -142,7 +142,7 @@ pub fn write(game_id: &GameId, settings: &Settings) -> std::io::Result<()> {
     write_blob(game_id, &body)
 }
 
-#[cfg(desktop)]
+#[cfg(not(web))]
 fn read_blob(game_id: &GameId) -> std::io::Result<Option<String>> {
     let path = settings_path(game_id)?;
     match std::fs::read_to_string(&path) {
@@ -152,7 +152,7 @@ fn read_blob(game_id: &GameId) -> std::io::Result<Option<String>> {
     }
 }
 
-#[cfg(desktop)]
+#[cfg(not(web))]
 fn write_blob(game_id: &GameId, body: &str) -> std::io::Result<()> {
     let path = settings_path(game_id)?;
     if let Some(parent) = path.parent() {

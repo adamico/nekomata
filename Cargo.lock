@@ -1235,7 +1235,7 @@ checksum = "67b1b7a3b5fe4f1376887184045fcf45c69e92af734b7aaddc05fb777b6fbd03"
 [[package]]
 name = "sola-raylib"
 version = "6.4.1"
-source = "git+https://github.com/nekomata-engine/sola-raylib?branch=fix%2Fweb-touch-bounds#c2e1ba96e639aaf4fc9e63f8d15e9075f46472f1"
+source = "git+https://github.com/nekomata-engine/sola-raylib?branch=fix%2Fweb-touch-bounds#c96f3b4a123dd03d3ba89c95402622ccaa316e4c"
 dependencies = [
  "cfg-if",
  "paste",
@@ -1247,7 +1247,7 @@ dependencies = [
 [[package]]
 name = "sola-raylib-sys"
 version = "6.4.1"
-source = "git+https://github.com/nekomata-engine/sola-raylib?branch=fix%2Fweb-touch-bounds#c2e1ba96e639aaf4fc9e63f8d15e9075f46472f1"
+source = "git+https://github.com/nekomata-engine/sola-raylib?branch=fix%2Fweb-touch-bounds#c96f3b4a123dd03d3ba89c95402622ccaa316e4c"
 dependencies = [
  "bindgen",
  "cc",

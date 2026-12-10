@@ -21,10 +21,11 @@ use sola_raylib::prelude::*;
 
 // Quit is hidden on web because the emscripten main loop can't
 // actually exit (it's `emscripten_set_main_loop_arg`, driven by the
-// browser), so the item would do nothing if we showed it.
+// browser), so the item would do nothing if we showed it. Android hides
+// it too: apps there leave through the system's back and home gestures.
 #[cfg(desktop)]
 const STATIC_TOP_COUNT: usize = 5;
-#[cfg(web)]
+#[cfg(not(desktop))]
 const STATIC_TOP_COUNT: usize = 4;
 
 /// Resolves the current row count, given the number of Lua-registered
