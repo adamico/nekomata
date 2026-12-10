@@ -25,6 +25,10 @@ details, no specs.
 - **Focus pause** — the **session** not calling `_update` while the game
   window is unfocused; drawing continues and no overlay appears. On by
   default; a **project** can opt out. Distinct from the **pause menu**.
+- **Background pause** — on Android, the game and all its audio stopping
+  while the app is off screen, and resuming when it returns. Unlike the
+  **focus pause**, it silences audio and a game can't opt out. Distinct
+  from the **pause menu**.
 
 ## Graphics
 
@@ -159,7 +163,9 @@ details, no specs.
   _Avoid_: touch slot (a slot can change while the finger is down).
 - **Touch overlay** — on-screen buttons drawn over the game that a
   **touch point** presses like gamepad buttons, so a game built on
-  input actions plays on a touch screen unchanged.
+  input actions plays on a touch screen unchanged. Hidden until the first
+  **touch point** lands, except on Android, where it shows from the first
+  frame.
   _Avoid_: virtual gamepad, touch controls.
 - **Pause button** — the **touch overlay**'s built-in button that opens
   the **pause menu**. It belongs to the engine: games can't read it.

@@ -1742,11 +1742,19 @@ impl Session {
             show_debug: false,
             debug,
             display_logged: false,
-            // Read before `config` moves into the struct.
-            touch_overlay: crate::touch_overlay::TouchOverlay::new(
-                config.touch_buttons,
-                config.pause_menu,
-            ),
+            // Read before `config` moves into the struct. Android always
+            // has a touch screen, so its overlay shows from the start.
+            touch_overlay: {
+                let overlay = crate::touch_overlay::TouchOverlay::new(
+                    config.touch_buttons,
+                    config.pause_menu,
+                );
+                if cfg!(android) {
+                    overlay.shown_from_first_frame()
+                } else {
+                    overlay
+                }
+            },
             config,
             elapsed: 0.0,
             last_manual_reset_at: None,
@@ -2276,6 +2284,14 @@ impl Session {
         }
         if self.pause.just_closed() {
             self.music.borrow_mut().resume();
+            crate::audio_engine::engine().set_paused(false);
+            crate::pattern_registry::set_paused_all(false);
+        }
+        // Background pause: the UI thread silenced synth and patterns
+        // when the app left the screen. Back on screen, they resume here,
+        // unless the pause menu is holding them.
+        #[cfg(android)]
+        if crate::android::background::take_returned() && !self.pause.open {
             crate::audio_engine::engine().set_paused(false);
             crate::pattern_registry::set_paused_all(false);
         }

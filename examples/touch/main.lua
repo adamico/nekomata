@@ -119,17 +119,19 @@ function _draw(_dt)
   end
 
   local down = 0
+  local held = {}
   for i = 1, input.MAX_TOUCHES do
     if input.touch_held(i) then
       local x, y = input.touch(i)
       down = down + 1
+      held[#held + 1] = tostring(i)
       gfx.circ_fill(x, y, 10, TOUCH_COLORS[i])
       gfx.text(tostring(i), x - 2, y - 4, gfx.COLOR_BLACK)
     end
   end
 
   gfx.text("Touch the screen with one or more fingers", 4, 4, gfx.COLOR_WHITE)
-  gfx.text("Fingers down: " .. down, 4, 14, gfx.COLOR_LIGHT_GRAY)
+  gfx.text("Fingers down: " .. down .. "  held: " .. table.concat(held, " "), 4, 14, gfx.COLOR_LIGHT_GRAY)
   gfx.text("Touch presses: " .. State.presses, 4, 24, gfx.COLOR_LIGHT_GRAY)
   gfx.text("Mouse presses: " .. State.mouse_presses, 4, 34, gfx.COLOR_LIGHT_GRAY)
   gfx.text("Last button: " .. State.last_button, 4, 44, gfx.COLOR_LIGHT_GRAY)

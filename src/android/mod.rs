@@ -10,6 +10,8 @@
 pub mod apk_layout;
 // Its file handling is plain POSIX, so the host's `cargo test` runs its
 // tests too.
+#[cfg(android)]
+pub mod background;
 #[cfg(any(android, all(test, unix)))]
 mod crash_report;
 #[cfg(android)]
