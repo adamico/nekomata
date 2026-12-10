@@ -116,6 +116,8 @@ pub fn run(
         bundle_id: bundle_id.as_str(),
         icns_bytes: app_icns.as_deref(),
         resolution: project_config.resolution,
+        config: &project_config,
+        script_path: &script_path,
     };
     let out_path = output
         .map(PathBuf::from)
@@ -162,6 +164,11 @@ struct Opts<'a> {
     /// resolutions ship with the right aspect ratio. Other targets
     /// don't read it (the runtime resolves from `_config()` at boot).
     resolution: crate::config::Resolution,
+    /// The whole `_config()`, for targets that read more of it (Android's
+    /// version, orientation and icon).
+    config: &'a crate::config::Config,
+    /// The project's `main.lua`, for reading `sprites.png` (Android icon).
+    script_path: &'a Path,
 }
 
 /// Builds every cross-platform zip plus the portable `.neko` bundle.
@@ -191,6 +198,8 @@ fn export_all(
         bundle_id: opts.bundle_id,
         icns_bytes: opts.icns_bytes,
         resolution: opts.resolution,
+        config: opts.config,
+        script_path: opts.script_path,
     };
     let slug = project_name.slug();
     let mut succeeded = 0;
@@ -328,11 +337,19 @@ fn export_android(
             opts.bundle_id
         );
     }
+    let config = opts.config;
     let manifest = crate::android_export::manifest(&crate::android_export::ManifestSpec {
         package: &package,
         label: project_name.display(),
+        version_code: config.android_version_code,
+        version_name: &config.android_version_name,
+        orientation: config.orientation,
     });
-    crate::android_export::write_apk(bundle, &template, &manifest, None, out_path)?;
+    // The configured sprite tile, else the engine icon. Unlike the macOS
+    // icon this isn't optional: an APK without one can't target API 30.
+    let icon_png = crate::icon::launcher_png_for_export(config, opts.script_path)
+        .map_err(|e| Error::Cli(format!("Android launcher icon: {e}")))?;
+    crate::android_export::write_apk(bundle, &template, &manifest, &icon_png, None, out_path)?;
     let abis: Vec<&str> = template.libs.iter().map(|(t, _)| t.android_abi()).collect();
     crate::msg::info!(
         "wrote {} (target: android, package: {package}, ABIs: {}, debug-signed, {} game file(s), {} bundle bytes)",
@@ -1136,6 +1153,8 @@ mod tests {
             bundle_id: "com.example.test",
             icns_bytes: None,
             resolution: crate::config::Resolution::default(),
+            config: Box::leak(Box::default()),
+            script_path: Path::new("main.lua"),
         }
     }
 

@@ -1004,6 +1004,9 @@ function neko.debug.get(key) end
 ---@field initial_fullscreen? boolean  false (default) = launch windowed; true = launch fullscreen on a player's first run. Only the default: once the player toggles fullscreen, their saved choice wins.
 ---@field pause_on_focus_lost? boolean  true (default) = `_update` stops while the window is unfocused, resuming on refocus; `_draw` keeps running and audio keeps playing. false = keep updating in the background (e.g. idle games). Either way the gamepad is ignored while unfocused.
 ---@field touch_buttons? integer[]  input actions (`input.LEFT` … `input.BTN3`) to show as on-screen touch buttons: a d-pad bottom-left and BTN1–3 bottom-right, appearing on the first touch and pressing actions like a gamepad. A finger that lands on a button is absent from `input.touch` and the mouse. An image named `touch_<ACTION>` (e.g. `touch_BTN1`) replaces that button's default look, stretched to fit. With the pause menu on, a pause button sits top-centre and opens it like Esc (skin: `touch_PAUSE`); the overlay d-pad and BTN1/BTN2 navigate the menu. Missing or empty = no overlay
+---@field android_version_code? integer  Android only: the APK's version code, a whole number from 1 to 2100000000 that must go up with every release so Android installs it as an update (default 1)
+---@field android_version_name? string  Android only: the version players see, e.g. "1.2.0" (default "1.0")
+---@field orientation? "landscape"|"portrait"|"sensor"  Android only: which way the screen faces. "landscape" (default) = either landscape direction, "portrait" = upright portrait, "sensor" = whichever way the phone is held. The app always runs full-screen, with the status and navigation bars hidden
 
 ---Optional. Returns engine config read once before the window opens.
 ---Omit if the defaults are fine.

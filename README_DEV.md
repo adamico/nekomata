@@ -488,6 +488,16 @@ Supported fields:
   `images/touch_BTN1.png`) replaces that button's default look, stretched to its
   rectangle. A bad entry is reported and skipped; duplicates are ignored.
   Optional.
+- `android_version_code` (default `1`) and `android_version_name` (default
+  `"1.0"`): the version an Android export carries. The code is a whole number
+  from 1 to 2100000000 that must go up with every release, so Android installs
+  the new APK as an update; the name is the version players see. A bad value is
+  reported and the default kept. Optional.
+- `orientation` (default `"landscape"`): which way the screen faces on Android.
+  `"landscape"` follows the sensor between both landscape directions,
+  `"portrait"` stays upright, and `"sensor"` turns whichever way the phone is
+  held. Any other value is reported and the default kept. Android apps always
+  run full-screen, with the status and navigation bars hidden. Optional.
 
 ```lua
 function _config()
@@ -503,6 +513,9 @@ function _config()
     -- initial_fullscreen = true, -- optional; default false
     -- pause_on_focus_lost = false, -- optional; default true
     -- touch_buttons = { input.LEFT, input.RIGHT, input.BTN1 }, -- optional
+    -- android_version_code = 2,       -- optional; default 1
+    -- android_version_name = "1.1",   -- optional; default "1.0"
+    -- orientation = "portrait",       -- optional; default "landscape"
   }
 end
 ```
