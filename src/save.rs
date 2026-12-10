@@ -43,7 +43,7 @@
 use crate::game_id::GameId;
 use mlua::{Lua, LuaSerdeExt, Value};
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 use std::path::PathBuf;
 
 const SAVE_FILE: &str = "save.json";
@@ -148,7 +148,7 @@ pub fn validate_game_id(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 pub fn save_dir(game_id: &GameId) -> std::io::Result<PathBuf> {
     use directories::ProjectDirs;
     // ProjectDirs::from(qualifier, organization, application). Empty
@@ -163,7 +163,7 @@ pub fn save_dir(game_id: &GameId) -> std::io::Result<PathBuf> {
 /// Absolute path to the save file for `game_id`. Returns the path even
 /// if the file or its parent directory don't exist yet, so callers can
 /// display "would be saved at: ..." messaging.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 pub fn save_path(game_id: &GameId) -> std::io::Result<PathBuf> {
     Ok(save_dir(game_id)?.join(SAVE_FILE))
 }
@@ -172,7 +172,7 @@ pub fn save_path(game_id: &GameId) -> std::io::Result<PathBuf> {
 /// empty save shouldn't error). The parent directory is left in
 /// place; an empty `<game_id>/` dir is harmless and gets reused on
 /// next write.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 pub fn clear_save(game_id: &GameId) -> std::io::Result<()> {
     let path = save_path(game_id)?;
     match std::fs::remove_file(&path) {
@@ -182,7 +182,7 @@ pub fn clear_save(game_id: &GameId) -> std::io::Result<()> {
     }
 }
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 pub fn write_save(game_id: &GameId, contents: &str) -> std::io::Result<()> {
     let dir = save_dir(game_id)?;
     std::fs::create_dir_all(&dir)?;
@@ -193,7 +193,7 @@ pub fn write_save(game_id: &GameId, contents: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 pub fn read_save(game_id: &GameId) -> std::io::Result<Option<String>> {
     let path = save_dir(game_id)?.join(SAVE_FILE);
     match std::fs::read_to_string(&path) {
@@ -203,7 +203,7 @@ pub fn read_save(game_id: &GameId) -> std::io::Result<Option<String>> {
     }
 }
 
-#[cfg(target_os = "emscripten")]
+#[cfg(web)]
 mod web {
     use std::ffi::{CStr, CString};
     use std::os::raw::c_char;
@@ -276,13 +276,13 @@ mod web {
     }
 }
 
-#[cfg(target_os = "emscripten")]
+#[cfg(web)]
 pub use web::{clear_save, read_save, write_save};
 
 // Shared key/value primitives backed by the same JS storage shim as
 // save data. Used by `settings.rs` to land on web localStorage with
 // the same persistence semantics as `neko.save` / `neko.load`.
-#[cfg(target_os = "emscripten")]
+#[cfg(web)]
 pub(crate) use web::{kv_read, kv_write};
 
 #[cfg(test)]

@@ -245,7 +245,7 @@ pub fn text_arg(value: &LuaValue) -> String {
 /// else (BSDs, exotic Unixes) reports as "unknown" rather than
 /// silently masquerading as Linux.
 pub fn current_platform() -> &'static str {
-    if cfg!(target_os = "emscripten") {
+    if cfg!(web) {
         "web"
     } else if cfg!(target_os = "macos") {
         "macos"

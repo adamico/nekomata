@@ -22,9 +22,9 @@ use sola_raylib::prelude::*;
 // Quit is hidden on web because the emscripten main loop can't
 // actually exit (it's `emscripten_set_main_loop_arg`, driven by the
 // browser), so the item would do nothing if we showed it.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 const STATIC_TOP_COUNT: usize = 5;
-#[cfg(target_os = "emscripten")]
+#[cfg(web)]
 const STATIC_TOP_COUNT: usize = 4;
 
 /// Resolves the current row count, given the number of Lua-registered
@@ -42,7 +42,7 @@ pub(super) enum TopRow {
     Settings,
     Clear,
     Reset,
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(desktop)]
     Quit,
 }
 
@@ -58,7 +58,7 @@ fn resolve_row(selected: usize, menu_item_count: usize) -> Option<TopRow> {
         0 => Some(TopRow::Settings),
         1 => Some(TopRow::Clear),
         2 => Some(TopRow::Reset),
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(desktop)]
         3 => Some(TopRow::Quit),
         _ => None,
     }
@@ -80,7 +80,7 @@ pub(super) fn item_clear(menu_item_count: usize) -> usize {
 pub(super) fn item_reset(menu_item_count: usize) -> usize {
     3 + menu_item_count
 }
-#[cfg(all(test, not(target_os = "emscripten")))]
+#[cfg(all(test, desktop))]
 pub(super) fn item_quit(menu_item_count: usize) -> usize {
     4 + menu_item_count
 }
@@ -128,7 +128,7 @@ impl PauseMenu {
                     self.close();
                     Some(PauseAction::ResetGame)
                 }
-                #[cfg(not(target_os = "emscripten"))]
+                #[cfg(desktop)]
                 TopRow::Quit => Some(PauseAction::Quit),
             };
         }
@@ -155,7 +155,7 @@ impl PauseMenu {
         labels.push("Settings");
         labels.push("Clear Save Data");
         labels.push("Reset Game");
-        if cfg!(not(target_os = "emscripten")) {
+        if cfg!(desktop) {
             labels.push("Quit");
         }
         debug_assert_eq!(labels.len(), top_count(menu_items.len()));
@@ -187,7 +187,7 @@ mod tests {
         assert!(matches!(resolve_row(1, 0), Some(TopRow::Settings)));
         assert!(matches!(resolve_row(2, 0), Some(TopRow::Clear)));
         assert!(matches!(resolve_row(3, 0), Some(TopRow::Reset)));
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(desktop)]
         assert!(matches!(resolve_row(4, 0), Some(TopRow::Quit)));
     }
 

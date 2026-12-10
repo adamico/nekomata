@@ -67,14 +67,14 @@ fn ansi_supported() -> bool {
 }
 
 fn color_stdout() -> bool {
-    if cfg!(target_os = "emscripten") {
+    if cfg!(web) {
         return false;
     }
     ansi_supported() && !no_color_env() && std::io::stdout().is_terminal()
 }
 
 fn color_stderr() -> bool {
-    if cfg!(target_os = "emscripten") {
+    if cfg!(web) {
         return false;
     }
     ansi_supported() && !no_color_env() && std::io::stderr().is_terminal()

@@ -10,6 +10,23 @@ keywords = ["gamedev", "lua"]
 categories = ["game-engines"]
 exclude = ["examples", ".zed", "docs", "justfile", "*.sh"]
 
+# The engine is a library with a thin `nekomata` binary over it (ADR 0009).
+# The bin links the `rlib`. Android loads the library as `libnekomata.so`,
+# which its build asks for explicitly:
+#   cargo rustc --lib --crate-type cdylib --target <abi>
+# `cdylib` is deliberately not listed here: cargo would then link it on
+# every target, and on the web emcc can't link it (the raylib objects
+# aren't -fPIC) and its `nekomata.wasm` collides with the bin's, as does
+# its `nekomata.pdb` on Windows (rust-lang/cargo#6313).
+[lib]
+name = "nekomata"
+path = "src/lib.rs"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "nekomata"
+path = "src/main.rs"
+
 [features]
 # Build against OpenGL ES 2.0 (GLSL 100) instead of desktop GL 3.3. Used by
 # the linux-aarch64 release for better compat (e.g. Raspberry Pi).
@@ -30,6 +47,11 @@ sola-raylib = { version = "6.4.1", features = ["noscreenshot"] }
 # the native `nekomata font bake` subcommand.
 png = "0.17"
 
+# `build.rs` defines the `desktop` / `web` / `android` cfg aliases that
+# Rust code gates on (ADR 0009).
+[build-dependencies]
+cfg_aliases = "0.2"
+
 # Export-only deps. The wasm runtime never reaches `nekomata export`
 # (there's no CLI on web), and `ureq`'s rustls dep transitively pulls in
 # `ring`, which doesn't build for wasm32-unknown-emscripten. Gating the
@@ -44,6 +66,8 @@ png = "0.17"
 [target.'cfg(windows)'.dependencies]
 enable-ansi-support = "0.3"
 
+# Target tables can't see the `build.rs` cfg aliases, so this is the one
+# place that names `target_os` directly (ADR 0009).
 [target.'cfg(not(target_os = "emscripten"))'.dependencies]
 # Archive extraction for `nekomata export --template-path`. Pure-Rust gzip
 # (no system zlib needed); zip with only the deflate codec to keep size

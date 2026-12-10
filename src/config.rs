@@ -204,7 +204,7 @@ impl Config {
     /// `_config()` raising, etc.) returns `Self::default()` so the
     /// export keeps moving rather than aborting over a broken
     /// project file.
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(desktop)]
     pub fn read_for_export(script_path: &std::path::Path) -> Self {
         use crate::api::{register_data_api, setup_api};
         use crate::assets::{install_require, load_script};

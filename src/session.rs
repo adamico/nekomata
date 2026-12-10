@@ -11,7 +11,7 @@ use crate::api::{fallible, record_err, register_data_api, register_shader_api, s
 use crate::assets::{
     MusicLibrary, SfxLibrary, SpriteSheet, clear_user_modules, install_require, load_script,
 };
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 use crate::capture::{Recorder, save_screenshot};
 use crate::effect::Effects;
 use crate::images::{ImageIndex, ImageTextures};
@@ -84,19 +84,19 @@ fn tinted(tint_idx: i32, alpha: f32) -> Color {
 }
 
 /// Fraction of the monitor the default initial window aims to fill.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 const INITIAL_WINDOW_FRACTION: f32 = 0.66;
 
 /// Nudge applied before flooring in `initial_window_scale`, so a fit just
 /// short of the next whole scale (3.96x) takes that scale instead of
 /// opening a much smaller window.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 const FIT_EPSILON: f32 = 0.05;
 
 /// Largest integer scale of `res` that fits within `INITIAL_WINDOW_FRACTION`
 /// of the monitor. Never below 1, so a game larger than the display still
 /// returns 1 (the caller maximizes in that case).
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 fn initial_window_scale(res: crate::config::Resolution, monitor_w: i32, monitor_h: i32) -> u32 {
     let fit_w = (monitor_w as f32 * INITIAL_WINDOW_FRACTION / res.w + FIT_EPSILON).floor() as i32;
     let fit_h = (monitor_h as f32 * INITIAL_WINDOW_FRACTION / res.h + FIT_EPSILON).floor() as i32;
@@ -1579,7 +1579,7 @@ struct Session {
     /// rendered frames in memory; F9 / Cmd+G writes the current buffer
     /// out. Dev mode only (`None` otherwise, so the hotkey does
     /// nothing). Native-only since emscripten has no real filesystem.
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(desktop)]
     recorder: Option<Recorder>,
     /// Where the recorder and screenshot helper write their `*.gif`
     /// and `*.png` files. Defaults to the user's Downloads dir
@@ -1587,13 +1587,13 @@ struct Session {
     /// land captures somewhere the player can find regardless of the
     /// exe's launch cwd. Captured at session creation so we don't
     /// depend on CWD changes mid-session.
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(desktop)]
     captures_dir: std::path::PathBuf,
     /// Filename prefix for capture files. Derived from the resolved
     /// `game_id` so artifacts read as `<game>-YYYYMMDD-HHMMSS.gif`
     /// (e.g. `snake-...gif`). Stored on the session so the prefix
     /// can't drift across captures within one run.
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(desktop)]
     capture_prefix: String,
     /// Per-game settings loaded from disk (or localStorage on web)
     /// at boot. Held on the session so the global mute hotkey can
@@ -1693,7 +1693,7 @@ impl Session {
             keymap,
             pad_map,
             axis_edges,
-            #[cfg(not(target_os = "emscripten"))]
+            #[cfg(desktop)]
             capture_prefix,
             thread,
             rl,
@@ -1758,14 +1758,14 @@ impl Session {
             axis_edges,
             input_swallow: input::InputSwallow::new(),
             finger_tracker: crate::touch::FingerTracker::new(),
-            #[cfg(not(target_os = "emscripten"))]
+            #[cfg(desktop)]
             recorder: Recorder::for_mode(dev),
             // Captures (gifs + screenshots) land in the user's
             // Downloads dir. Print the absolute path on save so a dev
             // running from a project dir can still locate the file.
-            #[cfg(not(target_os = "emscripten"))]
+            #[cfg(desktop)]
             captures_dir: crate::capture::default_captures_dir(),
-            #[cfg(not(target_os = "emscripten"))]
+            #[cfg(desktop)]
             capture_prefix,
             settings,
             fullscreen_preference,
@@ -1803,7 +1803,7 @@ struct Boot {
     keymap: crate::keymap::Keymap,
     pad_map: crate::pad_map::PadMap,
     axis_edges: input::AxisEdgeTracker,
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(desktop)]
     capture_prefix: String,
     thread: RaylibThread,
     rl: RaylibHandle,
@@ -1845,7 +1845,7 @@ impl Boot {
         // fullscreen branch below never runs on web, and so any stale
         // `true` left in localStorage by a prior crashing session
         // gets overwritten on the next settings write.
-        #[cfg(target_os = "emscripten")]
+        #[cfg(web)]
         let fullscreen_preference = {
             let _ = force_fullscreen;
             settings.fullscreen = false;
@@ -1854,7 +1854,7 @@ impl Boot {
         // Native: the `--fullscreen` flag, then the player's saved choice,
         // then the game's `initial_fullscreen` on a first run. The flag only
         // drives this launch's window; the saved preference stays put.
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(desktop)]
         let fullscreen_preference = {
             let saved = crate::settings::exists(&resolved_game_id).then_some(settings.fullscreen);
             let launch = crate::settings::launch_fullscreen(
@@ -1867,7 +1867,7 @@ impl Boot {
         };
         let keymap = crate::keymap::load(&resolved_game_id);
         let pad_map = crate::pad_map::load(&resolved_game_id);
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(desktop)]
         let capture_prefix = resolved_game_id.short_name().to_string();
 
         // Resolved at this point from `_config().game_width / game_height`,
@@ -1907,7 +1907,7 @@ impl Boot {
             TraceLogLevel::LOG_WARNING
         };
         builder.log_level(log_level);
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(desktop)]
         {
             builder.resizable();
             // macOS needs high-DPI so sizes report as logical points; without
@@ -1935,7 +1935,7 @@ impl Boot {
         // builder doesn't expose `FLAG_BORDERLESS_WINDOWED_MODE` yet).
         // Windowed picks a display-relative integer scale and maximizes
         // when the game is larger than the display.
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(desktop)]
         if settings.fullscreen {
             rl.toggle_borderless_windowed();
         } else {
@@ -1962,11 +1962,11 @@ impl Boot {
         // trap as `WindowShouldClose`; see `frame`). ASYNCIFY is linked
         // only for miniaudio's one-time WebAudio init, not for per-frame
         // pacing.
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(desktop)]
         rl.set_target_fps(60);
         // Don't let resizing shrink the window below the game's native
         // resolution: smaller than that and `pixel_perfect` falls below 1×.
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(desktop)]
         rl.set_window_min_size(res.w as i32, res.h as i32);
         rl.set_exit_key(None);
         let rt: RenderTexture2D = rl
@@ -2088,7 +2088,7 @@ impl Boot {
                 keymap,
                 pad_map,
                 axis_edges,
-                #[cfg(not(target_os = "emscripten"))]
+                #[cfg(desktop)]
                 capture_prefix,
                 thread,
                 rl,
@@ -2111,16 +2111,16 @@ impl Session {
         // lifecycle and `emscripten_set_main_loop_arg` already yields
         // between frames, so the call carries no information on web.
         // Quit requests still flow through the explicit flags below.
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(desktop)]
         let window_closed = self.rl.window_should_close();
-        #[cfg(target_os = "emscripten")]
+        #[cfg(web)]
         let window_closed = false;
 
         if window_closed || self.should_quit || self.lua_quit_requested.get() {
             return false;
         }
 
-        #[cfg(target_os = "emscripten")]
+        #[cfg(web)]
         self.fit_canvas_to_css_box();
 
         // Logs gamepad connect / disconnect once each, so a misdetected
@@ -2312,7 +2312,7 @@ impl Session {
             .borrow_mut()
             .apply_pending(&mut self.rl, &self.thread, self.vfs.as_ref());
 
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(desktop)]
         if let Some(recorder) = self.recorder.as_mut() {
             recorder.capture(&self.rt, dt, self.config.resolution);
         }
@@ -2605,11 +2605,11 @@ impl Session {
     /// emscripten. The browser side requires a user-gesture call
     /// stack — both call sites (Alt+Enter, pause-menu BTN1) qualify.
     fn toggle_fullscreen(&mut self) {
-        #[cfg(target_os = "emscripten")]
+        #[cfg(web)]
         unsafe {
             neko_fullscreen_toggle();
         }
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(desktop)]
         self.rl.toggle_borderless_windowed();
         self.settings.fullscreen = !self.settings.fullscreen;
         // Keep the Lua-side mirror aligned with the source of truth so
@@ -2715,7 +2715,7 @@ impl Session {
         // already in memory) out to a GIF in the configured captures
         // dir (Downloads by default). No toggle: recording is always
         // on, the hotkey is the save trigger.
-        #[cfg(not(target_os = "emscripten"))]
+        #[cfg(desktop)]
         {
             let mod_just_pressed = self.rl.is_key_pressed(KeyboardKey::KEY_LEFT_SUPER)
                 || self.rl.is_key_pressed(KeyboardKey::KEY_RIGHT_SUPER)
@@ -3689,7 +3689,7 @@ impl Session {
     /// as before. Polled each frame because raylib's own web resize hook
     /// (`.resizable()`) sizes to `window.innerWidth/innerHeight`, which
     /// would stretch an aspect-fit canvas.
-    #[cfg(target_os = "emscripten")]
+    #[cfg(web)]
     fn fit_canvas_to_css_box(&mut self) {
         let (mut css_w, mut css_h) = (0.0, 0.0);
         // SAFETY: a NUL-terminated selector and two valid out-pointers.
@@ -3794,7 +3794,7 @@ pub fn run(vfs: Rc<dyn VirtualFs>, dev: bool, force_fullscreen: bool) -> crate::
     // steady-state.
     session.emit_startup_snapshot();
 
-    #[cfg(target_os = "emscripten")]
+    #[cfg(web)]
     {
         run_emscripten(Box::new(session));
         // emscripten unwinds the call stack via the JS event loop, so we
@@ -3802,7 +3802,7 @@ pub fn run(vfs: Rc<dyn VirtualFs>, dev: bool, force_fullscreen: bool) -> crate::
         return Ok(());
     }
 
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(desktop)]
     {
         let mut session = session;
         while session.frame() {}
@@ -3810,7 +3810,7 @@ pub fn run(vfs: Rc<dyn VirtualFs>, dev: bool, force_fullscreen: bool) -> crate::
     }
 }
 
-#[cfg(target_os = "emscripten")]
+#[cfg(web)]
 unsafe extern "C" {
     fn emscripten_set_main_loop_arg(
         func: extern "C" fn(*mut std::ffi::c_void),
@@ -3834,7 +3834,7 @@ unsafe extern "C" {
     fn emscripten_get_device_pixel_ratio() -> f64;
 }
 
-#[cfg(target_os = "emscripten")]
+#[cfg(web)]
 extern "C" fn frame_callback(arg: *mut std::ffi::c_void) {
     // SAFETY: `arg` was set in `run_emscripten` from `Box::into_raw(Box<Session>)`
     // and is exclusively owned by the loop. No other code touches it.
@@ -3842,7 +3842,7 @@ extern "C" fn frame_callback(arg: *mut std::ffi::c_void) {
     session.frame();
 }
 
-#[cfg(target_os = "emscripten")]
+#[cfg(web)]
 fn run_emscripten(session: Box<Session>) {
     // `Box::into_raw` gives us a stable pointer; the browser owns the
     // pointer for the rest of the program (the tab being closed reclaims
@@ -3864,7 +3864,7 @@ mod tests {
     use super::*;
 
     /// `initial_window_scale` is native-only, like its caller.
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(desktop)]
     mod initial_window_scale {
         use super::super::initial_window_scale;
         use crate::config::Resolution;

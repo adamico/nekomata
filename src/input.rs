@@ -933,7 +933,7 @@ pub struct RawTouches {
 /// One browser touch as `web/neko_touch.js` keeps it: its
 /// `Touch.identifier` and its position as a fraction of the canvas's CSS
 /// box (0..1 inside it).
-#[cfg(any(test, target_os = "emscripten"))]
+#[cfg(any(test, web))]
 #[derive(Copy, Clone, Debug)]
 pub struct CanvasTouch {
     pub id: i32,
@@ -941,7 +941,7 @@ pub struct CanvasTouch {
     pub y: f64,
 }
 
-#[cfg(target_os = "emscripten")]
+#[cfg(web)]
 unsafe extern "C" {
     // Defined by `web/neko_touch.js` and linked via `--js-library`:
     // the browser's active touches on the canvas, indexed 0..count.
@@ -956,7 +956,7 @@ impl RawTouches {
     /// than raylib matters past 8 fingers: raylib stores only the first 8
     /// touches of each event, so a finger waiting beyond them stays out of
     /// its list until another touch event arrives.
-    #[cfg(target_os = "emscripten")]
+    #[cfg(web)]
     pub fn read(rl: &RaylibHandle) -> Self {
         // SAFETY: plain value calls into the JS library; indices stay
         // below the count read in the same synchronous frame.
@@ -972,7 +972,7 @@ impl RawTouches {
         Self::from_canvas(&canvas, rl.get_screen_width(), rl.get_screen_height())
     }
 
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(desktop)]
     pub fn read(rl: &RaylibHandle) -> Self {
         let len = (rl.get_touch_point_count() as usize).min(MAX_TOUCHES);
         let points = (0..len as u32)
@@ -991,7 +991,7 @@ impl RawTouches {
     /// Scales canvas-fraction touches to window pixels: the space raylib's
     /// `GetTouchPosition` reports (canvas CSS pixels × screen size / canvas
     /// CSS size), which the mouse letterbox inversion expects.
-    #[cfg(any(test, target_os = "emscripten"))]
+    #[cfg(any(test, web))]
     pub fn from_canvas(touches: &[CanvasTouch], screen_w: i32, screen_h: i32) -> Self {
         let points = touches
             .iter()

@@ -112,7 +112,7 @@ impl std::fmt::Display for GameId {
 /// pre-read `Config` (so the export path doesn't spin up its own
 /// throwaway Lua VM just for this one field) plus the bundle for
 /// the hash fallback. Native-only because export itself is.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 pub fn resolve_for_export(config: &crate::config::Config, name: &str, bundle: &Bundle) -> GameId {
     GameId::resolve(config.game_id.as_deref(), Some(name), Some(bundle))
 }
@@ -326,7 +326,7 @@ mod tests {
         assert!(gid.as_str().starts_with("com.nekomata.auto"));
     }
 
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(desktop)]
     mod export_path {
         use super::super::*;
         use std::fs;

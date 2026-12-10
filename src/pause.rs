@@ -76,7 +76,7 @@ pub enum PauseAction {
     FireMenuItem(usize),
     /// Native-only. Web hides the menu item (emscripten's main loop
     /// can't exit), so the variant is never constructed there.
-    #[cfg_attr(target_os = "emscripten", allow(dead_code))]
+    #[cfg_attr(web, allow(dead_code))]
     Quit,
 }
 
@@ -519,7 +519,7 @@ mod tests {
     fn item_reset_0() -> usize {
         item_reset(0)
     }
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(desktop)]
     fn item_quit_0() -> usize {
         item_quit(0)
     }

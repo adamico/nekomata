@@ -17,9 +17,9 @@ pub const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 /// current window icon. No-op on emscripten because the browser tab
 /// uses an HTML favicon, not an OS window icon.
 pub fn apply(rl: &mut RaylibHandle) {
-    #[cfg(target_os = "emscripten")]
+    #[cfg(web)]
     let _ = rl;
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(desktop)]
     match Image::load_image_from_mem(".png", ICON_PNG) {
         Ok(image) => apply_multires(rl, &image),
         Err(e) => crate::msg::err!("failed to decode icon.png: {e}"),
@@ -38,12 +38,12 @@ pub fn apply_from_sprites(
     index: u32,
     sprite_size: i32,
 ) {
-    #[cfg(target_os = "emscripten")]
+    #[cfg(web)]
     {
         let _ = (rl, sprites_bytes, index, sprite_size);
         return;
     }
-    #[cfg(not(target_os = "emscripten"))]
+    #[cfg(desktop)]
     {
         let Some(tile) = slice_sprite_tile(sprites_bytes, index, sprite_size) else {
             apply(rl);
@@ -58,7 +58,7 @@ pub fn apply_from_sprites(
 /// 16x16 source keep pixel art crisp at every size. macOS is excluded
 /// because Cocoa ignores per-window icons (see `apply_multires`), so
 /// the const would be dead code there.
-#[cfg(all(not(target_os = "emscripten"), not(target_os = "macos")))]
+#[cfg(all(desktop, not(target_os = "macos")))]
 const ICON_RES_PX: &[u32] = &[16, 32, 48, 64, 128, 256];
 
 /// GLFW copies the pixel data during `SetWindowIcons`, so the scaled
@@ -70,7 +70,7 @@ const ICON_RES_PX: &[u32] = &[16, 32, 48, 64, 128, 256];
 /// `.app` bundle's `Resources/AppIcon.icns` (generated at
 /// `nekomata export --target macos` time via `resolve_icns_for_export`)
 /// is the supported path on macOS.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 fn apply_multires(rl: &mut RaylibHandle, src: &Image) {
     #[cfg(target_os = "macos")]
     {
@@ -107,7 +107,7 @@ fn apply_multires(rl: &mut RaylibHandle, src: &Image) {
 /// region at the 1-based `index` (matches `gfx.spr` semantics: `1` =
 /// top-left cell, then row-major). Returns `None` on any failure so
 /// the caller can fall back to the default icon.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 fn slice_sprite_tile(sprites_bytes: &[u8], index: u32, sprite_size: i32) -> Option<Image> {
     if index < 1 || sprite_size < 1 {
         return None;
@@ -140,7 +140,7 @@ fn slice_sprite_tile(sprites_bytes: &[u8], index: u32, sprite_size: i32) -> Opti
 /// default. Takes a pre-read `Config` so the export path doesn't
 /// spin up its own throwaway Lua VM. `script_path` is still needed
 /// for the vfs that reads `sprites.png`.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 pub fn resolve_icns_for_export(
     config: &crate::config::Config,
     script_path: &std::path::Path,
@@ -154,7 +154,7 @@ pub fn resolve_icns_for_export(
 /// Tries to load the project's `config.icon` tile from
 /// `sprites.png`. Returns `None` (no error) when any step doesn't
 /// resolve, so the caller can fall through to the default.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 fn sprite_icon_source(
     config: &crate::config::Config,
     script_path: &std::path::Path,
@@ -174,7 +174,7 @@ fn sprite_icon_source(
 /// `get_image_data` normalizes whatever pixel format the source is
 /// in down to RGBA8888, so PNGs that decode as RGB or palette-
 /// indexed still produce correct icns entries.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 fn image_to_icns(src: &Image) -> std::io::Result<Vec<u8>> {
     let src_w = src.width() as u32;
     let src_h = src.height() as u32;
@@ -200,7 +200,7 @@ fn image_to_icns(src: &Image) -> std::io::Result<Vec<u8>> {
 /// Flattens a raylib `Image` into a `Vec<u8>` in RGBA8888 layout.
 /// `get_image_data` does the format conversion internally; we
 /// just need a contiguous byte buffer for `icns::Image::from_data`.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 fn image_to_rgba(img: &Image) -> Vec<u8> {
     let pixels = img.get_image_data();
     let mut out = Vec::with_capacity(pixels.len() * 4);
@@ -216,7 +216,7 @@ fn image_to_rgba(img: &Image) -> Vec<u8> {
 /// Nearest-neighbor scale of a packed RGBA byte buffer. Integer
 /// math so the destination grid samples line up exactly on the
 /// source grid for pixel-art-friendly upscaling.
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(desktop)]
 fn scale_nearest(src: &[u8], src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> Vec<u8> {
     let mut dst = vec![0u8; (dst_w * dst_h * 4) as usize];
     for y in 0..dst_h {
