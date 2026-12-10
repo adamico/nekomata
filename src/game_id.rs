@@ -65,6 +65,7 @@ impl GameId {
     /// `save::validate_game_id`. Used by tools / external surfaces
     /// that have an explicit id and want to either use it as-is or
     /// surface "no valid id", rather than fall back to a sentinel.
+    #[cfg(desktop)]
     pub fn try_from_explicit(id: &str) -> Option<Self> {
         validate_game_id(id).ok()?;
         Some(Self(id.to_string()))
@@ -86,6 +87,7 @@ impl GameId {
     /// The id is always restricted to filesystem-safe characters by the
     /// resolver, so the returned slice is always a usable filename
     /// component without further sanitization.
+    #[cfg(desktop)]
     pub fn short_name(&self) -> &str {
         let last = self.0.rsplit('.').next().unwrap_or("");
         if last.is_empty() || last == "unknown" {

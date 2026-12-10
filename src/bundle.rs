@@ -21,10 +21,14 @@
 //! back `bundle_size` bytes and parses the bundle.
 
 use std::collections::HashMap;
-use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Write};
+#[cfg(desktop)]
+use std::io::{Cursor, Seek, SeekFrom};
+#[cfg(not(android))]
 use std::path::Path;
 
 const BUNDLE_MAGIC: &[u8; 8] = b"NEKOMBND";
+#[cfg(desktop)]
 const EXE_MAGIC: &[u8; 8] = b"NEKOMEXE";
 const VERSION: u32 = 1;
 
@@ -34,10 +38,12 @@ pub struct Bundle {
 }
 
 impl Bundle {
+    #[cfg(desktop)]
     pub fn new() -> Self {
         Self::default()
     }
 
+    #[cfg(desktop)]
     pub fn insert(&mut self, name: impl Into<String>, data: Vec<u8>) {
         self.files.insert(name.into(), data);
     }
@@ -50,10 +56,12 @@ impl Bundle {
         self.files.keys().map(String::as_str)
     }
 
+    #[cfg(not(web))]
     pub fn file_count(&self) -> usize {
         self.files.len()
     }
 
+    #[cfg(not(web))]
     pub fn total_bytes(&self) -> usize {
         self.files.values().map(Vec::len).sum()
     }
@@ -114,6 +122,7 @@ impl Bundle {
     /// recognized `music/*` files, and the entire `data/` tree (any
     /// file shape, any depth) so `neko.read_json` / `neko.read_text`
     /// resolve identically in dev and exported builds.
+    #[cfg(desktop)]
     pub fn from_project(script_path: &Path) -> io::Result<Self> {
         let mut bundle = Self::new();
         bundle.insert("main.lua", std::fs::read(script_path)?);
@@ -252,6 +261,7 @@ impl Bundle {
 
     /// Copies `base` to `out` and appends this bundle + footer. On unix
     /// the output file is made executable.
+    #[cfg(desktop)]
     pub fn fuse(&self, base: &Path, out: &Path) -> io::Result<()> {
         std::fs::copy(base, out)?;
         let mut f = std::fs::OpenOptions::new().append(true).open(out)?;
@@ -275,12 +285,14 @@ impl Bundle {
     /// Loads a standalone bundle file from disk. Use this for shipping a
     /// game as a `.neko` data file (run with `nekomata run game.neko`),
     /// the counterpart to a fused exe.
+    #[cfg(not(android))]
     pub fn load_from_path(path: &Path) -> io::Result<Self> {
         let mut f = std::fs::File::open(path)?;
         Self::deserialize(&mut f)
     }
 
     /// Writes this bundle to a standalone file (no exe fusing).
+    #[cfg(desktop)]
     pub fn write_to_path(&self, path: &Path) -> io::Result<()> {
         let mut f = std::fs::File::create(path)?;
         self.serialize(&mut f)
@@ -288,6 +300,7 @@ impl Bundle {
 
     /// Checks the current executable for a fused bundle and loads it if
     /// present. Returns None if the exe isn't fused (normal Nekomata dev run).
+    #[cfg(desktop)]
     pub fn load_from_current_exe() -> Option<Self> {
         let exe = std::env::current_exe().ok()?;
         let mut f = std::fs::File::open(&exe).ok()?;
@@ -316,6 +329,7 @@ impl Bundle {
 /// Collects `(relative_path, full_path)` pairs for every `.lua` file
 /// under `root`. Relative paths use `/` separators on every platform so
 /// bundle keys round-trip across Windows and Unix.
+#[cfg(desktop)]
 fn walk_lua_files(root: &Path) -> Vec<(String, std::path::PathBuf)> {
     let mut out = Vec::new();
     crate::vfs::for_each_lua_file(root, |entry| {

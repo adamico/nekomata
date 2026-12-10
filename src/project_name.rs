@@ -39,6 +39,7 @@ impl ProjectName {
         &self.display
     }
 
+    #[cfg(desktop)]
     pub fn slug(&self) -> &str {
         &self.slug
     }

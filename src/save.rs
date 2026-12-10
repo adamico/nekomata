@@ -50,7 +50,9 @@ use mlua::{Lua, LuaSerdeExt, Value};
 #[cfg(not(web))]
 use std::path::PathBuf;
 
+#[cfg(not(web))]
 const SAVE_FILE: &str = "save.json";
+#[cfg(not(web))]
 const SAVE_FILE_TMP: &str = "save.json.tmp";
 
 /// Serializes a Lua value (typically a table) to a pretty-printed JSON

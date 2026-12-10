@@ -11,6 +11,7 @@ use sola_raylib::prelude::*;
 /// Default 16x16 PNG used when the game doesn't set `_config().icon`.
 /// Public so the export path can hand the same bytes to
 /// `png_to_icns` for the macOS bundle.
+#[cfg(desktop)]
 pub const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 
 /// Decodes the embedded default PNG and hands it to raylib as the

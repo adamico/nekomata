@@ -74,9 +74,10 @@ pub enum PauseAction {
     /// passed into `update` for the frame, which mirrors the
     /// session-side menu_items store.
     FireMenuItem(usize),
-    /// Native-only. Web hides the menu item (emscripten's main loop
-    /// can't exit), so the variant is never constructed there.
-    #[cfg_attr(web, allow(dead_code))]
+    /// Desktop-only. Web hides the menu item (emscripten's main loop
+    /// can't exit) and so does Android (the system closes apps), so the
+    /// variant is never constructed there.
+    #[cfg_attr(not(desktop), allow(dead_code))]
     Quit,
 }
 

@@ -4,11 +4,16 @@
 //! just the three asset types Nekomata knows about.
 
 use crate::bundle::Bundle;
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::collections::HashMap;
+// The filesystem backend's; Android only reads bundles.
 use std::time::SystemTime;
+#[cfg(not(android))]
+use std::{
+    cell::RefCell,
+    collections::HashSet,
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 
 pub trait VirtualFs {
     /// A name for the script used in Lua stack traces and error messages.
@@ -62,6 +67,7 @@ pub trait VirtualFs {
     /// Warns once per path: later calls for the same file return None.
     /// Always None for backends that are already case-exact (bundles) or
     /// that weren't asked to check (outside dev mode).
+    #[cfg(not(android))]
     fn take_case_warning(&self, _mod_name: &str) -> Option<String> {
         None
     }
@@ -146,6 +152,7 @@ pub trait VirtualFs {
 /// exclude meta files from both the bundle walk and the `require`
 /// searcher, so projects bootstrapped by `nekomata init` (which ships
 /// `meta/nekomata.lua`) don't accidentally ship or import their stubs.
+#[cfg(not(android))]
 pub(crate) fn is_meta_chunk(bytes: &[u8]) -> bool {
     // The marker, when present, is on the first non-blank line. Scan a
     // small prefix so we don't pay a UTF-8 conversion on whole files.
@@ -193,6 +200,7 @@ fn safe_image_name(name: &str) -> bool {
 }
 
 /// Stem of `p` when it is a `.png` file, the shape an image name takes.
+#[cfg(not(android))]
 fn png_stem(p: &Path) -> Option<&str> {
     if p.extension().and_then(|e| e.to_str()) != Some("png") {
         return None;
@@ -231,6 +239,7 @@ fn module_candidates(name: &str) -> Option<Vec<String>> {
 /// exported bundle is a case-sensitive map, so a require that only
 /// works because the dev filesystem ignores case will fail once
 /// exported (and on Linux).
+#[cfg(not(android))]
 fn on_disk_case(root: &Path, rel: &str) -> Option<String> {
     let mut dir = root.to_path_buf();
     let mut actual = Vec::new();
@@ -258,6 +267,7 @@ fn on_disk_case(root: &Path, rel: &str) -> Option<String> {
 /// dotfiles / dot-directories. Read errors are swallowed (best-effort
 /// walk) since the call sites (live-reload watcher, bundle exporter)
 /// don't want to abort on a transient permission blip.
+#[cfg(not(android))]
 pub(crate) fn for_each_lua_file<F: FnMut(&std::fs::DirEntry)>(root: &Path, mut visit: F) {
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
@@ -292,6 +302,7 @@ pub(crate) fn for_each_lua_file<F: FnMut(&std::fs::DirEntry)>(root: &Path, mut v
 /// dot-directories. Used by the `data/` bundler and the data mtime
 /// watcher, which want any file shape (json, txt, csv, ...) at any
 /// depth, with no extension filtering.
+#[cfg(not(android))]
 pub(crate) fn for_each_data_file<F: FnMut(&std::fs::DirEntry, &str)>(dir: &Path, mut visit: F) {
     let mut stack: Vec<(PathBuf, String)> = vec![(dir.to_path_buf(), String::new())];
     while let Some((current, prefix)) = stack.pop() {
@@ -326,6 +337,7 @@ pub(crate) fn for_each_data_file<F: FnMut(&std::fs::DirEntry, &str)>(dir: &Path,
 /// `meta/nekomata.lua` LSP stub `nekomata init` ships is excluded so editing
 /// it doesn't trigger a no-op reload (it's never executable per
 /// `is_meta_chunk`). Skip is name-specific, not directory-wide.
+#[cfg(not(android))]
 fn freshest_lua_mtime_under(root: &Path) -> Option<SystemTime> {
     let nekomata_meta_stub = Path::new("meta").join("nekomata.lua");
     let mut newest: Option<SystemTime> = None;
@@ -352,6 +364,7 @@ fn freshest_lua_mtime_under(root: &Path) -> Option<SystemTime> {
 /// `sfx/`. `script_filename` is the main Lua file inside `root` (None when
 /// the vfs is used purely for asset browsing, e.g. the tools window).
 #[derive(Clone)]
+#[cfg(not(android))]
 pub struct FsBacked {
     root: PathBuf,
     script_filename: Option<String>,
@@ -360,6 +373,7 @@ pub struct FsBacked {
     case_warned: Option<Rc<RefCell<HashSet<String>>>>,
 }
 
+#[cfg(not(android))]
 impl FsBacked {
     pub fn from_script_path(script_path: &Path) -> Self {
         // `Path::parent` of a bare filename like `main.lua` returns
@@ -381,6 +395,7 @@ impl FsBacked {
         }
     }
 
+    #[cfg(desktop)]
     pub fn from_project_dir(root: PathBuf) -> Self {
         Self {
             root,
@@ -435,6 +450,7 @@ impl FsBacked {
     }
 }
 
+#[cfg(not(android))]
 impl VirtualFs for FsBacked {
     fn script_name(&self) -> String {
         self.script_path()

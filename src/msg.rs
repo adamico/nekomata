@@ -28,16 +28,25 @@
 //! (truly pre-Win10), color output is suppressed and we fall back to
 //! the plain `[nekomata]` prefix path.
 
+#[cfg(not(android))]
 use std::io::IsTerminal;
+#[cfg(not(android))]
 use std::sync::OnceLock;
 
+#[cfg(not(android))]
 const PREFIX: &str = "[nekomata]";
 
+#[cfg(not(android))]
 const RESET: &str = "\x1b[0m";
+#[cfg(not(android))]
 const DIM: &str = "\x1b[2m";
+#[cfg(not(android))]
 const GREEN: &str = "\x1b[32m";
+#[cfg(not(android))]
 const YELLOW: &str = "\x1b[33m";
+#[cfg(not(android))]
 const RED: &str = "\x1b[31m";
+#[cfg(not(android))]
 const CYAN: &str = "\x1b[36m";
 
 /// True when `NEKOMATA_VERBOSE` is set in the environment. Gates `msg::dbg!`
@@ -47,6 +56,7 @@ pub fn dbg_enabled() -> bool {
     std::env::var_os("NEKOMATA_VERBOSE").is_some()
 }
 
+#[cfg(not(android))]
 fn no_color_env() -> bool {
     std::env::var_os("NO_COLOR").is_some()
 }
@@ -56,6 +66,7 @@ fn no_color_env() -> bool {
 /// the first time it's consulted, enabling VT processing for the current
 /// process. Elsewhere it's unconditionally true (every Unix terminal we
 /// care about handles ANSI without setup).
+#[cfg(not(android))]
 fn ansi_supported() -> bool {
     static SUPPORTED: OnceLock<bool> = OnceLock::new();
     *SUPPORTED.get_or_init(|| {
@@ -70,6 +81,7 @@ fn ansi_supported() -> bool {
     })
 }
 
+#[cfg(not(android))]
 fn color_stdout() -> bool {
     if cfg!(web) {
         return false;
@@ -77,6 +89,7 @@ fn color_stdout() -> bool {
     ansi_supported() && !no_color_env() && std::io::stdout().is_terminal()
 }
 
+#[cfg(not(android))]
 fn color_stderr() -> bool {
     if cfg!(web) {
         return false;

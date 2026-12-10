@@ -21,11 +21,6 @@
 //! The Android build (`cfg(android)`) has no [`main`] at all: its entry
 //! is the C `main` in `android/entry.rs`, which raylib's glue calls.
 
-// Android compiles out the CLI, dev mode and tools, which leaves helpers
-// only those reach (filesystem projects, live-reload checks, terminal
-// colors) unused there. Desktop builds still catch real dead code.
-#![cfg_attr(android, allow(dead_code))]
-
 #[cfg(any(android, all(test, unix)))]
 mod android;
 mod api;
