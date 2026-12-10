@@ -2033,10 +2033,7 @@ impl Boot {
         // registered against an `Rc<RefCell<MusicLibrary>>` that the
         // session also holds, so user calls flow through the same
         // library that the engine drives every frame.
-        let audio: Option<&'static RaylibAudio> = RaylibAudio::init_audio_device()
-            .map_err(|e| crate::msg::err!("audio init failed: {}", e))
-            .ok()
-            .map(|a| &*Box::leak(Box::new(a)));
+        let audio = audio_device();
 
         // Per-channel volumes are applied to the libraries below.
         // Master volume stays at raylib's default (1.0) so the channel
@@ -3781,6 +3778,24 @@ impl Session {
         );
         if let Some(ref err) = self.last_error {
             draw_error_overlay(&mut d, self.font, err, screen_w, screen_h);
+        }
+    }
+}
+
+/// The process's audio device, opened by the first session and kept open
+/// for the rest of the process. raylib allows one device per process, and
+/// a second session in the same process is normal on Android: when the
+/// system relaunches the activity, raylib's glue calls `main` again.
+fn audio_device() -> Option<&'static RaylibAudio> {
+    static AUDIO: std::sync::OnceLock<RaylibAudio> = std::sync::OnceLock::new();
+    if let Some(audio) = AUDIO.get() {
+        return Some(audio);
+    }
+    match RaylibAudio::init_audio_device() {
+        Ok(audio) => Some(AUDIO.get_or_init(|| audio)),
+        Err(e) => {
+            crate::msg::err!("audio init failed: {}", e);
+            None
         }
     }
 }

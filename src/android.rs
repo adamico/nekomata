@@ -8,8 +8,10 @@
 //! runs it through the same path fused mode uses.
 
 use crate::bundle::Bundle;
+use crate::crash_report::{CAUGHT_SIGNALS, REPORT_FILE, ReportFile, SIGNAL_LINE_MAX, signal_line};
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 /// Where export puts the bundle in the APK: `assets/game.neko`. The
 /// asset manager names it without the `assets/` prefix.
@@ -57,11 +59,19 @@ pub fn log(priority: LogPriority, message: &str) {
 /// The C `main` raylib's `android_main` calls once the native window
 /// exists. Returning ends the app. The glue's `argc` / `argv` carry
 /// nothing and are ignored.
+///
+/// The glue can call it more than once in one process: when the system
+/// relaunches the activity (a config change it can't absorb), the old
+/// `main` returns and a new one starts on a new thread. Everything here
+/// is safe to run again.
 #[unsafe(no_mangle)]
 pub extern "C" fn main(_argc: c_int, _argv: *mut *mut c_char) -> c_int {
     // The first breadcrumb: if it's missing from logcat, the library
     // never loaded (see the symbol audit in DEVELOPING.md).
     crate::msg::info!("boot: nekomata {} android", env!("CARGO_PKG_VERSION"));
+    install_crash_loggers();
+    arm_report();
+    crash_on_request();
     let result = load_bundle().and_then(|bundle| {
         crate::msg::info!(
             "bundle: {} file(s), {} bytes (from APK assets)",
@@ -70,12 +80,197 @@ pub extern "C" fn main(_argc: c_int, _argv: *mut *mut c_char) -> c_int {
         );
         crate::run_bundled(bundle, false)
     });
-    match result {
+    let code = match result {
         Ok(()) => 0,
         Err(e) => {
-            crate::msg::err!("{e}");
+            let text = e.to_string();
+            crate::msg::err!("{text}");
+            record(format!("{text}\n").as_bytes());
+            show_boot_error(&text);
             1
         }
+    };
+    disarm_report();
+    code
+}
+
+/// This boot's report file, shared with the panic hook and the signal
+/// handler. Null while no boot is armed (or the data folder is missing).
+static REPORT: AtomicPtr<ReportFile> = AtomicPtr::new(std::ptr::null_mut());
+
+/// Removes the last launch's `error.txt` and opens this boot's report.
+fn arm_report() {
+    let Some(dir) = data_path() else {
+        crate::msg::warn!("boot: no app data folder, crashes won't be saved to error.txt");
+        return;
+    };
+    crate::msg::info!("boot: data path = {}", dir.display());
+    match ReportFile::arm(&dir) {
+        Ok(report) => swap_report(Some(report)),
+        Err(e) => crate::msg::warn!("boot: can't open {}: {e}", dir.join(REPORT_FILE).display()),
+    }
+}
+
+/// Closes this boot's report; a clean run leaves no `error.txt`.
+fn disarm_report() {
+    swap_report(None);
+}
+
+fn swap_report(next: Option<ReportFile>) {
+    let next = next.map_or(std::ptr::null_mut(), |r| Box::into_raw(Box::new(r)));
+    let old = REPORT.swap(next, Ordering::AcqRel);
+    if !old.is_null() {
+        // SAFETY: every non-null value came from `Box::into_raw` above
+        // and the swap took it out of the slot. A signal handler that
+        // loaded it just before is a race we accept: the process is
+        // between boots and about to exit or start over.
+        unsafe { Box::from_raw(old) }.disarm();
+    }
+}
+
+/// Appends to this boot's `error.txt`, if a boot is armed.
+/// Async-signal-safe.
+fn record(text: &[u8]) {
+    let report = REPORT.load(Ordering::Acquire);
+    if !report.is_null() {
+        // SAFETY: the slot only holds live boxes (see `swap_report`).
+        unsafe { &*report }.record(text);
+    }
+}
+
+unsafe extern "C" {
+    // libc (bionic).
+    fn signal(sig: c_int, handler: usize) -> usize;
+    fn raise(sig: c_int) -> c_int;
+    fn __system_property_get(name: *const c_char, value: *mut c_char) -> c_int;
+}
+
+/// `SIG_DFL` for `signal`.
+const SIG_DFL: usize = 0;
+
+/// Installs the panic hook and the fatal-signal logger, once per process.
+fn install_crash_loggers() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            let text = format!("panic: {info}");
+            log(LogPriority::Error, &text);
+            record(format!("{text}\n").as_bytes());
+            prev(info);
+        }));
+        for sig in CAUGHT_SIGNALS {
+            // SAFETY: `on_fatal_signal` is an `extern "C" fn(c_int)`,
+            // the handler type `signal` expects.
+            unsafe {
+                signal(sig, on_fatal_signal as extern "C" fn(c_int) as usize);
+            }
+        }
+    });
+}
+
+/// Writes the signal to `error.txt`, then lets it kill the process as
+/// it would have, so the tombstone and the system crash dialog still
+/// happen. Async-signal-safe: no allocation, no locks, no formatting.
+extern "C" fn on_fatal_signal(sig: c_int) {
+    let mut buf = [0u8; SIGNAL_LINE_MAX];
+    let n = signal_line(sig, &mut buf);
+    record(&buf[..n]);
+    // SAFETY: restoring the default action and re-raising are both
+    // async-signal-safe.
+    unsafe {
+        signal(sig, SIG_DFL);
+        raise(sig);
+    }
+}
+
+/// Crashes on purpose when the `debug.nekomata.crash` system property
+/// asks for it, so the crash reports can be checked on a device:
+/// `adb shell setprop debug.nekomata.crash panic` (or `segv`). Only adb
+/// can set `debug.*` properties.
+fn crash_on_request() {
+    let mut value = [0 as c_char; 92]; // PROP_VALUE_MAX
+    // SAFETY: the name is NUL-terminated and `value` has PROP_VALUE_MAX bytes.
+    let len =
+        unsafe { __system_property_get(c"debug.nekomata.crash".as_ptr(), value.as_mut_ptr()) };
+    if len <= 0 {
+        return;
+    }
+    // SAFETY: the call NUL-terminates what it wrote.
+    let value = unsafe { std::ffi::CStr::from_ptr(value.as_ptr()) };
+    match value.to_bytes() {
+        b"panic" => panic!("forced by debug.nekomata.crash"),
+        // A real fault, not `raise(SIGSEGV)`: ART's signal chain swallows
+        // a raised SIGSEGV once the handler resets it, while a real fault
+        // faults again and dies the way a native crash does.
+        // SAFETY: none; this crashes the process on purpose.
+        b"segv" => unsafe {
+            std::ptr::without_provenance_mut::<u8>(16).write_volatile(1);
+        },
+        _ => {}
+    }
+}
+
+/// How long a boot error stays on screen.
+const BOOT_ERROR_SECONDS: f64 = 12.0;
+
+/// Shows a boot error the engine survived (no bundle, a corrupt one,
+/// a script that won't load) on screen, so a player without adb sees
+/// why the game didn't start. Ends after [`BOOT_ERROR_SECONDS`] or when
+/// the activity closes.
+fn show_boot_error(text: &str) {
+    use sola_raylib::ffi;
+    let color = |r, g, b| ffi::Color { r, g, b, a: 255 };
+    // SAFETY: raylib's C API on the thread the glue runs `main` on. The
+    // session's window (if it got that far) was closed when it dropped.
+    unsafe {
+        if !ffi::IsWindowReady() {
+            // The size is advisory: Android fills the activity.
+            ffi::InitWindow(640, 480, c"nekomata".as_ptr());
+        }
+        if !ffi::IsWindowReady() {
+            return;
+        }
+        ffi::SetTargetFPS(30);
+        let (w, h) = (ffi::GetScreenWidth(), ffi::GetScreenHeight());
+        let size = (w.min(h) / 24).max(10);
+        let margin = size;
+        let char_w = ffi::MeasureText(c"M".as_ptr(), size).max(1) + size / 10;
+        let cols = ((w - 2 * margin) / char_w).max(8) as usize;
+        let max_lines = ((h - 2 * margin) / (size + size / 2) - 3).max(1) as usize;
+        let lines: Vec<CString> = crate::crash_report::boot_error_lines(text, cols, max_lines)
+            .into_iter()
+            .filter_map(|l| CString::new(l).ok())
+            .collect();
+        let start = ffi::GetTime();
+        while !ffi::WindowShouldClose() && ffi::GetTime() - start < BOOT_ERROR_SECONDS {
+            ffi::BeginDrawing();
+            ffi::ClearBackground(color(16, 16, 24));
+            let step = size + size / 2;
+            let mut y = margin;
+            ffi::DrawText(
+                c"The game couldn't start".as_ptr(),
+                margin,
+                y,
+                size,
+                color(255, 80, 80),
+            );
+            y += step * 2;
+            for line in &lines {
+                ffi::DrawText(line.as_ptr(), margin, y, size, color(230, 230, 230));
+                y += step;
+            }
+            y += step;
+            ffi::DrawText(
+                c"Also saved to the app's files/error.txt".as_ptr(),
+                margin,
+                y,
+                size,
+                color(140, 140, 160),
+            );
+            ffi::EndDrawing();
+        }
+        ffi::CloseWindow();
     }
 }
 
