@@ -9,6 +9,7 @@ use sola_raylib::prelude::*;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
 /// Per-sfx voice pool size. Overflow steals round-robin.
@@ -512,13 +513,82 @@ impl<'a> SfxLibrary<'a> {
     }
 }
 
+/// How often the music feeder thread refills the playing stream. Well
+/// under raylib's stream buffer length, like a 60 Hz main loop was.
+#[cfg(desktop)]
+const MUSIC_FEED_INTERVAL: std::time::Duration = std::time::Duration::from_millis(10);
+
+/// A copy of the playing track's raylib handle, for whoever refills it.
+/// `ffi::Music` holds raw pointers, so it isn't `Send` on its own.
+struct FedTrack(sola_raylib::ffi::Music);
+
+// SAFETY: a `FedTrack` is only used while holding its `MusicFeed` mutex,
+// and `MusicLibrary` clears the slot (under that mutex) before the
+// `Music` it copies is stopped by another track or unloaded.
+unsafe impl Send for FedTrack {}
+
+/// The track to refill, shared between `MusicLibrary` and the feeder
+/// thread. The mutex also serializes every raylib call on a track:
+/// raylib's own audio lock doesn't cover `StopMusicStream`, which rewinds
+/// the decoder that `UpdateMusicStream` reads.
+type MusicFeed = Arc<Mutex<Option<FedTrack>>>;
+
+fn lock_feed(feed: &MusicFeed) -> MutexGuard<'_, Option<FedTrack>> {
+    feed.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Refills `feed`'s track, if any. Cheap when nothing is playing or the
+/// track is paused (raylib returns early).
+fn refill(feed: &MusicFeed) {
+    if let Some(track) = lock_feed(feed).as_ref() {
+        unsafe { sola_raylib::ffi::UpdateMusicStream(track.0) }
+    }
+}
+
+/// Starts the thread that refills `feed` every `MUSIC_FEED_INTERVAL`,
+/// so music keeps playing when the main loop stalls: a compositor
+/// throttles a hidden window's vsync to one frame a second (issue #45),
+/// and the stream would run dry between frames. It holds only a weak
+/// reference and exits once the library that owns `feed` is dropped.
+/// Desktop only. Web has no threads. Android relies on music starving
+/// while the app is off screen (`android::background`), so there the
+/// main loop refills.
+#[cfg(desktop)]
+fn spawn_feeder(feed: &MusicFeed) -> Option<std::thread::JoinHandle<()>> {
+    let weak = Arc::downgrade(feed);
+    let spawned = std::thread::Builder::new()
+        .name("nekomata-music".into())
+        .spawn(move || {
+            while let Some(feed) = weak.upgrade() {
+                refill(&feed);
+                drop(feed);
+                std::thread::sleep(MUSIC_FEED_INTERVAL);
+            }
+        });
+    match spawned {
+        Ok(handle) => Some(handle),
+        Err(e) => {
+            crate::msg::err!("music feeder thread failed to start, refilling per frame: {e}");
+            None
+        }
+    }
+}
+
 /// Owns the loaded music streams and tracks which one (if any) is
-/// currently playing. raylib's music streams are decoded incrementally,
-/// so `update` MUST run every frame to refill the audio buffer — the
-/// session loop calls it from `frame()`. Lifetime is tied to
-/// `RaylibAudio`.
+/// currently playing. raylib's music streams are decoded incrementally
+/// and need refilling every few milliseconds. A feeder thread does that
+/// off the main loop on desktop (`spawn_feeder`); on web and Android,
+/// or if the thread can't start, the session loop calls `update` every
+/// frame instead. Lifetime
+/// is tied to `RaylibAudio`.
 pub struct MusicLibrary<'a> {
     tracks: HashMap<String, Music<'a>>,
+    /// The playing track, as the feeder sees it. Every method that calls
+    /// into raylib on a track holds this lock.
+    feed: MusicFeed,
+    /// True when a feeder thread refills `feed`, so `update` has nothing
+    /// to do.
+    fed_by_thread: bool,
     manifest: HashMap<String, SystemTime>,
     /// Stem of the track that's currently playing, if any. Used by
     /// `update` to know which stream to refill, and by `play` / `loop_`
@@ -543,6 +613,8 @@ impl<'a> MusicLibrary<'a> {
     pub fn empty() -> Self {
         Self {
             tracks: HashMap::new(),
+            feed: MusicFeed::default(),
+            fed_by_thread: false,
             manifest: HashMap::new(),
             current: None,
             volume: 1.0,
@@ -577,8 +649,15 @@ impl<'a> MusicLibrary<'a> {
                 Err(e) => crate::msg::err!("failed to load music '{stem}.{ext}': {e}"),
             }
         }
+        let feed = MusicFeed::default();
+        #[cfg(desktop)]
+        let fed_by_thread = !tracks.is_empty() && spawn_feeder(&feed).is_some();
+        #[cfg(not(desktop))]
+        let fed_by_thread = false;
         Self {
             tracks,
+            feed,
+            fed_by_thread,
             manifest: vfs.music_manifest(),
             current: None,
             volume: 1.0,
@@ -598,7 +677,8 @@ impl<'a> MusicLibrary<'a> {
             return false;
         }
         // Drop current first so the underlying Music value unloads
-        // cleanly before we replace the library.
+        // cleanly before we replace the library. Dropping the old
+        // library clears its feed before its tracks unload.
         self.current = None;
         let prior = self.volume;
         *self = Self::load(audio, vfs);
@@ -635,6 +715,8 @@ impl<'a> MusicLibrary<'a> {
         self.game_volume = volume.clamp(0.0, 1.0);
         self.game_pitch = pitch.max(0.01);
         self.game_pan = pan.clamp(-1.0, 1.0);
+        let feed = Arc::clone(&self.feed);
+        let _fed = lock_feed(&feed);
         self.apply_to_current();
     }
 
@@ -644,6 +726,7 @@ impl<'a> MusicLibrary<'a> {
         self.game_pan = 0.0;
     }
 
+    /// Caller holds the feed lock.
     fn apply_to_current(&mut self) {
         let Some(name) = self.current.as_deref() else {
             return;
@@ -659,6 +742,7 @@ impl<'a> MusicLibrary<'a> {
     /// Pauses current track.
     /// No current track and unknown names silently no-op, matching `sfx.play`.
     pub fn pause(&mut self) {
+        let _fed = lock_feed(&self.feed);
         let Some(name) = self.current.as_deref() else {
             return;
         };
@@ -670,6 +754,7 @@ impl<'a> MusicLibrary<'a> {
     /// Resumes current track.
     /// No current track and unknown names silently no-op, matching `sfx.play`.
     pub fn resume(&mut self) {
+        let _fed = lock_feed(&self.feed);
         let Some(name) = self.current.as_deref() else {
             return;
         };
@@ -691,8 +776,11 @@ impl<'a> MusicLibrary<'a> {
         if !self.tracks.contains_key(name) {
             return;
         }
+        let feed = Arc::clone(&self.feed);
+        let mut fed = lock_feed(&feed);
         // Stop whatever was playing — even if it's the same track
         // the user is asking to (re)start.
+        *fed = None;
         if let Some(current) = self.current.take()
             && let Some(track) = self.tracks.get(&current)
         {
@@ -706,6 +794,8 @@ impl<'a> MusicLibrary<'a> {
         // sola-raylib's `Music` derefs to `ffi::Music` via `AsMut`.
         track.as_mut().looping = looping;
         track.play_stream();
+        // Copied after `looping` is set: raylib reads it from the copy.
+        *fed = Some(FedTrack(*track.as_ref()));
         self.current = Some(name.to_string());
         // Apply game modulators to the freshly-started track. For
         // plain play / loop_ these were just reset to identity; for
@@ -714,6 +804,8 @@ impl<'a> MusicLibrary<'a> {
     }
 
     pub fn stop(&mut self) {
+        let mut fed = lock_feed(&self.feed);
+        *fed = None;
         if let Some(current) = self.current.take()
             && let Some(track) = self.tracks.get(&current)
         {
@@ -721,17 +813,14 @@ impl<'a> MusicLibrary<'a> {
         }
     }
 
-    /// Drives the active stream's audio buffer. raylib needs this
-    /// every frame or playback drops out; cheap no-op when nothing's
-    /// playing.
+    /// Refills the active stream from the main loop, for when no
+    /// feeder thread does (web, Android, or the thread failed to
+    /// start). raylib needs this every frame there or playback drops
+    /// out; a no-op when the thread feeds or nothing's playing.
     pub fn update(&mut self) {
-        let Some(name) = self.current.as_deref() else {
-            return;
-        };
-        let Some(track) = self.tracks.get_mut(name) else {
-            return;
-        };
-        track.update_stream();
+        if !self.fed_by_thread {
+            refill(&self.feed);
+        }
     }
 
     pub fn len(&self) -> usize {
@@ -757,6 +846,7 @@ impl<'a> MusicLibrary<'a> {
     /// it. Combines with any game-side `mutate` modulator on the
     /// currently playing track: effective volume = user × game.
     pub fn set_volume(&mut self, v: f32) {
+        let _fed = lock_feed(&self.feed);
         let v = v.clamp(0.0, 1.0);
         self.volume = v;
         // Apply user volume to all tracks (idle ones get the bare
@@ -770,6 +860,14 @@ impl<'a> MusicLibrary<'a> {
             };
             track.set_volume(v * scale);
         }
+    }
+}
+
+impl Drop for MusicLibrary<'_> {
+    /// Clears the feed before `tracks` unload, waiting out any refill
+    /// in flight, so the feeder never touches an unloaded stream.
+    fn drop(&mut self) {
+        *lock_feed(&self.feed) = None;
     }
 }
 
@@ -810,6 +908,18 @@ mod tests {
 
     fn as_voices(f: &[FakeVoice]) -> impl Iterator<Item = &dyn Voice> + Clone {
         f.iter().map(|v| v as &dyn Voice)
+    }
+
+    /// The feeder holds only a weak reference, so dropping the library
+    /// that owns the feed ends the thread instead of leaking one per
+    /// music hot reload.
+    #[cfg(desktop)]
+    #[test]
+    fn music_feeder_exits_once_its_feed_is_dropped() {
+        let feed = MusicFeed::default();
+        let handle = spawn_feeder(&feed).expect("feeder thread starts");
+        drop(feed);
+        handle.join().expect("feeder thread exits cleanly");
     }
 
     #[test]
