@@ -5,6 +5,23 @@ Release history for nekomata, generated from Conventional Commits by
 Pre-fork history (upstream usagi releases through 1.1.0-dev) lives in
 `git log` and the upstream repository.
 
+## [1.3.1] - 2026-12-10
+
+### Added
+
+- **android:** pause audio off screen and show the touch overlay from the start
+
+### Fixed
+
+- **android:** keep one game instance per process
+- **audio:** retry starting the audio device when it opens but doesn't start
+
+### Chores
+
+- **examples:** make the synth examples playable on a touch screen
+- **android:** find the SDK in Android Studio's default folder
+- **release:** release through PRs and refuse a foreign release tag
+
 ## [1.3.0] - 2026-12-10
 
 ### Added

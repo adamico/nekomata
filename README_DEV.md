@@ -29,7 +29,7 @@ Windows), and adds it to `PATH`.
 Manual download:
 [GitHub Releases](https://github.com/nekomata-engine/nekomata/releases/latest)
 
-Latest release: **v1.3.0**.
+Latest release: **v1.3.1**.
 
 [View the changelog.](https://github.com/nekomata-engine/nekomata/blob/main/CHANGELOG.md)
 
