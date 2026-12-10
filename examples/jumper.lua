@@ -124,7 +124,10 @@ local function coin_on(p)
 end
 
 function _config()
-  return { name = "Jumper -- synth sfx in gameplay" }
+  return {
+    name = "Jumper -- synth sfx in gameplay",
+    touch_buttons = { input.LEFT, input.RIGHT, input.BTN1 },
+  }
 end
 
 function _init()

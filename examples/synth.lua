@@ -29,6 +29,20 @@ local function note_name(midi)
   return NOTE_NAMES[(midi % 12) + 1] .. tostring(math.floor(midi / 12) - 1)
 end
 
+function _config()
+  return {
+    touch_buttons = {
+      input.LEFT,
+      input.RIGHT,
+      input.UP,
+      input.DOWN,
+      input.BTN1,
+      input.BTN2,
+      input.BTN3,
+    },
+  }
+end
+
 function _init()
   State = {
     cursor_row = 1,
