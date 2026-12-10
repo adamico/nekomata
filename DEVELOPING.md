@@ -118,6 +118,9 @@ locally on port 3535. Needs emscripten on PATH; run
 `./scripts/setup_emscripten.sh` once to install it on Fedora.
 `brew install emscripten` works on macOS.
 
+`just build-android` builds `libnekomata.so` for Android and audits it. It
+needs the NDK; see [Android Build Notes](#android-build-notes).
+
 See `justfile` for the full list of recipes.
 
 ## Developing
@@ -210,7 +213,8 @@ used with `notetris`.
 Runs on every push to `main` and every pull request. Jobs:
 
 - `changes`: decides whether the build jobs need to run. A change that only
-  touches `docs/**` or top-level `*.md` files skips `check` and `web`.
+  touches `docs/**` or top-level `*.md` files skips `check`, `web` and
+  `android`.
   `README_DEV.md` and `THIRD_PARTY_LICENSES.md` are compiled into the binary,
   so changing them runs everything.
 - `changelog`: checks `CHANGELOG.md` against a fresh `git-cliff` run. Always
@@ -221,6 +225,8 @@ Runs on every push to `main` and every pull request. Jobs:
   Uploads the binary as an artifact.
 - `web`: builds the emscripten wasm runtime. Uploads `nekomata.js` and
   `nekomata.wasm`.
+- `android`: tests the symbol audit script, then builds `libnekomata.so` for
+  arm64-v8a with NDK r27d and audits it. Skipped by the same filter as `web`.
 - `ci-ok` (check name `ci ok`): passes when every other job succeeded or was
   skipped. It is the only status check the `main` ruleset requires, because
   skipped matrix jobs never report their per-OS names.
@@ -498,6 +504,89 @@ until the user clicks. It does three things on click:
 moment the runtime initializes; the click handler drives it instead. The bundle
 URL defaults to `game.neko` (relative to the page); set
 `window.NEKOMATA_BUNDLE_URL` before loading `nekomata.js` to override.
+
+## Android Build Notes
+
+Android loads the engine as a shared library, `libnekomata.so`, from a
+NativeActivity (ADR 0009). There is no binary and no CLI on Android:
+`src/android.rs` exports the C `main` that raylib's glue calls, reads the
+game's bundle from the APK's `assets/game.neko`, and runs it. Every
+desktop-only module (CLI, export, templates, tools, capture, live reload)
+is compiled out.
+
+### Toolchain
+
+- **Android NDK r27d.** Install it with Android Studio's SDK Manager, or
+  unzip `android-ndk-r27d-<host>.zip` from
+  <https://developer.android.com/ndk/downloads>. Point the build at it with
+  `ANDROID_NDK_HOME`, or set `ANDROID_HOME` (or `ANDROID_SDK_ROOT`) and keep
+  the NDK under `$ANDROID_HOME/ndk/<version>`, where the newest wins:
+
+  ```sh
+  export ANDROID_NDK_HOME=~/Android/Sdk/ndk/android-ndk-r27d
+  ```
+
+  Linux and macOS hosts only. The scripts use the NDK's
+  `<triple>28-clang` wrappers as linker and C compiler, so no
+  `.cargo/config.toml` edit is needed.
+- **Rust targets:**
+
+  ```sh
+  rustup target add aarch64-linux-android x86_64-linux-android
+  ```
+
+- **cmake** (raylib's C build) and **libclang** (bindgen), the same as the
+  desktop and web builds need.
+
+Then `just build-android` builds both ABIs into
+`target/android/<abi>/libnekomata.so` and audits each.
+`just build-android arm64-v8a` builds one; `--debug` makes a debug build.
+
+### What the build fixes, and why
+
+- **minSdk 28.** Rust's std calls bionic functions that only exist from
+  API 28 (`getrandom` among them), and bionic resolves every symbol when
+  the library loads, so a library built for a lower level fails to load
+  anywhere. `ANDROID_API_LEVEL` overrides it; don't.
+- **ABIs: arm64-v8a** (phones) and **x86_64** (the emulator). 32-bit armv7 is
+  not built.
+- **16 KB pages** and **static libc++.** `.cargo/config.toml` links with
+  `-Wl,-z,max-page-size=16384` so the library loads on devices with 16 KB
+  memory pages, and with `-static-libstdc++` because `libc++_shared.so`
+  isn't on the device. A `RUSTFLAGS` in your environment replaces those
+  flags; the audit catches the page size.
+- **A cdylib on request.** `Cargo.toml` lists only `rlib`; the script builds
+  the `.so` with `cargo rustc --lib --crate-type cdylib` (ADR 0009).
+- **The `ANativeActivity_onCreate` forwarder.** The NDK glue inside raylib's
+  static archive defines it, but a Rust cdylib hides every symbol that comes
+  from a static archive. sola-raylib compiles the glue's copy as
+  `__sola_anative_activity_on_create`, and `android.rs` exports the real name
+  and forwards to it.
+- **Logs go to logcat**, tag `nekomata`: `adb logcat -s nekomata`.
+  stdout and stderr go nowhere on Android, so `msg::info!` and friends write
+  through `__android_log_write` there. raylib logs under the tag `raylib`.
+
+### The symbol audit
+
+`scripts/android_symbol_audit.sh <lib.so> <abi>` runs after every build, in
+`just build-android` and in CI. A library that imports a symbol the device
+lacks fails at load, and the player sees "app has stopped" with nothing from
+us in logcat. The audit turns that into a build failure. It fails when:
+
+- a needed library (`DT_NEEDED`) isn't a system library at API 28;
+- a non-weak undefined symbol isn't exported by those libraries' API 28
+  stubs in the NDK (catching anything newer than minSdk);
+- `main` or `ANativeActivity_onCreate` isn't exported;
+- any GLFW symbol is defined or imported (the desktop backend leaked in);
+- a LOAD segment is aligned below 16 KB.
+
+`just test-android-audit` (`scripts/test_android_symbol_audit.sh`) checks the
+audit itself against tiny libraries built with the NDK, one per failure
+above plus a clean one. Run it after changing the audit.
+
+If the audit flags a symbol after a sola-raylib bump, the fork's glue
+probably references something it doesn't define. Fix the fork rather than
+weakening the audit.
 
 ## Porting from upstream usagi and rlyrvra/usagi
 
