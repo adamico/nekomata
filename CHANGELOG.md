@@ -5,6 +5,12 @@ Release history for nekomata, generated from Conventional Commits by
 Pre-fork history (upstream usagi releases through 1.1.0-dev) lives in
 `git log` and the upstream repository.
 
+## [1.3.3] - 2026-12-10
+
+### Fixed
+
+- **deps:** vendor apk to drop zip 0.6 and rsa 0.7
+
 ## [1.3.2] - 2026-12-10
 
 ### Fixed
