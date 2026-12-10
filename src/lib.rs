@@ -21,7 +21,7 @@
 //! The Android build (`cfg(android)`) has no [`main`] at all: its entry
 //! is the C `main` in `android/entry.rs`, which raylib's glue calls.
 
-#[cfg(any(android, all(test, unix)))]
+#[cfg(any(android, desktop))]
 mod android;
 mod api;
 mod assets;

@@ -2,13 +2,14 @@
 //! per-ABI `libnekomata.so` files and the game's bundle into an APK,
 //! in-process with the `apk` crate (no Java, Gradle or aapt2).
 
+use crate::android::apk_layout::{self, ASSETS_DIR, BUNDLE_ASSET, FRAMEWORK_JAR, LIB_NAME};
 use crate::bundle::Bundle;
 use crate::config::Orientation;
 use crate::{Error, Result};
 use std::path::{Path, PathBuf};
 
-/// The ABIs an Android export packs, when the template has them:
-/// phones, then emulators.
+/// The ABIs an Android template ships and an export packs: phones, then
+/// emulators. `scripts/android_env.sh` lists the same.
 pub const ABIS: [apk::Target; 2] = [apk::Target::Arm64V8a, apk::Target::X86_64];
 
 /// Prefix for a game id with a single segment, matching `game_id`'s own
@@ -99,9 +100,6 @@ pub const MIN_SDK: u32 = 28;
 /// `apk` crate can read.
 const TARGET_SDK: u32 = 30;
 
-/// The library the NativeActivity loads: `lib/<abi>/libnekomata.so`.
-const LIB_NAME: &str = "nekomata";
-
 /// The binary manifest's source: one NativeActivity (no DEX) that loads
 /// `libnekomata.so` and is the launcher entry.
 pub fn manifest(spec: &ManifestSpec) -> apk::AndroidManifest {
@@ -155,20 +153,15 @@ pub struct Template {
 }
 
 impl Template {
-    /// Checks the template in `dir` before anything is written: at least
-    /// one ABI library, each an ELF file, and a framework jar the `apk`
-    /// crate can read. Paths are exact, not searched for, because every
-    /// ABI's library has the same file name.
+    /// Checks the template in `dir` before anything is written: the
+    /// files [`Template::find`] wants, each library an ELF file, and a
+    /// framework jar the `apk` crate can read.
     pub fn locate(dir: &Path) -> Result<Self> {
-        let mut libs = Vec::new();
-        for target in ABIS {
-            let rel = lib_rel_path(target);
-            let path = dir.join(&rel);
-            if !path.exists() {
-                continue;
-            }
+        let template = Self::find(dir)?;
+        for (target, path) in &template.libs {
+            let rel = lib_rel_path(*target);
             let mut magic = [0u8; 4];
-            std::fs::File::open(&path)
+            std::fs::File::open(path)
                 .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut magic))
                 .map_err(|e| Error::Cli(format!("reading template {rel}: {e}")))?;
             if magic != *b"\x7fELF" {
@@ -176,7 +169,21 @@ impl Template {
                     "template {rel} is not an ELF shared library"
                 )));
             }
-            libs.push((target, path));
+        }
+        check_framework_jar(&template.framework_jar)?;
+        Ok(template)
+    }
+
+    /// Finds the template's files in `dir` without reading them, which
+    /// is all the template cache checks. Paths are exact, not searched
+    /// for, because every ABI's library has the same file name.
+    pub fn find(dir: &Path) -> Result<Self> {
+        let mut libs = Vec::new();
+        for target in ABIS {
+            let path = dir.join(lib_rel_path(target));
+            if path.is_file() {
+                libs.push((target, path));
+            }
         }
         if libs.is_empty() {
             let wanted: Vec<String> = ABIS.iter().map(|t| lib_rel_path(*t)).collect();
@@ -188,7 +195,13 @@ impl Template {
             )));
         }
         let framework_jar = dir.join(FRAMEWORK_JAR);
-        check_framework_jar(&framework_jar)?;
+        if !framework_jar.is_file() {
+            return Err(Error::Cli(format!(
+                "template {FRAMEWORK_JAR} is missing from the Android template at {}; \
+                 it must be the API 34 android.jar (SDK platforms/android-34/android.jar)",
+                dir.display()
+            )));
+        }
         Ok(Self {
             libs,
             framework_jar,
@@ -196,13 +209,9 @@ impl Template {
     }
 }
 
-/// Where the template keeps the framework jar `add_res` compiles the
-/// manifest against.
-const FRAMEWORK_JAR: &str = "framework/android.jar";
-
 /// The library's path inside the template, and inside the APK.
 fn lib_rel_path(target: apk::Target) -> String {
-    format!("lib/{}/lib{LIB_NAME}.so", target.android_abi())
+    apk_layout::lib_path(target.android_abi())
 }
 
 /// Fails unless `jar` is a zip whose `resources.arsc` the `apk` crate
@@ -229,10 +238,6 @@ fn check_framework_jar(jar: &Path) -> Result<()> {
         .map_err(|e| unusable(format!("resources.arsc: {e}")))?;
     Ok(())
 }
-
-/// Where the runtime reads the bundle (`src/android.rs`), as an APK path.
-const BUNDLE_ENTRY_DIR: &str = "assets";
-const BUNDLE_FILE: &str = "game.neko";
 
 /// Writes `out_path`: the compiled `manifest`, the launcher icon
 /// `icon_png` (a square PNG of at least 512 px) scaled to each density
@@ -265,8 +270,8 @@ pub fn write_apk(
     let stage =
         tempfile::tempdir().map_err(|e| Error::Cli(format!("creating APK stage dir: {e}")))?;
     bundle
-        .write_to_path(&stage.path().join(BUNDLE_FILE))
-        .map_err(|e| Error::Cli(format!("staging {BUNDLE_FILE}: {e}")))?;
+        .write_to_path(&stage.path().join(BUNDLE_ASSET))
+        .map_err(|e| Error::Cli(format!("staging {BUNDLE_ASSET}: {e}")))?;
     crate::export::write_license_notices(stage.path())?;
     // `add_res` reads the icon from a path, outside the assets stage.
     let icon_dir =
@@ -290,8 +295,8 @@ pub fn write_apk(
         apk.add_lib(*target, lib)
             .map_err(|e| fail(&format!("adding {}", lib_rel_path(*target)), &e))?;
     }
-    apk.add_directory(stage.path(), Path::new(BUNDLE_ENTRY_DIR))
-        .map_err(|e| fail(&format!("adding {BUNDLE_ENTRY_DIR}/{BUNDLE_FILE}"), &e))?;
+    apk.add_directory(stage.path(), Path::new(ASSETS_DIR))
+        .map_err(|e| fail(&format!("adding {ASSETS_DIR}/{BUNDLE_ASSET}"), &e))?;
     apk.finish(signer).map_err(|e| fail("signing", &e))?;
     Ok(())
 }
@@ -565,6 +570,12 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn export_packs_phone_and_emulator_abis() {
+        let abis: Vec<&str> = ABIS.iter().map(|t| t.android_abi()).collect();
+        assert_eq!(abis, ["arm64-v8a", "x86_64"]);
+    }
+
+    #[test]
     fn template_without_libraries_fails_clearly() {
         let dir = tempdir().unwrap();
         write_template(dir.path(), &[], None);
@@ -578,6 +589,8 @@ pub(crate) mod tests {
         let dir = tempdir().unwrap();
         write_template(dir.path(), &["x86_64"], None);
         std::fs::write(dir.path().join("lib/x86_64/libnekomata.so"), b"not a lib").unwrap();
+        std::fs::create_dir_all(dir.path().join("framework")).unwrap();
+        std::fs::write(dir.path().join("framework/android.jar"), b"not a jar").unwrap();
         let err = locate_err(dir.path());
         assert!(err.contains("lib/x86_64/libnekomata.so"), "{err}");
         assert!(err.contains("not an ELF"), "{err}");

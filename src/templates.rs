@@ -471,25 +471,7 @@ pub fn locate(dir: &Path, target: Target) -> Result<Runtime> {
 /// name search can't tell the libraries apart. Only checks the files are
 /// there; `android_export::Template::locate` validates their contents.
 fn locate_android(dir: &Path) -> Result<Runtime> {
-    let has_lib = crate::android_export::ABIS.iter().any(|abi| {
-        dir.join("lib")
-            .join(abi.android_abi())
-            .join("libnekomata.so")
-            .is_file()
-    });
-    if !has_lib {
-        return Err(Error::Cli(format!(
-            "no lib/<abi>/libnekomata.so in the Android template at {}",
-            dir.display()
-        )));
-    }
-    if !dir.join("framework/android.jar").is_file() {
-        return Err(Error::Cli(format!(
-            "framework/android.jar missing from the Android template at {}",
-            dir.display()
-        )));
-    }
-    Ok(Runtime::Android)
+    crate::android_export::Template::find(dir).map(|_| Runtime::Android)
 }
 
 enum ArchiveKind {

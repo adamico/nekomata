@@ -7,15 +7,12 @@
 //! `main` reads the game's bundle from the APK's `assets/game.neko` and
 //! runs it through the same path fused mode uses.
 
+use super::apk_layout::BUNDLE_ASSET;
 use super::crash_report::{CAUGHT_SIGNALS, REPORT_FILE, ReportFile, SIGNAL_LINE_MAX, signal_line};
 use crate::bundle::Bundle;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicPtr, Ordering};
-
-/// Where export puts the bundle in the APK: `assets/game.neko`. The
-/// asset manager names it without the `assets/` prefix.
-const BUNDLE_ASSET: &str = "game.neko";
 
 /// `AASSET_MODE_STREAMING` from `android/asset_manager.h`.
 const AASSET_MODE_STREAMING: c_int = 2;
