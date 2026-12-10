@@ -5,6 +5,8 @@
 //! - linux / macos: tar.gz with `nekomata` at root
 //! - windows: zip with `nekomata.exe`
 //! - wasm: tar.gz with `nekomata.js`, `nekomata.wasm`, `shell.html`
+//! - android: tar.gz with `lib/<abi>/libnekomata.so` and
+//!   `framework/android.jar` at root (`scripts/build_android.sh`'s layout)
 //!
 //! `find_file` walks the extraction tree so the layout doesn't have to
 //! be flat.
@@ -22,6 +24,10 @@ pub enum Target {
     Macos,
     Windows,
     Wasm,
+    /// The Android runtime: one `libnekomata.so` per ABI plus the API 34
+    /// framework jar. Not in `ALL`: it becomes an APK, not a fused zip
+    /// (`export::export_android`).
+    Android,
 }
 
 impl Target {
@@ -45,6 +51,7 @@ impl Target {
             // for distribution. Release filename and runtime files keep
             // "wasm" (see `platform_str`).
             Target::Wasm => "web",
+            Target::Android => "android",
         }
     }
 
@@ -63,6 +70,7 @@ impl Target {
             Target::Macos => "macos",
             Target::Windows => "windows-x86_64",
             Target::Wasm => "wasm",
+            Target::Android => "android",
         }
     }
 
@@ -141,6 +149,33 @@ pub fn cache_templates_root() -> Result<PathBuf> {
     Ok(cache_dir()?.join("templates"))
 }
 
+/// One extracted template in the cache: `templates/<version>/<target>/`.
+#[derive(Debug)]
+pub struct CachedTemplate {
+    pub version: String,
+    pub target: String,
+    pub bytes: u64,
+}
+
+/// Every cached template under `root`, sorted by version then target.
+/// A missing `root` is an empty cache.
+pub fn cached_templates(root: &Path) -> Result<Vec<CachedTemplate>> {
+    let mut out = Vec::new();
+    if !root.exists() {
+        return Ok(out);
+    }
+    for ver_entry in read_subdirs(root)? {
+        for tgt_entry in read_subdirs(&ver_entry.path())? {
+            out.push(CachedTemplate {
+                version: ver_entry.file_name().to_string_lossy().into_owned(),
+                target: tgt_entry.file_name().to_string_lossy().into_owned(),
+                bytes: dir_size(&tgt_entry.path())?,
+            });
+        }
+    }
+    Ok(out)
+}
+
 /// Prints `<version> <target> <bytes>` for every cached template entry.
 /// Used by `nekomata templates list`.
 pub fn list_cache(root: &Path) -> Result<()> {
@@ -148,24 +183,16 @@ pub fn list_cache(root: &Path) -> Result<()> {
         crate::msg::info!("no templates cached at {}", root.display());
         return Ok(());
     }
-    let mut total: u64 = 0;
-    let mut count = 0;
-    for ver_entry in read_subdirs(root)? {
-        let version = ver_entry.file_name();
-        for tgt_entry in read_subdirs(&ver_entry.path())? {
-            let target = tgt_entry.file_name();
-            let bytes = dir_size(&tgt_entry.path())?;
-            total += bytes;
-            count += 1;
-            println!(
-                "{:<20} {:<10} {:>10} bytes",
-                version.to_string_lossy(),
-                target.to_string_lossy(),
-                bytes,
-            );
-        }
+    let entries = cached_templates(root)?;
+    for t in &entries {
+        println!("{:<20} {:<10} {:>10} bytes", t.version, t.target, t.bytes);
     }
-    crate::msg::info!("{count} cached, {total} bytes total at {}", root.display());
+    let total: u64 = entries.iter().map(|t| t.bytes).sum();
+    crate::msg::info!(
+        "{} cached, {total} bytes total at {}",
+        entries.len(),
+        root.display()
+    );
     Ok(())
 }
 
@@ -211,6 +238,39 @@ fn dir_size(dir: &Path) -> Result<u64> {
         }
     }
     Ok(total)
+}
+
+/// Where auto-fetched templates come from and are kept: the cache root
+/// (`templates/` is created under it), the release base URL and the
+/// engine version to fetch.
+#[derive(Debug, Clone)]
+pub struct Source {
+    pub cache_root: PathBuf,
+    pub base_url: String,
+    pub version: String,
+}
+
+impl Source {
+    /// This engine's release: the per-OS cache, `NEKOMATA_TEMPLATE_BASE`
+    /// (or GitHub Releases) and the running binary's version.
+    pub fn release() -> Result<Self> {
+        Ok(Self {
+            cache_root: cache_dir()?,
+            base_url: template_base(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
+        })
+    }
+
+    /// `ensure_cached` for this source.
+    pub fn ensure_cached(&self, target: Target, no_cache: bool) -> Result<PathBuf> {
+        ensure_cached(
+            &self.cache_root,
+            &self.base_url,
+            &self.version,
+            target,
+            no_cache,
+        )
+    }
 }
 
 /// Returns a cached, extracted template directory for `(version, target)`,
@@ -262,6 +322,10 @@ pub enum Runtime {
         wasm: PathBuf,
         html: PathBuf,
     },
+    /// Android target: the template root holds `lib/<abi>/libnekomata.so`
+    /// and `framework/android.jar`, which `android_export::Template::locate`
+    /// reads in full.
+    Android,
 }
 
 /// Hard ceiling on a single archive download. Real binaries are a few
@@ -399,7 +463,33 @@ pub fn locate(dir: &Path, target: Target) -> Result<Runtime> {
                 })?;
             Ok(Runtime::Web { js, wasm, html })
         }
+        Target::Android => locate_android(dir),
     }
+}
+
+/// Exact paths, unlike `find_file`: the ABI is the directory name, so a
+/// name search can't tell the libraries apart. Only checks the files are
+/// there; `android_export::Template::locate` validates their contents.
+fn locate_android(dir: &Path) -> Result<Runtime> {
+    let has_lib = crate::android_export::ABIS.iter().any(|abi| {
+        dir.join("lib")
+            .join(abi.android_abi())
+            .join("libnekomata.so")
+            .is_file()
+    });
+    if !has_lib {
+        return Err(Error::Cli(format!(
+            "no lib/<abi>/libnekomata.so in the Android template at {}",
+            dir.display()
+        )));
+    }
+    if !dir.join("framework/android.jar").is_file() {
+        return Err(Error::Cli(format!(
+            "framework/android.jar missing from the Android template at {}",
+            dir.display()
+        )));
+    }
+    Ok(Runtime::Android)
 }
 
 enum ArchiveKind {
@@ -473,7 +563,7 @@ fn find_file(dir: &Path, name: &str) -> Result<PathBuf> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
@@ -482,7 +572,7 @@ mod tests {
     /// Spins up an HTTP/1.1 server on 127.0.0.1 that handles each
     /// request with the next response in `responses`. Returns the
     /// `http://...` base URL.
-    fn canned_server(responses: Vec<(&'static str, Vec<u8>)>) -> String {
+    pub(crate) fn canned_server(responses: Vec<(&'static str, Vec<u8>)>) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
@@ -504,7 +594,7 @@ mod tests {
         format!("http://127.0.0.1:{port}/")
     }
 
-    fn sha256_hex(bytes: &[u8]) -> String {
+    pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
         use sha2::{Digest, Sha256};
         Sha256::digest(bytes)
             .iter()
@@ -542,7 +632,7 @@ mod tests {
     }
 
     /// Build a tar.gz in-memory from `(name, contents)` pairs.
-    fn make_tar_gz(files: &[(&str, &[u8])]) -> Vec<u8> {
+    pub(crate) fn make_tar_gz(files: &[(&str, &[u8])]) -> Vec<u8> {
         let buf = Vec::new();
         let gz = flate2::write::GzEncoder::new(buf, flate2::Compression::fast());
         let mut tar = tar::Builder::new(gz);
@@ -794,6 +884,15 @@ mod tests {
     }
 
     #[test]
+    fn android_template_url_names_the_android_tarball() {
+        let url = template_url("https://example.com", "1.4.0", Target::Android);
+        assert_eq!(
+            url,
+            "https://example.com/v1.4.0/nekomata-1.4.0-android.tar.gz"
+        );
+    }
+
+    #[test]
     fn macos_template_url_is_universal_from_1_3_0() {
         let url = template_url("https://example.com", "1.3.0", Target::Macos);
         assert_eq!(
@@ -891,6 +990,105 @@ mod tests {
             }
             _ => panic!("expected Cli error"),
         }
+    }
+
+    fn android_template_tarball() -> Vec<u8> {
+        make_tar_gz(&[
+            ("lib/arm64-v8a/libnekomata.so", b"\x7fELF arm64"),
+            ("lib/x86_64/libnekomata.so", b"\x7fELF x86_64"),
+            ("framework/android.jar", b"PK jar"),
+        ])
+    }
+
+    #[test]
+    fn ensure_cached_fetches_verifies_and_caches_the_android_template() {
+        let payload = android_template_tarball();
+        let sidecar = format!("{}  nekomata-1.4.0-android.tar.gz\n", sha256_hex(&payload));
+        let base_url = canned_server(vec![("200 OK", payload), ("200 OK", sidecar.into_bytes())]);
+        let cache = tempdir().unwrap();
+        let dir = ensure_cached(
+            cache.path(),
+            base_url.trim_end_matches('/'),
+            "1.4.0",
+            Target::Android,
+            false,
+        )
+        .unwrap();
+        assert_eq!(dir, cache.path().join("templates/1.4.0/android"));
+        assert!(dir.join("lib/arm64-v8a/libnekomata.so").is_file());
+        assert!(dir.join("framework/android.jar").is_file());
+        assert!(matches!(
+            locate(&dir, Target::Android).unwrap(),
+            Runtime::Android
+        ));
+        // Warm: a dead base proves the second call stays offline.
+        let again = ensure_cached(
+            cache.path(),
+            "http://127.0.0.1:1",
+            "1.4.0",
+            Target::Android,
+            false,
+        )
+        .unwrap();
+        assert_eq!(again, dir);
+    }
+
+    #[test]
+    fn ensure_cached_rejects_an_android_template_that_fails_its_sha256() {
+        let payload = android_template_tarball();
+        let sidecar = format!("{}  x\n", "0".repeat(64));
+        let base_url = canned_server(vec![("200 OK", payload), ("200 OK", sidecar.into_bytes())]);
+        let cache = tempdir().unwrap();
+        let err = ensure_cached(
+            cache.path(),
+            base_url.trim_end_matches('/'),
+            "1.4.0",
+            Target::Android,
+            false,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("mismatch"), "got: {err}");
+        assert!(!cache.path().join("templates/1.4.0/android").exists());
+    }
+
+    #[test]
+    fn templates_list_and_clear_cover_a_cached_android_template() {
+        let payload = android_template_tarball();
+        let sidecar = format!("{}  x\n", sha256_hex(&payload));
+        let base_url = canned_server(vec![("200 OK", payload), ("200 OK", sidecar.into_bytes())]);
+        let cache = tempdir().unwrap();
+        ensure_cached(
+            cache.path(),
+            base_url.trim_end_matches('/'),
+            "1.4.0",
+            Target::Android,
+            false,
+        )
+        .unwrap();
+        let root = cache.path().join("templates");
+        let listed = cached_templates(&root).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].version, "1.4.0");
+        assert_eq!(listed[0].target, "android");
+        // 10 + 11 bytes of libraries and a 6-byte jar.
+        assert_eq!(listed[0].bytes, 27);
+        clear_cache(&root).unwrap();
+        assert!(cached_templates(&root).unwrap().is_empty());
+    }
+
+    #[test]
+    fn locate_android_needs_a_library_and_the_framework_jar() {
+        let dir = tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("framework")).unwrap();
+        std::fs::write(dir.path().join("framework/android.jar"), b"PK").unwrap();
+        let err = locate(dir.path(), Target::Android).unwrap_err();
+        assert!(err.to_string().contains("libnekomata.so"), "got: {err}");
+
+        let dir = tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("lib/x86_64")).unwrap();
+        std::fs::write(dir.path().join("lib/x86_64/libnekomata.so"), b"\x7fELF").unwrap();
+        let err = locate(dir.path(), Target::Android).unwrap_err();
+        assert!(err.to_string().contains("android.jar"), "got: {err}");
     }
 
     #[test]

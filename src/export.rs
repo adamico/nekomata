@@ -105,7 +105,9 @@ pub fn run(
                 None
             }
         };
+    let template_source = templates::Source::release()?;
     let opts = Opts {
+        template_source: &template_source,
         template_path,
         template_url,
         no_cache,
@@ -122,7 +124,13 @@ pub fn run(
         .unwrap_or_else(|| default_output_path(&project_name, target));
 
     match target {
-        ExportTarget::All => export_all(&bundle, &project_name, &out_path, &opts),
+        ExportTarget::All => export_all(
+            &bundle,
+            &project_name,
+            &out_path,
+            &opts,
+            &templates::Target::ALL,
+        ),
         ExportTarget::Bundle => write_bundle(&bundle, &out_path),
         ExportTarget::Linux
         | ExportTarget::LinuxAarch64
@@ -146,6 +154,8 @@ pub fn run(
 /// Inputs that flow from the CLI into per-target export steps. Grouped
 /// to keep call sites readable as the option set grows.
 struct Opts<'a> {
+    /// Cache, base URL and version for auto-fetched templates.
+    template_source: &'a templates::Source,
     template_path: Option<&'a str>,
     template_url: Option<&'a str>,
     no_cache: bool,
@@ -164,9 +174,10 @@ struct Opts<'a> {
     resolution: crate::config::Resolution,
 }
 
-/// Builds every cross-platform zip plus the portable `.neko` bundle.
-/// The host target fuses against the running binary (offline); the
-/// others come from the cache, downloading on first use.
+/// Builds a zip for each of `zip_targets` (every published platform in
+/// production), the Android APK, and the portable `.neko` bundle. The
+/// host target fuses against the running binary (offline); the others
+/// come from the cache, downloading on first use.
 ///
 /// Per-target failures are logged and the loop keeps going. The common
 /// case for this is a dev checkout exporting at a version that hasn't
@@ -178,12 +189,14 @@ fn export_all(
     project_name: &crate::project_name::ProjectName,
     out_dir: &Path,
     opts: &Opts,
+    zip_targets: &[templates::Target],
 ) -> Result<()> {
     std::fs::create_dir_all(out_dir)
         .map_err(|e| Error::Cli(format!("creating export dir {}: {e}", out_dir.display())))?;
     // --target all walks every platform via the cache; per-target archive
     // overrides don't apply.
     let inner = Opts {
+        template_source: opts.template_source,
         template_path: None,
         template_url: None,
         no_cache: opts.no_cache,
@@ -195,7 +208,7 @@ fn export_all(
     let slug = project_name.slug();
     let mut succeeded = 0;
     let mut last_err: Option<Error> = None;
-    for target in templates::Target::ALL {
+    for &target in zip_targets {
         let zip = out_dir.join(format!("{slug}-{}.zip", target.as_str()));
         match export_one_target(bundle, project_name, target, &inner, &zip) {
             Ok(()) => succeeded += 1,
@@ -203,6 +216,16 @@ fn export_all(
                 crate::msg::warn!("skipping {target:?}: {e}");
                 last_err = Some(e);
             }
+        }
+    }
+    // Android is an APK rather than a fused zip, and has no host
+    // shortcut: it always comes from the cached template.
+    let apk = out_dir.join(format!("{slug}-android.apk"));
+    match export_android(bundle, project_name, &inner, &apk) {
+        Ok(()) => succeeded += 1,
+        Err(e) => {
+            crate::msg::warn!("skipping Android: {e}");
+            last_err = Some(e);
         }
     }
     // On hosts outside the published set (FreeBSD, Windows on ARM, ...),
@@ -263,21 +286,14 @@ fn export_one_target(
     if templates::Target::host() == Some(target) {
         return export_from_host_exe(bundle, project_name, target, opts, out_path);
     }
-    let cache_root = templates::cache_dir()?;
-    let base = templates::template_base();
-    let runtime_dir = templates::ensure_cached(
-        &cache_root,
-        &base,
-        env!("CARGO_PKG_VERSION"),
-        target,
-        opts.no_cache,
-    )?;
+    let runtime_dir = opts.template_source.ensure_cached(target, opts.no_cache)?;
     export_from_runtime_dir(bundle, project_name, &runtime_dir, target, opts, out_path)
 }
 
 /// Writes a debug-signed APK. The Android runtime template comes from
-/// `--template-path` (a directory as-is, or an archive to extract) or
-/// `--template-url`; templates aren't published or auto-fetched yet.
+/// `--template-path` (a directory as-is, or an archive to extract),
+/// `--template-url`, or the cache (fetched and verified on first use,
+/// like the other targets).
 fn export_android(
     bundle: &Bundle,
     project_name: &crate::project_name::ProjectName,
@@ -310,14 +326,9 @@ fn export_android(
             templates::extract(&archive, &dir)?;
             dir
         }
-        (None, None) => {
-            return Err(Error::Cli(
-                "--target android needs a runtime template: pass --template-path \
-                 (build one with `just build-android`, which assembles \
-                 target/android-template) or --template-url"
-                    .into(),
-            ));
-        }
+        (None, None) => opts
+            .template_source
+            .ensure_cached(templates::Target::Android, opts.no_cache)?,
     };
     let template = crate::android_export::Template::locate(&template_dir)?;
     let package = crate::android_export::package_name(opts.bundle_id)?;
@@ -438,6 +449,11 @@ fn export_from_runtime_dir(
             bundle
                 .write_to_path(&stage.path().join("game.neko"))
                 .map_err(|e| Error::Cli(format!("staging game.neko: {e}")))?;
+        }
+        templates::Runtime::Android => {
+            return Err(Error::Cli(
+                "an Android template builds an APK, not a zip (use --target android)".into(),
+            ));
         }
     }
     package_stage(stage.path(), out_path)?;
@@ -1127,8 +1143,9 @@ mod tests {
         );
     }
 
-    fn test_opts() -> Opts<'static> {
+    fn test_opts(template_source: &templates::Source) -> Opts<'_> {
         Opts {
+            template_source,
             template_path: None,
             template_url: None,
             no_cache: false,
@@ -1177,7 +1194,9 @@ mod tests {
         bundle.insert("main.lua", b"function _draw() end".to_vec());
         let name = crate::project_name::ProjectName::resolve(Some("License Test"), None);
         let out = dir.path().join("out.zip");
-        export_from_runtime_dir(&bundle, &name, &runtime, target, &test_opts(), &out).unwrap();
+        let source = offline_source(&dir.path().join("cache"));
+        export_from_runtime_dir(&bundle, &name, &runtime, target, &test_opts(&source), &out)
+            .unwrap();
         dir
     }
 
@@ -1202,5 +1221,109 @@ mod tests {
         let out = dir.path().join("out.zip");
         assert_licenses_in(&out);
         assert_licenses_under(&out, "License Test.app/Contents/Resources/LICENSES");
+    }
+
+    /// Templates from an empty cache under `cache` and a base URL that
+    /// refuses connections, so any download fails.
+    fn offline_source(cache: &Path) -> templates::Source {
+        templates::Source {
+            cache_root: cache.to_path_buf(),
+            base_url: "http://127.0.0.1:1".into(),
+            version: "9.9.9".into(),
+        }
+    }
+
+    fn hello_bundle() -> Bundle {
+        let mut bundle = Bundle::new();
+        bundle.insert("main.lua", b"function _draw() end".to_vec());
+        bundle
+    }
+
+    /// A cached Android template for `version`, with the SDK's API 34 jar.
+    fn cache_android_template(cache: &Path, version: &str, jar: &Path) {
+        let dir = cache.join("templates").join(version).join("android");
+        std::fs::create_dir_all(dir.join("lib/x86_64")).unwrap();
+        std::fs::write(dir.join("lib/x86_64/libnekomata.so"), b"\x7fELF fake").unwrap();
+        std::fs::create_dir_all(dir.join("framework")).unwrap();
+        std::fs::copy(jar, dir.join("framework/android.jar")).unwrap();
+    }
+
+    fn cache_web_template(cache: &Path, version: &str) {
+        let dir = cache.join("templates").join(version).join("web");
+        std::fs::create_dir_all(&dir).unwrap();
+        for f in ["nekomata.js", "nekomata.wasm", "shell.html"] {
+            std::fs::write(dir.join(f), b"fake runtime").unwrap();
+        }
+    }
+
+    #[test]
+    fn android_export_fetches_verifies_and_caches_its_template() {
+        let Some(jar) = crate::android_export::tests::sdk_android_jar() else {
+            eprintln!("skipped: no API 34 android.jar (set ANDROID_HOME)");
+            return;
+        };
+        use templates::tests::{canned_server, make_tar_gz, sha256_hex};
+        let jar_bytes = std::fs::read(&jar).unwrap();
+        let payload = make_tar_gz(&[
+            ("lib/x86_64/libnekomata.so", b"\x7fELF fake"),
+            ("framework/android.jar", &jar_bytes),
+        ]);
+        let sidecar = format!("{}  nekomata-1.4.0-android.tar.gz\n", sha256_hex(&payload));
+        let base_url = canned_server(vec![("200 OK", payload), ("200 OK", sidecar.into_bytes())]);
+        let dir = tempdir().unwrap();
+        let source = templates::Source {
+            cache_root: dir.path().join("cache"),
+            base_url: base_url.trim_end_matches('/').into(),
+            version: "1.4.0".into(),
+        };
+        let name = crate::project_name::ProjectName::resolve(Some("Hello"), None);
+        let out = dir.path().join("hello.apk");
+        export_android(&hello_bundle(), &name, &test_opts(&source), &out).unwrap();
+        assert!(out.is_file());
+        let cached = dir.path().join("cache/templates/1.4.0/android");
+        assert!(cached.join("framework/android.jar").is_file());
+
+        // Warm cache: the server is gone, and the export still works.
+        let offline = templates::Source {
+            base_url: "http://127.0.0.1:1".into(),
+            ..source
+        };
+        let again = dir.path().join("again.apk");
+        export_android(&hello_bundle(), &name, &test_opts(&offline), &again).unwrap();
+        assert!(again.is_file());
+    }
+
+    #[test]
+    fn plain_export_includes_android_when_its_template_is_cached() {
+        let Some(jar) = crate::android_export::tests::sdk_android_jar() else {
+            eprintln!("skipped: no API 34 android.jar (set ANDROID_HOME)");
+            return;
+        };
+        let dir = tempdir().unwrap();
+        let cache = dir.path().join("cache");
+        cache_web_template(&cache, "9.9.9");
+        cache_android_template(&cache, "9.9.9", &jar);
+        let source = offline_source(&cache);
+        let name = crate::project_name::ProjectName::resolve(Some("Hello"), None);
+        let out = dir.path().join("export");
+        let zips = [templates::Target::Wasm];
+        export_all(&hello_bundle(), &name, &out, &test_opts(&source), &zips).unwrap();
+        assert!(out.join("hello-web.zip").is_file());
+        assert!(out.join("hello-android.apk").is_file());
+    }
+
+    #[test]
+    fn plain_export_without_an_android_template_still_exports_the_rest() {
+        let dir = tempdir().unwrap();
+        let cache = dir.path().join("cache");
+        cache_web_template(&cache, "9.9.9");
+        let source = offline_source(&cache);
+        let name = crate::project_name::ProjectName::resolve(Some("Hello"), None);
+        let out = dir.path().join("export");
+        let zips = [templates::Target::Wasm];
+        export_all(&hello_bundle(), &name, &out, &test_opts(&source), &zips).unwrap();
+        assert!(out.join("hello-web.zip").is_file());
+        assert!(out.join("hello.neko").is_file());
+        assert!(!out.join("hello-android.apk").exists());
     }
 }
