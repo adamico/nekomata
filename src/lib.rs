@@ -35,6 +35,8 @@ mod bundle;
 #[cfg(not(android))]
 mod cli;
 mod config;
+#[cfg(any(android, all(test, unix)))]
+mod crash_report;
 mod debug;
 mod diag;
 mod effect;

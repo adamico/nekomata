@@ -636,6 +636,58 @@ The host tests that compile a manifest need the API 34 jar: they look under
 `$ANDROID_HOME`, `$ANDROID_SDK_ROOT` and `~/Android/Sdk`, and skip without
 it.
 
+### Android logs and crash reports
+
+Every engine message goes to logcat under the `nekomata` tag:
+
+```sh
+adb logcat -s nekomata
+```
+
+A boot prints `boot: nekomata <version> android`, `boot: data path = …`,
+`bundle: …` and `boot: session ready, entering frame loop`. If the first
+line is missing, the library never loaded.
+
+A failed launch also leaves `error.txt` in the app's data folder
+(`/data/data/<package>/files/`), which survives the crash so the reason
+can be read after the fact:
+
+- a Rust panic writes `panic: <message and location>`;
+- a native crash (SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL) appends
+  `nekomata crash: signal <n> <NAME>`, then dies as it would have (tombstone
+  and the system's "keeps stopping" dialog still happen). A panic is
+  followed by its abort line;
+- a boot error the engine survives (missing or corrupt bundle, a game that
+  fails to load) writes its reason and also shows it on screen for 12
+  seconds, which is what a player without adb sees.
+
+Exported APKs aren't debuggable, so `adb shell run-as <package>` can't reach
+the file and a stock phone can't read it without root. On an emulator image
+that allows `adb root` (not the Google Play ones):
+
+```sh
+adb root
+adb shell cat /data/data/<package>/files/error.txt
+```
+
+On a phone, use logcat instead: panics and boot errors are logged under
+`nekomata`, and the system logs a native crash's tombstone under `DEBUG`
+(`adb logcat -s nekomata DEBUG`).
+
+A clean launch removes the last launch's `error.txt`. While a boot runs, the
+report is kept open as `files/error.txt.pending` and only renamed to
+`error.txt` when something is written to it, so the async-signal-safe handler
+has a file to write to without creating one.
+
+To check the reports on a device, ask the next launch to crash
+(`debug.*` properties are settable from adb only):
+
+```sh
+adb shell setprop debug.nekomata.crash panic   # or: segv
+adb shell am start -n <package>/android.app.NativeActivity
+adb shell setprop debug.nekomata.crash ''      # back to normal
+```
+
 ## Porting from upstream usagi and rlyrvra/usagi
 
 nekomata picks changes from two sources by porting, not merging (ADR 0007):
