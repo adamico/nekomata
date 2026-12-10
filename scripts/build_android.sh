@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Build libnekomata.so for Android and audit it. Usage:
 #
-#   scripts/build_android.sh [--debug] [abi...]
+#   scripts/build_android.sh [--debug] [--crash-test] [abi...]
 #
 # ABIs default to every shipped one (arm64-v8a x86_64). Release unless
-# --debug. Each library lands in target/android/<abi>/libnekomata.so, is
-# checked by scripts/android_symbol_audit.sh, and goes into the export
-# template target/android-template/. See DEVELOPING.md "Android Build Notes".
+# --debug. --crash-test adds the debug.nekomata.crash trigger (the
+# android-crash-test feature); never ship such a library. Each library
+# lands in target/android/<abi>/libnekomata.so, is checked by
+# scripts/android_symbol_audit.sh, and goes into the export template
+# target/android-template/. See DEVELOPING.md "Android Build Notes".
 #
 # The library is built as a cdylib with `cargo rustc`, because Cargo.toml
 # lists only `rlib` (ADR 0009). The linker and C compilers are the NDK's
@@ -20,12 +22,14 @@ root="$(cd "$here/.." && pwd)"
 source "$here/android_env.sh"
 
 profile=release
+features=()
 abis=()
 for arg in "$@"; do
   case "$arg" in
     --debug) profile=debug ;;
+    --crash-test) features=(--features android-crash-test) ;;
     -h | --help)
-      sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *) abis+=("$arg") ;;
@@ -59,7 +63,7 @@ for abi in "${abis[@]}"; do
     "CC_${lower}=$clang" \
     "CXX_${lower}=${clang}++" \
     "AR_${lower}=$ANDROID_LLVM/bin/llvm-ar" \
-    cargo rustc --lib --crate-type cdylib --target "$target" "${release[@]}"
+    cargo rustc --lib --crate-type cdylib --target "$target" "${release[@]}" "${features[@]}"
 
   out="target/android/$abi"
   mkdir -p "$out"

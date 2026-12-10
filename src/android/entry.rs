@@ -12,6 +12,7 @@ use super::crash_report::{CAUGHT_SIGNALS, REPORT_FILE, ReportFile, SIGNAL_LINE_M
 use crate::bundle::Bundle;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
 /// `AASSET_MODE_STREAMING` from `android/asset_manager.h`.
@@ -68,6 +69,7 @@ pub extern "C" fn main(_argc: c_int, _argv: *mut *mut c_char) -> c_int {
     crate::msg::info!("boot: nekomata {} android", env!("CARGO_PKG_VERSION"));
     install_crash_loggers();
     arm_report();
+    #[cfg(feature = "android-crash-test")]
     crash_on_request();
     let result = load_bundle().and_then(|bundle| {
         crate::msg::info!(
@@ -135,15 +137,14 @@ fn record(text: &[u8]) {
     }
 }
 
-unsafe extern "C" {
-    // libc (bionic).
-    fn signal(sig: c_int, handler: usize) -> usize;
-    fn raise(sig: c_int) -> c_int;
-    fn __system_property_get(name: *const c_char, value: *mut c_char) -> c_int;
-}
+/// The handler each caught signal had before ours (bionic installs
+/// debuggerd's at startup), in [`CAUGHT_SIGNALS`] order. Set once, before
+/// ours goes in, and only read after.
+static PREVIOUS_ACTIONS: [OnceLock<libc::sigaction>; CAUGHT_SIGNALS.len()] =
+    [const { OnceLock::new() }; CAUGHT_SIGNALS.len()];
 
-/// `SIG_DFL` for `signal`.
-const SIG_DFL: usize = 0;
+/// A three-argument (`SA_SIGINFO`) signal handler.
+type SigInfoHandler = extern "C" fn(c_int, *mut libc::siginfo_t, *mut c_void);
 
 /// Installs the panic hook and the fatal-signal logger, once per process.
 fn install_crash_loggers() {
@@ -156,40 +157,76 @@ fn install_crash_loggers() {
             record(format!("{text}\n").as_bytes());
             prev(info);
         }));
-        for sig in CAUGHT_SIGNALS {
-            // SAFETY: `on_fatal_signal` is an `extern "C" fn(c_int)`,
-            // the handler type `signal` expects.
+        for (i, &(sig, _)) in CAUGHT_SIGNALS.iter().enumerate() {
+            // SAFETY: plain sigaction calls on zeroed-then-filled structs.
+            // The previous action is saved before ours goes in, so the
+            // handler never finds its slot empty.
             unsafe {
-                signal(sig, on_fatal_signal as extern "C" fn(c_int) as usize);
+                let mut previous: libc::sigaction = std::mem::zeroed();
+                if libc::sigaction(sig, std::ptr::null(), &mut previous) != 0 {
+                    crate::msg::warn!("boot: can't read the handler for signal {sig}");
+                    continue;
+                }
+                let _ = PREVIOUS_ACTIONS[i].set(previous);
+                let mut ours: libc::sigaction = std::mem::zeroed();
+                ours.sa_sigaction = on_fatal_signal as SigInfoHandler as libc::sighandler_t;
+                ours.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
+                libc::sigemptyset(&mut ours.sa_mask);
+                if libc::sigaction(sig, &ours, std::ptr::null_mut()) != 0 {
+                    crate::msg::warn!("boot: can't catch signal {sig}");
+                }
             }
         }
     });
 }
 
-/// Writes the signal to `error.txt`, then lets it kill the process as
-/// it would have, so the tombstone and the system crash dialog still
-/// happen. Async-signal-safe: no allocation, no locks, no formatting.
-extern "C" fn on_fatal_signal(sig: c_int) {
+/// Writes the signal to `error.txt`, then hands it to the handler that
+/// was there before (debuggerd's), so the tombstone, the crash dump in
+/// logcat and the system crash dialog still happen. Without one it
+/// restores the default action and re-raises. Async-signal-safe: no
+/// allocation, no locks, no formatting.
+extern "C" fn on_fatal_signal(sig: c_int, info: *mut libc::siginfo_t, context: *mut c_void) {
     let mut buf = [0u8; SIGNAL_LINE_MAX];
     let n = signal_line(sig, &mut buf);
     record(&buf[..n]);
-    // SAFETY: restoring the default action and re-raising are both
-    // async-signal-safe.
+    let previous = CAUGHT_SIGNALS
+        .iter()
+        .position(|&(caught, _)| caught == sig)
+        .and_then(|i| PREVIOUS_ACTIONS[i].get());
+    // SAFETY: chaining means calling the saved handler with the kernel's
+    // own arguments, typed by its own SA_SIGINFO flag. `signal` and
+    // `raise` are async-signal-safe.
     unsafe {
-        signal(sig, SIG_DFL);
-        raise(sig);
+        match previous.map(|p| (p.sa_sigaction, p.sa_flags)) {
+            Some((handler, flags)) if handler != libc::SIG_DFL && handler != libc::SIG_IGN => {
+                if flags & libc::SA_SIGINFO != 0 {
+                    std::mem::transmute::<libc::sighandler_t, SigInfoHandler>(handler)(
+                        sig, info, context,
+                    );
+                } else {
+                    std::mem::transmute::<libc::sighandler_t, extern "C" fn(c_int)>(handler)(sig);
+                }
+            }
+            _ => {
+                libc::signal(sig, libc::SIG_DFL);
+                libc::raise(sig);
+            }
+        }
     }
 }
 
 /// Crashes on purpose when the `debug.nekomata.crash` system property
 /// asks for it, so the crash reports can be checked on a device:
 /// `adb shell setprop debug.nekomata.crash panic` (or `segv`). Only adb
-/// can set `debug.*` properties.
+/// can set `debug.*` properties. Only in libraries built with the
+/// `android-crash-test` feature (DEVELOPING.md), never in a game's.
+#[cfg(feature = "android-crash-test")]
 fn crash_on_request() {
-    let mut value = [0 as c_char; 92]; // PROP_VALUE_MAX
+    let mut value = [0 as c_char; libc::PROP_VALUE_MAX as usize];
     // SAFETY: the name is NUL-terminated and `value` has PROP_VALUE_MAX bytes.
-    let len =
-        unsafe { __system_property_get(c"debug.nekomata.crash".as_ptr(), value.as_mut_ptr()) };
+    let len = unsafe {
+        libc::__system_property_get(c"debug.nekomata.crash".as_ptr(), value.as_mut_ptr())
+    };
     if len <= 0 {
         return;
     }
@@ -197,9 +234,8 @@ fn crash_on_request() {
     let value = unsafe { std::ffi::CStr::from_ptr(value.as_ptr()) };
     match value.to_bytes() {
         b"panic" => panic!("forced by debug.nekomata.crash"),
-        // A real fault, not `raise(SIGSEGV)`: ART's signal chain swallows
-        // a raised SIGSEGV once the handler resets it, while a real fault
-        // faults again and dies the way a native crash does.
+        // A real fault rather than `raise(SIGSEGV)`, so it reaches the
+        // handlers the way a native crash does.
         // SAFETY: none; this crashes the process on purpose.
         b"segv" => unsafe {
             std::ptr::without_provenance_mut::<u8>(16).write_volatile(1);

@@ -703,9 +703,10 @@ can be read after the fact:
 
 - a Rust panic writes `panic: <message and location>`;
 - a native crash (SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL) appends
-  `nekomata crash: signal <n> <NAME>`, then dies as it would have (tombstone
-  and the system's "keeps stopping" dialog still happen). A panic is
-  followed by its abort line;
+  `nekomata crash: signal <n> <NAME>`, then passes the signal on to the
+  handler that was there before (debuggerd's), so the tombstone, the crash
+  dump in logcat and the system's "keeps stopping" dialog still happen. A
+  panic is followed by its abort line;
 - a boot error the engine survives (missing or corrupt bundle, a game that
   fails to load) writes its reason and also shows it on screen for 12
   seconds, which is what a player without adb sees.
@@ -728,10 +729,17 @@ report is kept open as `files/error.txt.pending` and only renamed to
 `error.txt` when something is written to it, so the async-signal-safe handler
 has a file to write to without creating one.
 
-To check the reports on a device, ask the next launch to crash
-(`debug.*` properties are settable from adb only):
+To check the reports on a device, build a library that can crash on
+request, export from it, and ask the next launch to crash (`debug.*`
+properties are settable from adb only). The trigger is the
+`android-crash-test` cargo feature, which `just build-android` leaves off,
+so game exports never carry it:
 
 ```sh
+just build-android --crash-test x86_64
+cargo run -- export examples/hello_nekomata.lua --target android \
+    --template-path target/android-template
+adb install -r hello_nekomata-android.apk
 adb shell setprop debug.nekomata.crash panic   # or: segv
 adb shell am start -n <package>/android.app.NativeActivity
 adb shell setprop debug.nekomata.crash ''      # back to normal

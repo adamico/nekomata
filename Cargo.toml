@@ -31,6 +31,10 @@ path = "src/main.rs"
 # Build against OpenGL ES 2.0 (GLSL 100) instead of desktop GL 3.3. Used by
 # the linux-aarch64 release for better compat (e.g. Raspberry Pi).
 gles = ["sola-raylib/opengl_es_20"]
+# Android only: crash on purpose when the `debug.nekomata.crash` system
+# property asks, to check crash reports on a device. Never in a game's
+# library; `just build-android --crash-test` turns it on (DEVELOPING.md).
+android-crash-test = []
 
 [dependencies]
 clap = { version = "4", features = ["derive"] }
@@ -70,6 +74,14 @@ enable-ansi-support = "0.3"
 # into the activity's Java side, such as hiding the system bars.
 [target.'cfg(target_os = "android")'.dependencies]
 jni-sys = "0.3"
+# Signal handling (sigaction) and the async-signal-safe calls the crash
+# report makes from a signal handler.
+libc = "0.2"
+
+# The crash report's host tests (src/android/crash_report.rs) run on any
+# Unix.
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"
 
 # Desktop-only deps: this table is the `desktop` alias spelled out.
 # Target tables can't see the `build.rs` cfg aliases, so this is the one

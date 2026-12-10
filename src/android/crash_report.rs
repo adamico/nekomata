@@ -2,8 +2,8 @@
 //! folder says why the last launch failed, so a player without adb can
 //! still send it.
 
-use std::ffi::{CString, c_char, c_int, c_void};
-use std::os::fd::{FromRawFd, IntoRawFd, OwnedFd, RawFd};
+use std::ffi::{CString, c_int};
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 
@@ -13,15 +13,10 @@ pub const REPORT_FILE: &str = "error.txt";
 /// Where a boot's report is written until something goes wrong.
 const PENDING_FILE: &str = "error.txt.pending";
 
-unsafe extern "C" {
-    // libc; all async-signal-safe.
-    fn write(fd: c_int, buf: *const c_void, count: usize) -> isize;
-    fn rename(old: *const c_char, new: *const c_char) -> c_int;
-}
-
 /// A boot's report file, opened up front so a signal handler can fill it.
+/// Dropping it closes the file.
 pub struct ReportFile {
-    fd: RawFd,
+    fd: OwnedFd,
     pending: CString,
     report: CString,
 }
@@ -47,7 +42,7 @@ impl ReportFile {
         Ok(Self {
             pending: c_path(&pending)?,
             report: c_path(&report)?,
-            fd: file.into_raw_fd(),
+            fd: file.into(),
         })
     }
 
@@ -58,7 +53,7 @@ impl ReportFile {
         while !rest.is_empty() {
             // SAFETY: `fd` is this report's open file and `rest` is a
             // live slice of `rest.len()` bytes.
-            let n = unsafe { write(self.fd, rest.as_ptr().cast(), rest.len()) };
+            let n = unsafe { libc::write(self.fd.as_raw_fd(), rest.as_ptr().cast(), rest.len()) };
             if n <= 0 {
                 break;
             }
@@ -68,17 +63,13 @@ impl ReportFile {
         // append to it and their rename fails harmlessly.
         // SAFETY: both are NUL-terminated paths owned by `self`.
         unsafe {
-            rename(self.pending.as_ptr(), self.report.as_ptr());
+            libc::rename(self.pending.as_ptr(), self.report.as_ptr());
         }
     }
-}
 
-impl ReportFile {
-    /// Ends a boot: closes the report and drops it if nothing was recorded.
+    /// Ends a boot: removes the report if nothing was recorded, and closes
+    /// it (as dropping it does).
     pub fn disarm(self) {
-        // SAFETY: `arm` handed this fd over with `into_raw_fd` and
-        // nothing else closes it.
-        drop(unsafe { OwnedFd::from_raw_fd(self.fd) });
         // After a record the pending name is gone and this is a no-op.
         let pending = Path::new(std::ffi::OsStr::from_bytes(self.pending.as_bytes()));
         let _ = std::fs::remove_file(pending);
@@ -165,18 +156,20 @@ pub fn boot_error_lines(text: &str, cols: usize, max_lines: usize) -> Vec<String
     lines
 }
 
-/// The signals the Android crash logger catches.
-pub const CAUGHT_SIGNALS: [c_int; 5] = [4, 6, 7, 8, 11];
+/// The fatal signals the Android crash logger catches, with their names.
+pub const CAUGHT_SIGNALS: [(c_int, &[u8]); 5] = [
+    (libc::SIGILL, b"SIGILL"),
+    (libc::SIGABRT, b"SIGABRT"),
+    (libc::SIGBUS, b"SIGBUS"),
+    (libc::SIGFPE, b"SIGFPE"),
+    (libc::SIGSEGV, b"SIGSEGV"),
+];
 
 fn signal_name(sig: c_int) -> Option<&'static [u8]> {
-    Some(match sig {
-        4 => b"SIGILL",
-        6 => b"SIGABRT",
-        7 => b"SIGBUS",
-        8 => b"SIGFPE",
-        11 => b"SIGSEGV",
-        _ => return None,
-    })
+    CAUGHT_SIGNALS
+        .iter()
+        .find(|&&(caught, _)| caught == sig)
+        .map(|&(_, name)| name)
 }
 
 fn remove_if_present(path: &Path) -> std::io::Result<()> {
@@ -221,33 +214,32 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_signal_line_names_the_signal() {
+    fn line(sig: c_int) -> String {
         let mut buf = [0u8; SIGNAL_LINE_MAX];
-        let n = signal_line(11, &mut buf);
-        assert_eq!(&buf[..n], b"nekomata crash: signal 11 SIGSEGV\n");
-        let n = signal_line(64, &mut buf);
-        assert_eq!(&buf[..n], b"nekomata crash: signal 64\n");
+        let n = signal_line(sig, &mut buf);
+        String::from_utf8_lossy(&buf[..n]).into_owned()
     }
 
     #[test]
-    fn every_caught_signal_is_named() {
-        let mut buf = [0u8; SIGNAL_LINE_MAX];
-        let named: Vec<String> = CAUGHT_SIGNALS
-            .iter()
-            .map(|&sig| {
-                let n = signal_line(sig, &mut buf);
-                String::from_utf8_lossy(&buf[..n]).into_owned()
-            })
-            .collect();
+    fn a_signal_line_names_the_signal() {
+        assert_eq!(
+            line(libc::SIGSEGV),
+            format!("nekomata crash: signal {} SIGSEGV\n", libc::SIGSEGV)
+        );
+        assert_eq!(line(64), "nekomata crash: signal 64\n");
+    }
+
+    #[test]
+    fn the_crash_logger_catches_and_names_the_fatal_signals() {
+        let named: Vec<String> = CAUGHT_SIGNALS.iter().map(|&(sig, _)| line(sig)).collect();
         assert_eq!(
             named,
             [
-                "nekomata crash: signal 4 SIGILL\n",
-                "nekomata crash: signal 6 SIGABRT\n",
-                "nekomata crash: signal 7 SIGBUS\n",
-                "nekomata crash: signal 8 SIGFPE\n",
-                "nekomata crash: signal 11 SIGSEGV\n",
+                format!("nekomata crash: signal {} SIGILL\n", libc::SIGILL),
+                format!("nekomata crash: signal {} SIGABRT\n", libc::SIGABRT),
+                format!("nekomata crash: signal {} SIGBUS\n", libc::SIGBUS),
+                format!("nekomata crash: signal {} SIGFPE\n", libc::SIGFPE),
+                format!("nekomata crash: signal {} SIGSEGV\n", libc::SIGSEGV),
             ]
         );
     }
