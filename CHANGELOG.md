@@ -5,6 +5,22 @@ Release history for nekomata, generated from Conventional Commits by
 Pre-fork history (upstream usagi releases through 1.1.0-dev) lives in
 `git log` and the upstream repository.
 
+## [1.3.2] - 2026-12-10
+
+### Fixed
+
+- **release:** stop a stale release wizard before it pushes
+- **audio:** keep streamed music playing while the window is hidden
+
+### Documentation
+
+- keep rlyrvra/usagi as an experimental fork and nekomata small
+
+### Chores
+
+- start 1.4.0-dev
+- **release:** suggest the open issues a release refers to
+
 ## [1.3.1] - 2026-12-10
 
 ### Added
