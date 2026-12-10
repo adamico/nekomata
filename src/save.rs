@@ -19,7 +19,10 @@
 //!   the `directories` crate considers right for the OS (linux:
 //!   `~/.local/share`, macOS: `~/Library/Application Support`, Windows:
 //!   `%APPDATA%`).
-//! - Android: not yet supported (#83).
+//! - Android: `<internalDataPath>/<game_id>/save.json`, i.e.
+//!   `/data/user/0/<package>/files/<game_id>/`. The app's private data
+//!   folder comes from the activity (`directories` has no Android
+//!   backend). Settings, keymap and pad map live beside the save.
 //! - Web: `localStorage` under key `neko.save.<game_id>`. localStorage
 //!   was picked over IDBFS so the save layer Just Works regardless of
 //!   what custom shells do — there's no `FS.syncfs()` dance, no
@@ -161,16 +164,28 @@ pub fn save_dir(game_id: &GameId) -> std::io::Result<PathBuf> {
         .ok_or_else(|| std::io::Error::other("could not resolve data dir for this OS"))
 }
 
-/// Android: the save location is the app's private data folder, which
-/// #83 wires up. Until then every save, settings, keymap and pad map
-/// read or write fails with `Unsupported`, which settings treat as
-/// "use the defaults".
+/// Android: the save location is `<game_id>/` in the app's private data
+/// folder (`/data/user/0/<package>/files`), which the platform hands the
+/// activity at boot. `directories` has no Android backend.
 #[cfg(android)]
-pub fn save_dir(_game_id: &GameId) -> std::io::Result<PathBuf> {
-    Err(std::io::Error::new(
-        std::io::ErrorKind::Unsupported,
-        "save data isn't supported on Android yet",
-    ))
+pub fn save_dir(game_id: &GameId) -> std::io::Result<PathBuf> {
+    android_save_dir(crate::android::data_path().as_deref(), game_id)
+}
+
+/// The Android save location for `game_id` under the app data folder
+/// `data_root`. Errors when the platform gave no folder (null or empty),
+/// which settings treat as "use the defaults".
+#[cfg(any(android, test))]
+fn android_save_dir(
+    data_root: Option<&std::path::Path>,
+    game_id: &GameId,
+) -> std::io::Result<PathBuf> {
+    match data_root {
+        Some(root) if !root.as_os_str().is_empty() => Ok(root.join(game_id.as_str())),
+        _ => Err(std::io::Error::other(
+            "the Android app data folder is unavailable",
+        )),
+    }
 }
 
 /// Absolute path to the save file for `game_id`. Returns the path even
@@ -444,5 +459,26 @@ mod tests {
         assert!(validate_game_id("com.example.snake").is_ok());
         assert!(validate_game_id("brett_snake").is_ok());
         assert!(validate_game_id("Snake-2026").is_ok());
+    }
+
+    #[test]
+    fn android_save_location_is_the_game_id_folder_in_the_app_data_folder() {
+        let gid = GameId::resolve(Some("com.example.snake"), None, None);
+        let dir = android_save_dir(
+            Some(std::path::Path::new("/data/user/0/com.example.snake/files")),
+            &gid,
+        )
+        .unwrap();
+        assert_eq!(
+            dir,
+            PathBuf::from("/data/user/0/com.example.snake/files/com.example.snake")
+        );
+    }
+
+    #[test]
+    fn android_save_location_errors_without_an_app_data_folder() {
+        let gid = GameId::resolve(Some("com.example.snake"), None, None);
+        assert!(android_save_dir(None, &gid).is_err());
+        assert!(android_save_dir(Some(std::path::Path::new("")), &gid).is_err());
     }
 }

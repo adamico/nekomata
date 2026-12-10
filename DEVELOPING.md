@@ -257,13 +257,21 @@ finished stages skip themselves.
 5. Verify web builds work with `just push-web-test notetris` and test at
    [https://github.com/nekomata-engine/nekomata](https://github.com/nekomata-engine/nekomata)
 6. Verify gamepads work
-7. Bump `version` in `Cargo.toml` and run `cargo update -p nekomata` to refresh
+7. Check Android on a real phone. Build the template and export a game from
+   it, with nothing but the template (no SDK in the environment):
+   `just build-android`, then
+   `nekomata export examples/notetris --target android --template-path target/android-template`.
+   Install it with `adb install -r notetris-android.apk` and play a round:
+   touch controls, sound, the pause menu, and that a save survives closing
+   the app. Note the phone model and Android version in the release notes.
+   (The release workflow only smoke-tests the x86_64 emulator.)
+8. Bump `version` in `Cargo.toml` and run `cargo update -p nekomata` to refresh
    `Cargo.lock` before tagging. The tag should match the manifest version
-8. Run `just licenses` to regenerate `THIRD_PARTY_LICENSES.md` from the current
+9. Run `just licenses` to regenerate `THIRD_PARTY_LICENSES.md` from the current
    `Cargo.lock`. Review the diff and commit it. (See
    [Third-party licenses](#third-party-licenses) for setup.)
-9. Update the current version in README_DEV.md
-10. Run `just changelog --tag vX.Y.Z` to generate the new version's section,
+10. Update the current version in README_DEV.md
+11. Run `just changelog --tag vX.Y.Z` to generate the new version's section,
     commit it as `chore(release): vX.Y.Z`, and tag that commit before pushing
     (the drift check only matches once the tag exists; the release commit
     itself is excluded so the section stays stable after tagging)
@@ -298,6 +306,8 @@ prereleases following semver convention.
 | `nekomata-<ver>-macos-aarch64.tar.gz` | Alias of the universal binary; kept so `nekomata update` from <= v1.2.x arm Macs still resolves |
 | `nekomata-<ver>-windows-x86_64.zip`   | Windows 10+                                          |
 | `nekomata-<ver>-wasm.tar.gz`          | Web runtime (`nekomata.js` + `nekomata.wasm` + shell.html) |
+| `nekomata-<ver>-android.tar.gz`       | Android runtime: `lib/<abi>/libnekomata.so` (arm64-v8a, x86_64) + `framework/android.jar` (API 34) |
+| `nekomata-<ver>-android-demo.apk`     | `hello_nekomata` exported from that template; what the emulator smoke test installs |
 
 Each artifact also publishes a `<file>.sha256` sidecar (sha256sum format).
 `nekomata export` fetches the sidecar alongside the archive and verifies before
@@ -309,6 +319,17 @@ the URL convention `${NEKOMATA_TEMPLATE_BASE}/v<ver>/<file>`. The lookup is
 keyed by version: for releases before v1.3.0, `--target macos` resolves to
 `macos-aarch64` (the only macOS asset back then); from v1.3.0 it resolves to the
 universal `macos` asset.
+
+The Android jobs: `build-android` builds and audits both ABIs
+(`scripts/build_android.sh`), packages the template
+(`scripts/package_android_template.sh`) and exports the demo APK from the
+packaged archive with every `ANDROID_*` variable blank. `smoke-android` boots
+an x86_64 API 34 emulator on a KVM runner and runs
+`scripts/android_smoke_test.sh`: install, launch, wait for
+`boot: session ready` in logcat. `publish` needs it, so an APK that can't
+boot never reaches a draft release. Run the smoke test locally against any
+emulator or device with
+`scripts/android_smoke_test.sh <apk> com.nekomata.hello_nekomata`.
 
 ### Update itch.io
 
@@ -566,6 +587,13 @@ Then `just build-android` builds both ABIs into
 - **Logs go to logcat**, tag `nekomata`: `adb logcat -s nekomata`.
   stdout and stderr go nowhere on Android, so `msg::info!` and friends write
   through `__android_log_write` there. raylib logs under the tag `raylib`.
+- **Save data lives in the app's private data folder**, which
+  `sola_android_data_path()` returns (`/data/user/0/<package>/files`):
+  `<game_id>/save.json` plus the settings, keymap and pad map files beside
+  it. `directories` has no Android backend, so `save::save_dir` has an
+  Android arm. Uninstalling the app deletes it. On the emulator's default
+  (non-Play) image, `adb root` then
+  `adb shell ls /data/data/<package>/files/<game_id>` shows the files.
 
 ### The symbol audit
 
@@ -600,8 +628,10 @@ lib/x86_64/libnekomata.so
 framework/android.jar        (copied from $ANDROID_HOME/platforms/android-34)
 ```
 
-Android templates aren't published yet, so `--target android` needs
-`--template-path` (a directory or an archive) or `--template-url`:
+Releases publish this layout as `nekomata-<ver>-android.tar.gz` (see
+[Release Artifacts](#release-artifacts)), and `--target android` fetches it
+like any other template. A development build's version isn't published, so
+pass the local one with `--template-path` (a directory or an archive):
 
 ```sh
 cargo run -- export examples/hello_nekomata.lua --target android \

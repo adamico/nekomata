@@ -40,7 +40,7 @@ Latest release: **v1.2.0**.
 - **Live reload.** `nekomata dev` watches your code and assets; saves apply without
   losing game state. Tweak a sprite in your editor and see it update instantly.
 - **One-command export.** `nekomata export` packages your game for Linux, macOS,
-  Windows, and the web.
+  Windows, the web, and Android.
 - **Pause menu, free.** Built-in pause menu with sfx and music volume,
   fullscreen toggle, and per-game keyboard + gamepad remapping.
 - **Easy save data.** One function to save and load your game state as a Lua
@@ -1750,7 +1750,7 @@ out that work well with Nekomata:
 ## Export
 
 `nekomata export <path>` packages a game for distribution. Default output is every
-platform plus a portable bundle:
+platform, an Android APK, and a portable bundle:
 
 ```
 $ nekomata export examples/snake
@@ -1761,6 +1761,7 @@ export
 ├── snake-macos.zip          # macOS universal (arm64 + x86_64) fused exe
 ├── snake-windows.zip        # Windows x86_64 fused exe
 ├── snake-web.zip            # web export: index.html + nekomata.{js,wasm} + game.neko
+├── snake-android.apk        # Android APK (see Android below)
 └── snake.neko              # portable bundle (nekomata run snake.neko)
 ```
 
@@ -1769,8 +1770,13 @@ Or pick one with `--target`:
 ```
 $ nekomata export examples/snake --target web
 $ nekomata export examples/snake --target windows
+$ nekomata export examples/snake --target android
 $ nekomata export examples/snake --target bundle
 ```
+
+If a platform's template can't be fetched (offline on first use, or a
+development build whose version isn't published), the default export warns,
+skips that platform and still writes the others.
 
 ### Cross-Platform Templates
 
@@ -1798,42 +1804,41 @@ Override the template source explicitly:
 - `--template-url https://example.com/nekomata-...` to fetch from an arbitrary URL.
   Verification still runs (the URL must have a sibling `.sha256`).
 
-### Building for Unsupported Platforms
+### Android
 
-Nekomata publishes binaries for Linux x86_64, Linux aarch64, macOS (universal:
-Apple Silicon + Intel), Windows x86_64, and web (wasm). If you're on a platform
-outside that set (FreeBSD, etc.) the official downloads won't work, but you can build the engine
-from source and export games for yourself:
+`nekomata export --target android` writes `<name>-android.apk`, ready to
+install on Android 9 (API 28) or newer. It runs on phones and tablets
+(arm64) and on the x86_64 emulator. You don't need the Android SDK or
+Java: the runtime comes from the `android` template, fetched and verified
+like the others.
 
-1. Grab the source for the release you want. Either clone the repo and
-   `git checkout v<version>` or download the source archive from the
-   [release page](https://github.com/nekomata-engine/nekomata/releases).
-2. Build with `cargo build --release`. See
-   [DEVELOPING.md](https://github.com/nekomata-engine/nekomata/blob/main/DEVELOPING.md#dependencies) for platform prerequisites
-   (Windows in particular needs vcpkg + zlib).
-3. Use the resulting binary at `target/release/nekomata` to develop and export:
+- **Package name.** The APK's package name is your game id (see
+  [`_config`](#_config) `game_id`). Android wants a reverse-DNS name such as
+  `com.yourname.snake`; an id that isn't one is adjusted, and the export
+  prints the name it used. Keep it stable: Android treats a new package name
+  as a different app, with its own save data.
+- **Signing.** The APK is signed with a debug key, which is fine for
+  sideloading and itch.io. An update installs over an earlier export only
+  when both were signed with the same key; to sign with your own, see
+  [Signing Android Exports](#signing-android-exports).
 
-   ```sh
-   target/release/nekomata export path/to/game
-   ```
+**Try it on a device (sideloading).** Either:
 
-On a host outside the published set, `nekomata export` (default `--target all`)
-also produces a host-fuse zip named `<slug>-<os>-<arch>.zip` alongside the four
-published-platform zips. Use `--target host` if you want only that zip without
-fetching the cross-platform templates.
+- With a USB cable: enable *Developer options* and *USB debugging* on the
+  device, then `adb install -r snake-android.apk` (`adb` comes with Android's
+  [platform tools](https://developer.android.com/tools/releases/platform-tools)).
+  `adb logcat -s nekomata` shows the engine's log.
+- Without one: copy the APK to the device (download link, cloud drive, USB
+  storage), open it from a file manager and allow that app to *install
+  unknown apps* when Android asks.
 
-The host zip only runs on the same OS/arch you built on; to ship to multiple
-unsupported platforms, build the engine on each one.
+**Publish on itch.io.** Upload the `.apk` as a file of your project and tick
+the *Android* platform for it. Players download it in a mobile browser or the
+itch app and install it like any sideloaded APK. `butler push` works too:
+`butler push snake-android.apk you/snake:android`.
 
-### Web Shell
-
-The web export ships a default HTML page that hosts the canvas. To use a custom
-page, drop a `shell.html` next to your `main.lua` and `nekomata export` picks it up
-automatically. Override per-build with `--web-shell PATH`.
-
-At export, `<title>Nekomata</title>` in the shell is replaced with the game's
-name, so the browser tab shows it. A custom shell that uses a different title
-keeps its own.
+Google Play isn't supported yet: it needs a newer target API and an App
+Bundle (`.aab`) instead of an APK.
 
 ### Signing Android Exports
 
@@ -1871,6 +1876,43 @@ to update.
 
 A keystore made with `openssl pkcs12 -export` works too, as long as the key is
 RSA.
+
+### Building for Unsupported Platforms
+
+Nekomata publishes binaries for Linux x86_64, Linux aarch64, macOS (universal:
+Apple Silicon + Intel), Windows x86_64, and web (wasm). If you're on a platform
+outside that set (FreeBSD, etc.) the official downloads won't work, but you can build the engine
+from source and export games for yourself:
+
+1. Grab the source for the release you want. Either clone the repo and
+   `git checkout v<version>` or download the source archive from the
+   [release page](https://github.com/nekomata-engine/nekomata/releases).
+2. Build with `cargo build --release`. See
+   [DEVELOPING.md](https://github.com/nekomata-engine/nekomata/blob/main/DEVELOPING.md#dependencies) for platform prerequisites
+   (Windows in particular needs vcpkg + zlib).
+3. Use the resulting binary at `target/release/nekomata` to develop and export:
+
+   ```sh
+   target/release/nekomata export path/to/game
+   ```
+
+On a host outside the published set, `nekomata export` (default `--target all`)
+also produces a host-fuse zip named `<slug>-<os>-<arch>.zip` alongside the four
+published-platform zips. Use `--target host` if you want only that zip without
+fetching the cross-platform templates.
+
+The host zip only runs on the same OS/arch you built on; to ship to multiple
+unsupported platforms, build the engine on each one.
+
+### Web Shell
+
+The web export ships a default HTML page that hosts the canvas. To use a custom
+page, drop a `shell.html` next to your `main.lua` and `nekomata export` picks it up
+automatically. Override per-build with `--web-shell PATH`.
+
+At export, `<title>Nekomata</title>` in the shell is replaced with the game's
+name, so the browser tab shows it. A custom shell that uses a different title
+keeps its own.
 
 ### Notes
 
