@@ -178,6 +178,15 @@ impl TouchOverlay {
         }
     }
 
+    /// Shows the overlay from the first frame instead of waiting for a
+    /// touch: on a platform that always has a touch screen, waiting only
+    /// hides the controls the player needs. No buttons still means no
+    /// overlay.
+    pub fn shown_from_first_frame(mut self) -> Self {
+        self.visible = self.buttons != 0;
+        self
+    }
+
     /// Hidden until the first touch, then visible for good.
     #[cfg(test)]
     fn visible(&self) -> bool {
@@ -408,6 +417,21 @@ mod tests {
     use crate::touch::{FingerTracker, RawTouch};
 
     const ALL: u32 = 0b111_1111;
+
+    #[test]
+    fn an_overlay_shown_from_the_first_frame_is_visible_before_any_touch() {
+        assert!(!TouchOverlay::new(ALL, true).visible());
+        assert!(
+            TouchOverlay::new(ALL, true)
+                .shown_from_first_frame()
+                .visible()
+        );
+        assert!(
+            !TouchOverlay::new(0, true)
+                .shown_from_first_frame()
+                .visible()
+        );
+    }
 
     #[test]
     fn the_overlay_reports_which_actions_it_has_buttons_for() {

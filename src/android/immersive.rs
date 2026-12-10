@@ -9,7 +9,9 @@
 //! `ANativeActivity_onCreate` (on the UI thread), hides the bars at once
 //! and wraps the glue's `onResume` and `onWindowFocusChanged` callbacks to
 //! hide them again whenever the game comes back: the system shows them on
-//! a task switch, a swipe from the edge, or a dialog.
+//! a task switch, a swipe from the edge, or a dialog. The same wrapping
+//! carries `onPause` and `onResume` to the background pause
+//! ([`super::background`]).
 //!
 //! The call is `View.setSystemUiVisibility` with the sticky-immersive
 //! flags, deprecated from API 30 but honoured through at least 35, and
@@ -41,7 +43,7 @@ struct NativeActivityCallbacks {
     on_resume: Option<ActivityFn>,
     _on_save_instance_state:
         Option<unsafe extern "C" fn(*mut NativeActivity, *mut usize) -> *mut c_void>,
-    _on_pause: Option<ActivityFn>,
+    on_pause: Option<ActivityFn>,
     _on_stop: Option<ActivityFn>,
     _on_destroy: Option<ActivityFn>,
     on_window_focus_changed: Option<FocusFn>,
@@ -61,6 +63,7 @@ const IMMERSIVE_STICKY: jint = 0x0002 // HIDE_NAVIGATION
 /// activity, so a relaunch storing them again changes nothing.
 static GLUE_ON_RESUME: AtomicUsize = AtomicUsize::new(0);
 static GLUE_ON_FOCUS: AtomicUsize = AtomicUsize::new(0);
+static GLUE_ON_PAUSE: AtomicUsize = AtomicUsize::new(0);
 
 /// Hides the system bars now and whenever the activity resumes or
 /// regains focus. Call on the UI thread, after the glue's
@@ -86,7 +89,12 @@ pub unsafe fn install(activity: *mut c_void) {
             callbacks.on_window_focus_changed.map_or(0, |f| f as usize),
             Ordering::Relaxed,
         );
+        GLUE_ON_PAUSE.store(
+            callbacks.on_pause.map_or(0, |f| f as usize),
+            Ordering::Relaxed,
+        );
         callbacks.on_resume = Some(on_resume);
+        callbacks.on_pause = Some(on_pause);
         callbacks.on_window_focus_changed = Some(on_window_focus_changed);
         hide_system_bars(activity);
     }
@@ -101,6 +109,18 @@ unsafe extern "C" fn on_resume(activity: *mut NativeActivity) {
             std::mem::transmute::<usize, ActivityFn>(glue)(activity);
         }
         hide_system_bars(activity);
+    }
+    super::background::leave();
+}
+
+unsafe extern "C" fn on_pause(activity: *mut NativeActivity) {
+    super::background::enter();
+    let glue = GLUE_ON_PAUSE.load(Ordering::Relaxed);
+    // SAFETY: as in `on_resume`.
+    unsafe {
+        if glue != 0 {
+            std::mem::transmute::<usize, ActivityFn>(glue)(activity);
+        }
     }
 }
 
