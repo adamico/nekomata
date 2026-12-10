@@ -3807,12 +3807,50 @@ fn audio_device() -> Option<&'static RaylibAudio> {
     if let Some(audio) = AUDIO.get() {
         return Some(audio);
     }
-    match RaylibAudio::init_audio_device() {
+    match start_audio_device() {
         Ok(audio) => Some(AUDIO.get_or_init(|| audio)),
         Err(e) => {
             crate::msg::err!("audio init failed: {}", e);
             None
         }
+    }
+}
+
+/// How many times to try starting the audio device. On Android the
+/// system can take a new app's low-latency stream back while it starts
+/// (AAudio's "stream was probably stolen"), seen on the first launch
+/// after an install; a fresh try a moment later gets one. The web build
+/// can't sleep on its main thread, so it tries once.
+const AUDIO_START_ATTEMPTS: u32 = if cfg!(web) { 1 } else { 3 };
+const AUDIO_START_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// Opens raylib's audio device, retrying when it opens but doesn't start.
+/// After the last attempt the device is returned started or not: the
+/// game then runs silent rather than not at all.
+fn start_audio_device() -> Result<RaylibAudio, sola_raylib::core::audio::RaylibAudioInitError> {
+    let mut attempt = 1;
+    loop {
+        let audio = RaylibAudio::init_audio_device()?;
+        if audio.is_audio_device_ready() {
+            if attempt > 1 {
+                crate::msg::info!("audio: device started on attempt {attempt}");
+            }
+            return Ok(audio);
+        }
+        if attempt == AUDIO_START_ATTEMPTS {
+            crate::msg::err!(
+                "audio: device didn't start after {attempt} attempt(s); the game runs without sound"
+            );
+            return Ok(audio);
+        }
+        crate::msg::warn!(
+            "audio: device didn't start (attempt {attempt} of {AUDIO_START_ATTEMPTS}); retrying"
+        );
+        // raylib already closed the device that failed to start; dropping
+        // the handle would only log a close of nothing.
+        std::mem::forget(audio);
+        std::thread::sleep(AUDIO_START_RETRY_DELAY);
+        attempt += 1;
     }
 }
 
