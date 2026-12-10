@@ -2,7 +2,8 @@
 
 A 2D game engine for making pixel-art games in **Lua 5.5**, written in Rust.
 Live reload, single-command cross-platform export, and a built-in pause menu
-with input remapping.
+with input remapping. Games export to Linux, macOS, Windows, the web and
+Android.
 
 Forked from [usagi](https://github.com/brettchalupa/usagi) (Unlicense).
 
