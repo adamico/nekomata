@@ -92,21 +92,28 @@ pub(super) struct KeyConfigInputs {
 }
 
 /// Raw gamepad state for the Pad Config capture/undo gestures. Mirror
-/// of `KeyConfigInputs`. `delete` / `backspace` are read off the
-/// keyboard: every bindable pad button is a capture, and gamepad
-/// Start resets (see `PauseMenu::update_with`).
+/// of `KeyConfigInputs`. `delete` is read off the keyboard (gamepad
+/// Start resets, see `PauseMenu::update_with`); `undo` is Backspace or
+/// a stick click, see [`pad_config_inputs`].
 #[derive(Default, Clone, Copy)]
 pub(super) struct PadConfigInputs {
     pub captured_button: Option<GamepadButton>,
     pub delete: bool,
-    pub backspace: bool,
+    pub undo: bool,
 }
 
+/// The pad buttons that undo the last Pad Config capture: the stick
+/// clicks. They are reserved (never in `pad_map::BINDABLE_BUTTONS`), so
+/// a pad-only player can always step back.
+const PAD_UNDO_BUTTONS: [GamepadButton; 2] = [
+    GamepadButton::GAMEPAD_BUTTON_LEFT_THUMB,
+    GamepadButton::GAMEPAD_BUTTON_RIGHT_THUMB,
+];
+
 /// Pad Config's inputs for one frame: the first bindable button pressed
-/// on any polled pad, triggers at the threshold that fires `L2`/`R2`.
-/// "Bindable" = `pad_map::BINDABLE_BUTTONS`: everything but Start,
-/// Guide and the stick clicks. `delete` and `backspace` are this
-/// frame's keyboard presses.
+/// on any polled pad (triggers at the threshold that fires `L2`/`R2`),
+/// and undo from Backspace or a stick click. `delete` and `backspace`
+/// are this frame's keyboard presses.
 pub(super) fn pad_config_inputs(
     frame: &ControllerFrame,
     history: &AxisEdgeTracker,
@@ -120,7 +127,8 @@ pub(super) fn pad_config_inputs(
             pad_map::BINDABLE_BUTTONS,
         ),
         delete,
-        backspace,
+        undo: backspace
+            || controller::first_pressed_button(frame, history, &PAD_UNDO_BUTTONS).is_some(),
     }
 }
 
@@ -226,4 +234,54 @@ fn gamepad_start_pressed(rl: &RaylibHandle) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controller::PadFrame;
+    use crate::input::GamepadFamily;
+    use GamepadButton::*;
+
+    /// A frame with one Xbox pad at slot 0 that pressed `pressed` this
+    /// frame.
+    fn pressing(pressed: &[GamepadButton]) -> ControllerFrame {
+        let mut f = ControllerFrame::default();
+        f.pads[0] = PadFrame {
+            available: true,
+            family: Some(GamepadFamily::Xbox),
+            ..PadFrame::default()
+        };
+        for b in pressed {
+            f.pads[0].buttons_down.insert(*b);
+            f.pads[0].buttons_pressed.insert(*b);
+        }
+        f
+    }
+
+    fn pad_config(f: &ControllerFrame, backspace: bool) -> PadConfigInputs {
+        pad_config_inputs(f, &AxisEdgeTracker::new(), false, backspace)
+    }
+
+    #[test]
+    fn a_stick_click_undoes_the_pad_capture() {
+        for click in [GAMEPAD_BUTTON_LEFT_THUMB, GAMEPAD_BUTTON_RIGHT_THUMB] {
+            let pc = pad_config(&pressing(&[click]), false);
+            assert!(pc.undo, "{click:?}");
+            assert_eq!(pc.captured_button, None, "{click:?} is never bound");
+        }
+    }
+
+    #[test]
+    fn backspace_still_undoes_the_pad_capture() {
+        assert!(pad_config(&pressing(&[]), true).undo);
+        assert!(!pad_config(&pressing(&[]), false).undo);
+    }
+
+    #[test]
+    fn select_is_a_capture_not_an_undo() {
+        let pc = pad_config(&pressing(&[GAMEPAD_BUTTON_MIDDLE_LEFT]), false);
+        assert_eq!(pc.captured_button, Some(GAMEPAD_BUTTON_MIDDLE_LEFT));
+        assert!(!pc.undo);
+    }
 }

@@ -47,7 +47,8 @@ amendment left it, belonging to the engine.
   `R2` 3/9 and `SELECT` Tab. `BTN1`–`BTN3` keep Z/J, X/K and C/L.
 - **Remapping covers every action.** The gamepad buttons players can
   bind now include west, LB, RB, LT, RT and Select. Start, Guide and
-  the stick clicks stay reserved.
+  the stick clicks stay reserved; a stick click undoes the last Pad
+  Config capture, since Select is no longer free for it.
 - **Touch overlay:** the new actions are valid `touch_buttons` entries.
   `BTN1`–`BTN4` form a face diamond, `L1`/`R1` sit in the top corners
   with `L2`/`R2` just inside them, and `SELECT` sits next to the pause

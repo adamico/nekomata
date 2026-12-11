@@ -211,7 +211,7 @@ impl PauseMenu {
 
         // Only scan gamepad buttons while in PadConfig so presses on
         // other views aren't silently consumed. Select is bindable, so
-        // undo is keyboard-only (Backspace).
+        // undo is Backspace or a stick click (both reserved).
         let pc = if self.view == View::PadConfig {
             pad_config_inputs(
                 &pads,
@@ -727,7 +727,7 @@ mod tests {
     ) -> Option<PauseAction> {
         let cap = CaptureInputs {
             pc: PadConfigInputs {
-                backspace: true,
+                undo: true,
                 ..Default::default()
             },
             ..Default::default()

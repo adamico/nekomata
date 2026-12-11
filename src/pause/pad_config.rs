@@ -7,8 +7,8 @@
 //!
 //! Gestures:
 //!   - Captured button advances to next action.
-//!   - Backspace undoes the previous capture. Keyboard-only: every
-//!     bindable pad button is a capture.
+//!   - Backspace or a stick click (L3/R3) undoes the previous capture.
+//!     The stick clicks are reserved, so a pad-only player can undo.
 //!   - Delete (keyboard) or Start (gamepad) resets every override and
 //!     bails out.
 //!   - Esc cancels without persisting (handled centrally in `pause.rs`
@@ -38,8 +38,9 @@ impl PauseMenu {
             self.pad_config = None;
             return Some(PauseAction::SetGamepadMap(PadMap::default()));
         }
-        // BKSP: undo the last capture. No-op at action 0.
-        if pc.backspace {
+        // Undo (BKSP or a stick click): clear the last capture. No-op at
+        // action 0.
+        if pc.undo {
             if let Some(state) = self.pad_config.as_mut()
                 && state.action_index > 0
             {
@@ -55,7 +56,7 @@ impl PauseMenu {
         }
         // Exclusive bindings: reject if this button is already in
         // another slot. Player stays on the current action until they
-        // pick a free button (or Backspace to revisit the conflicting
+        // pick a free button (or undo to revisit the conflicting
         // slot).
         let already_used = state
             .staging
@@ -115,16 +116,16 @@ impl PauseMenu {
                 format!("{name}: {label}")
             })
             .collect();
-        // Guide and the stick clicks are silently refused by the
-        // capture; the footer documents the useful gestures rather
-        // than the rejected ones. Start on the gamepad is the reset
-        // gesture here (parallels keyboard DEL).
+        // Guide is silently refused by the capture; the footer
+        // documents the useful gestures rather than the rejected ones.
+        // A stick click (L3 or R3) undoes like BKSP, and Start on the
+        // gamepad resets (parallels keyboard DEL).
         let screen = CaptureScreen {
             prompt: &prompt,
             rows: &rows,
             focus: state.action_index,
-            footer: "ESC CANCEL  -  BKSP UNDO  -  DEL/START RESET",
-            stacked: &["ESC CANCEL", "BKSP UNDO", "DEL/START RESET"],
+            footer: "ESC CANCEL  -  BKSP/L3 UNDO  -  DEL/START RESET",
+            stacked: &["ESC CANCEL", "BKSP/L3 UNDO", "DEL/START RESET"],
         };
         draw_capture_screen(d, font, screen, y, res);
     }
