@@ -62,7 +62,7 @@ cargo build
 Linux and macOS find a usable zlib path automatically and don't need this step.
 The canonical reference for the Windows setup is the
 `Install Windows zlib for freetype-sys` step in
-[ci.yml](https://github.com/nekomata-engine/nekomata/blob/main/.github/workflows/ci.yml).
+[check.yml](https://github.com/nekomata-engine/nekomata/blob/main/.github/workflows/check.yml).
 
 ### Third-party licenses
 
@@ -211,7 +211,10 @@ used with `notetris`.
 
 ## CI (`.github/workflows/ci.yml`)
 
-Runs on every push to `main` and every pull request. Jobs:
+Runs on every push to `main` and every pull request. It only builds on Linux
+runners: macOS runners are often short, and a job GitHub can't place gets
+cancelled, which used to fail unrelated PRs. The native macOS, Windows and
+Linux arm64 runs live in `platforms.yml` (below). Jobs:
 
 - `changes`: decides whether the build jobs need to run. A change that only
   touches `docs/**` or top-level `*.md` files skips `check`, `web` and
@@ -220,10 +223,8 @@ Runs on every push to `main` and every pull request. Jobs:
   so changing them runs everything.
 - `changelog`: checks `CHANGELOG.md` against a fresh `git-cliff` run. Always
   runs.
-- `check`: matrix of Linux (`ubuntu-22.04`, `ubuntu-22.04-arm`), macOS
-  (`macos-15`), and Windows (`windows-2022`). Runs fmt, clippy, tests, and a
-  release build (plus a `--features gles` build on `ubuntu-22.04-arm`).
-  Uploads the binary as an artifact.
+- `check`: `check.yml` on `ubuntu-22.04`. Runs fmt, clippy, tests, and a
+  release build. Uploads the binary as an artifact.
 - `web`: builds the emscripten wasm runtime. Uploads `nekomata.js` and
   `nekomata.wasm`.
 - `android`: tests the symbol audit script, then builds `libnekomata.so` for
@@ -231,6 +232,22 @@ Runs on every push to `main` and every pull request. Jobs:
 - `ci-ok` (check name `ci ok`): passes when every other job succeeded or was
   skipped. It is the only status check the `main` ruleset requires, because
   skipped matrix jobs never report their per-OS names.
+
+### Platforms (`.github/workflows/platforms.yml`)
+
+Runs `check.yml` on `ubuntu-22.04-arm` (plus a `--features gles` build),
+`macos-15` and `windows-2022`, and builds the universal macOS binary
+(`macos universal`). It doesn't gate PRs. It runs:
+
+- by hand: `gh workflow run platforms.yml` or the Actions tab;
+- weekly, Monday 06:00 UTC, so platform-only breakage shows up between
+  releases;
+- on a PR that edits `platforms.yml` or `check.yml`;
+- from the release wizard, which starts it on `main` in its `just ok` stage
+  and waits for it before making the release commit.
+
+If a job is cancelled because no runner picked it up, re-run it:
+`gh run rerun <id> --failed`.
 
 CI artifacts expire after 90 days and require a GitHub login to download. Use
 them for spot-checking a PR. For distribution, cut a release.
@@ -250,7 +267,10 @@ walks through everything below, from Release Prep to Post Release: it runs the
 commands, pauses for the manual checks, and can be stopped and re-run, since
 finished stages skip themselves.
 
-1. Run `just ok` to ensure all checks pass
+1. Run `just ok` to ensure all checks pass, and start the platforms workflow
+   on `main` (`gh workflow run platforms.yml --ref main`) unless a run on
+   `origin/main`'s commit is already going or passed (see
+   [Platforms](#platforms-githubworkflowsplatformsyml))
 2. Run `just examples` to verify everything is working as expected
 3. Test syntax error recovery in a `require` to ensure it works
 4. Test `nekomata tools`
@@ -271,7 +291,10 @@ finished stages skip themselves.
    `Cargo.lock`. Review the diff and commit it. (See
    [Third-party licenses](#third-party-licenses) for setup.)
 10. Update the current version in README_DEV.md
-11. Run `just changelog --tag vX.Y.Z` to generate the new version's section,
+11. Wait for the platforms run from step 1 to pass (`gh run watch <id>`). If
+    it fails, re-run the failed jobs (`gh run rerun <id> --failed`) or fix
+    the breakage before going on
+12. Run `just changelog --tag vX.Y.Z` to generate the new version's section,
     commit it as `chore(release): vX.Y.Z`, and tag that commit before pushing
     (the drift check only matches once the tag exists; the release commit
     itself is excluded so the section stays stable after tagging)
@@ -378,15 +401,16 @@ published version nor the upcoming version (yet).
   OpenGL ES 2.0 instead of desktop GL 3.3 so it runs on boards whose drivers
   lack GL 3.3 (Raspberry Pi and other ARM SBCs). It needs `libgles-dev`,
   `libglvnd-dev` and `libegl-dev`. A `gles` build loads `_es.fs` shaders first,
-  like the web build. CI's `ubuntu-22.04-arm` job builds it too; every other
+  like the web build. The platforms workflow's `ubuntu-22.04-arm` job builds it too; every other
   target uses desktop GL.
 - macOS ships a universal binary, built on one Apple Silicon runner
   (`macos-15`): `cargo build` runs for both `aarch64-apple-darwin` and
   `x86_64-apple-darwin`, then `lipo` fuses them. Cross-compiling the x86_64
   slice works because the `cmake` crate sets `CMAKE_OSX_ARCHITECTURES` per
   target (raylib) and the `cc` crate passes `-arch` (vendored Lua, freetype).
-  One runner, no Intel hardware needed. CI's `macos universal` job runs the
-  same build on every code change and uploads the binary as an artifact.
+  One runner, no Intel hardware needed. The platforms workflow's
+  `macos universal` job runs the same build and uploads the binary as an
+  artifact.
 
 ## Web Build (wasm32-unknown-emscripten) Notes
 

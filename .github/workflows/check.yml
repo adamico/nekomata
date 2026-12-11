@@ -1,0 +1,119 @@
+name: check
+
+# Reusable: fmt, clippy, tests and a release build on each runner in `os`.
+# ci.yml runs it on ubuntu-22.04 for every change; platforms.yml runs it on
+# the native macOS, Windows and Linux arm64 runners on demand and weekly.
+
+on:
+  workflow_call:
+    inputs:
+      os:
+        description: JSON list of runner labels, e.g. '["ubuntu-22.04"]'
+        required: true
+        type: string
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # All runners are pinned. `*-latest` rolls underneath the
+        # `Swatinem/rust-cache` key (rustc + Cargo.lock hash, no runner
+        # fingerprint), so a new VS/Xcode silently invalidates the
+        # cached cmake build dirs and CI breaks until the cache is
+        # cleared. Pinning means cache invalidation only happens when
+        # you bump these versions on purpose. ubuntu-22.04 also gives a
+        # binary that runs on older distros (RHEL 9, Debian stable);
+        # ubuntu-latest's gcc 13 had a Mesa FBO regression.
+        # `ubuntu-22.04-arm` is GitHub's free aarch64 Linux runner.
+        os: ${{ fromJSON(inputs.os) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      # macos-15 runners ship a pre-installed cargo at ~/.cargo/bin/cargo
+      # that's from a different (older) rustup install than the toolchain
+      # `dtolnay/rust-toolchain@stable` lays down at
+      # ~/.rustup/toolchains/<triple>/bin/cargo. When PATH resolves to the
+      # stale binary, `cargo fmt` errors out with rustup-init's usage line
+      # because the older proxy mishandles the subcommand. Pin PATH to the
+      # active toolchain's bin dir via `rustup which cargo` so every later
+      # cargo invocation lands on the matching toolchain binary.
+      - name: Pin toolchain bin in PATH
+        run: |
+          echo "$(dirname $(rustup which cargo))" >> $GITHUB_PATH
+          rustup show
+          rustup which cargo
+          cargo --version
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ matrix.os }}
+
+      - name: Install Linux system deps
+        # raylib's bundled glfw needs X11 dev headers to build on Linux.
+        # libasound2-dev for audio, libudev-dev for gamepad/input.
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev \
+            libudev-dev \
+            libx11-dev \
+            libxcursor-dev \
+            libxinerama-dev \
+            libxrandr-dev \
+            libxi-dev \
+            libgl1-mesa-dev \
+            libgles-dev \
+            libglvnd-dev \
+            libegl-dev
+
+      - name: Install Windows zlib for freetype-sys
+        # freetype-sys 0.23.0's bundled FreeType build also compiles
+        # libpng, which #includes zlib.h. Its build.rs hardcodes
+        # `-I libz-sys/src/zlib` as a relative path that doesn't exist
+        # in registry-based cargo builds, so cl.exe can't find zlib.h
+        # on Windows. Install zlib via the preinstalled vcpkg and add
+        # its include dir to CFLAGS so cl finds the header alongside
+        # the broken hardcoded path.
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          vcpkg install zlib:x64-windows-static-md
+          echo "CFLAGS_x86_64_pc_windows_msvc=-IC:\vcpkg\installed\x64-windows-static-md\include" `
+            | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Fmt
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test
+
+      - name: Release build
+        run: cargo build --release
+
+      - name: GLES build (Linux ARM release target)
+        if: matrix.os == 'ubuntu-22.04-arm'
+        run: cargo build --release --features gles
+
+      - name: Upload binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: nekomata-${{ matrix.os }}
+          path: |
+            target/release/nekomata
+            target/release/nekomata.exe
+          if-no-files-found: ignore

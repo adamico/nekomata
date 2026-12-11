@@ -343,6 +343,58 @@ expected_assets() {
   done
 }
 
+# platforms_run: "ID STATUS CONCLUSION" of the newest platforms.yml run on
+# origin/main's commit; empty if there's none.
+platforms_run() {
+  gh run list --repo "$REPO" --workflow platforms.yml --commit "$(git rev-parse origin/main)" \
+    --limit 1 --json databaseId,status,conclusion \
+    --jq '.[0] | select(.) | "\(.databaseId) \(.status) \(.conclusion)"' 2>/dev/null || true
+}
+
+# start_platforms: dispatch platforms.yml on main, unless a run on origin/main's
+# commit is already going or has passed.
+start_platforms() {
+  local id status conclusion
+  read -r id status conclusion <<<"$(platforms_run)"
+  if [[ -n "$id" && ( "$status" != "completed" || "$conclusion" == "success" ) ]]; then
+    note "platforms run $id on this commit: $status${conclusion:+ ($conclusion)}."
+    return
+  fi
+  run gh workflow run platforms.yml --repo "$REPO" --ref main
+}
+
+# wait_platforms: wait for the platforms.yml run on origin/main's commit. On a
+# failure, stop unless the human chooses to carry on.
+wait_platforms() {
+  local id="" status conclusion tries
+  for tries in 1 2 3 4 5 6 7 8 9 10 11 12; do
+    read -r id status conclusion <<<"$(platforms_run)"
+    [[ -n "$id" ]] && break
+    (( tries == 1 )) && start_platforms
+    sleep 5
+  done
+  if [[ -z "$id" ]]; then
+    warn "no platforms.yml run showed up for origin/main."
+    confirm "Carry on without the macOS, Windows and Linux arm64 checks?" || exit 1
+    SKIPPED+=("platforms.yml on main")
+    return
+  fi
+  if [[ "$conclusion" == "success" ]]; then note "platforms run $id passed."; return; fi
+  say "Waiting for platforms run $id (macOS, Windows, Linux arm64):"
+  note "https://github.com/$REPO/actions/runs/$id"
+  check_fresh
+  if gh run watch "$id" --repo "$REPO" --exit-status --interval 30; then
+    note "platforms run $id passed."
+    return
+  fi
+  warn "platforms run $id didn't pass."
+  note "A job GitHub couldn't place on a runner shows as cancelled: re-run it with"
+  note "  gh run rerun $id --repo $REPO --failed"
+  note "then re-run this wizard. A real failure needs a fix on main first."
+  confirm "Carry on anyway?" || exit 1
+  SKIPPED+=("platforms run $id didn't pass")
+}
+
 run_wizard() {
 
 TOTAL_STAGES=15
@@ -425,6 +477,10 @@ else
 # ── 2 ─────────────────────────────────────────────────────────────────────
 stage "Gate: just ok"
 say "Changelog drift, fmt, clippy and the test suite (DEVELOPING.md step 1)."
+say "CI only checks Linux on each PR, so this also starts platforms.yml on main"
+say "for macOS, Windows and Linux arm64. It runs while you do the manual stages;"
+say "the release commit waits for it."
+start_platforms
 run just ok
 pause
 
@@ -518,6 +574,7 @@ stage "Release commit and $TAG"
 if [[ "$(git log -1 --format=%s)" == "chore(release): $TAG" ]]; then
   note "HEAD is already the release commit: skipping."
 else
+  wait_platforms
   say "Steps 8, 10 and 11: bump Cargo.toml, the manual's \"Latest release\" line"
   say "and generate the $TAG section of CHANGELOG.md."
   [[ "$(cargo_version)" == "$VERSION" ]] || set_cargo_version "$VERSION"
