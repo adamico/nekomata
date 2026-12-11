@@ -1557,6 +1557,47 @@ mod tests {
         .expect("util correctness");
     }
 
+    /// Every `util.ease` curve lands exactly on 0 and 1, so
+    /// `util.lerp(a, b, curve(t))` starts at `a` and ends at `b`. Each
+    /// `_in_out` crosses 0.5 at the halfway point, and each curve hits a
+    /// worked midpoint value (at t = 0.5, or t = 0.25 for `_in_out`).
+    #[test]
+    fn util_ease_curves_land_on_both_ends_and_known_midpoints() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        lua.load(
+            r#"
+            local cases = {
+              { "sine_in", 0.5, 1 - math.sqrt(2) / 2 },
+              { "sine_out", 0.5, math.sqrt(2) / 2 },
+              { "sine_in_out", 0.25, (1 - math.sqrt(2) / 2) / 2 },
+              { "circ_in", 0.5, 1 - math.sqrt(3) / 2 },
+              { "circ_out", 0.5, math.sqrt(3) / 2 },
+              { "circ_in_out", 0.25, (1 - math.sqrt(3) / 2) / 2 },
+              { "expo_in", 0.5, 1 / 32 },
+              { "expo_out", 0.5, 31 / 32 },
+              { "expo_in_out", 0.25, 1 / 64 },
+            }
+            for _, c in ipairs(cases) do
+              local name, t, want = c[1], c[2], c[3]
+              local f = util.ease[name]
+              assert(type(f) == "function", "util.ease." .. name .. " missing")
+              assert(f(0) == 0, name .. "(0) should be exactly 0, got " .. f(0))
+              assert(f(1) == 1, name .. "(1) should be exactly 1, got " .. f(1))
+              local got = f(t)
+              assert(math.abs(got - want) < 1e-12,
+                name .. "(" .. t .. "): expected ~" .. want .. ", got " .. got)
+              if name:match("_in_out$") then
+                assert(math.abs(f(0.5) - 0.5) < 1e-12,
+                  name .. "(0.5) should be 0.5, got " .. f(0.5))
+              end
+            end
+            "#,
+        )
+        .exec()
+        .expect("util.ease curves");
+    }
+
     /// Each shape-checked util raises a helpful error when given a
     /// table missing a required field, so users see "missing field 'h'"
     /// instead of "attempt to perform arithmetic on a nil value."
@@ -1746,26 +1787,40 @@ mod tests {
     }
 
     /// Every function the runtime puts on `util` is declared in the LSP
-    /// stubs, so it autocompletes and isn't flagged as undefined.
+    /// stubs, so it autocompletes and isn't flagged as undefined. That
+    /// includes functions in sub-tables such as `util.ease`.
     #[test]
     fn every_util_function_is_declared_in_meta_nekomata_lua() {
         let meta = meta_nekomata_lua();
         let lua = Lua::new();
         setup_api(&lua, false).unwrap();
         let util: LuaTable = lua.globals().get("util").unwrap();
-        let mut checked = 0;
+        let mut functions = Vec::new();
         for pair in util.pairs::<String, LuaValue>() {
             let (name, value) = pair.unwrap();
-            if !value.is_function() {
-                continue;
+            match value {
+                LuaValue::Function(_) => functions.push(format!("util.{name}")),
+                LuaValue::Table(sub) => {
+                    for pair in sub.pairs::<String, LuaValue>() {
+                        let (inner, value) = pair.unwrap();
+                        if value.is_function() {
+                            functions.push(format!("util.{name}.{inner}"));
+                        }
+                    }
+                }
+                _ => {}
             }
-            assert!(
-                meta.contains(&format!("function util.{name}(")),
-                "meta/nekomata.lua is missing `function util.{name}(...)`"
-            );
-            checked += 1;
         }
-        assert!(checked >= 10, "expected util functions, got {checked}");
+        for path in &functions {
+            assert!(
+                meta.contains(&format!("function {path}(")),
+                "meta/nekomata.lua is missing `function {path}(...)`"
+            );
+        }
+        assert!(
+            functions.len() >= 10,
+            "expected util functions, got {functions:?}"
+        );
     }
 
     #[test]
