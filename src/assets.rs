@@ -26,6 +26,24 @@ pub fn load_script(lua: &Lua, vfs: &dyn VirtualFs) -> LuaResult<()> {
     lua.load(&prepared).set_name(vfs.script_name()).exec()
 }
 
+/// Compiles, without running, every `.lua` file changed since `since`
+/// (see `VirtualFs::lua_files_changed_since`), after the same
+/// preprocessing `require` and `load_script` apply, so an error names the
+/// same chunk and line. Returns the first compile error.
+pub fn compile_changed_lua(
+    lua: &Lua,
+    vfs: &dyn VirtualFs,
+    since: Option<SystemTime>,
+) -> LuaResult<()> {
+    for (bytes, chunk_name) in vfs.lua_files_changed_since(since) {
+        let prepared = preprocess(&bytes);
+        lua.load(prepared.as_slice())
+            .set_name(chunk_name)
+            .into_function()?;
+    }
+    Ok(())
+}
+
 /// Replaces `package.searchers` with `[preload, vfs]`. Stock Lua ships
 /// four searchers — preload, the Lua loader (uses `package.path`), the C
 /// loader, and an all-in-one — and we want only the first. Keeping the
