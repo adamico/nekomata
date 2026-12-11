@@ -196,3 +196,59 @@ is wrong or can't exist in nekomata, and some was changed on purpose:
   shaders.
 - **Anything that does come across** keeps the `Ported-from:` and
   `Based-on:` trailers and credits zeafy as co-author.
+
+## Amendment, 2026-12-11 (batch 6)
+
+Batch 6 (#99) settles what was still missing after batches 1–5,
+comparing nekomata against rlyrvra/usagi `09dd428` (v2.3.0) and
+upstream usagi Codeberg `next` `c8ac32a`. Each item falls into one of
+three groups:
+
+1. Upstream usagi items that batch 1 missed. The port plan covered
+   them, so the experiments default doesn't apply, but nekomata staying
+   small still does.
+2. Gaps that nekomata has itself, which rlyrvra happens to fix. These
+   are judged as nekomata changes, not as ports.
+3. Everything else from rlyrvra. It is out of scope by default (see
+   the amendment above) unless it fixes a problem nekomata has today.
+
+**Comes in:**
+
+- **`util.ease.*`** (upstream v1.3.1): sine, circ and expo, each in, out
+  and in_out. Ported as is.
+- **Letter spacing** (upstream v1.3.3), with a different signature from
+  upstream. `spacing` becomes a required last argument of `gfx.text_ex`
+  (`feat!`). `gfx.text` doesn't take it. Spacing is in font pixels and
+  grows with `scale`, and negative values tighten. `neko.measure_text`
+  gains optional `scale` and `spacing` arguments so it matches what is
+  drawn. A per-font spacing was rejected, because a title and the HUD
+  need different spacing in the same font.
+- **Frame cap.** `max_fps` is a `_config()` field: a positive integer,
+  defaulting to 60, honoured on every platform. It replaces the
+  desktop-only 60, so Android no longer runs at the panel's rate. The
+  web build reaches the cap by skipping `requestAnimationFrame`
+  callbacks, which judders a little where the refresh rate isn't a
+  multiple of the cap. There is no uncapped value, because it would
+  bring back the phone battery cost.
+- **`pc=` and `fault=` on Android crash lines** (rlyrvra v2.2.3). A
+  player without adb still gets an `error.txt` that locates the crash.
+- **Dropping ASYNCIFY on web.** This comes in only if our miniaudio
+  build turns out not to compile the AudioWorklet sleep that
+  `.cargo/config.toml` cites. It is a nekomata change, separate from
+  rlyrvra's threaded image decode.
+- **The classic controller layout** (rlyrvra's BTN4–BTN6, widened). It
+  has its own ADR, 0011.
+
+**Stays out**, each with an `.out-of-scope/` entry:
+
+- **GPU compute.** It fails the "works on desktop, web and Android"
+  test, because WebGL2 has no compute shaders.
+- **Per-draw palette remap** (`spr_swapped` and the other `_swapped`
+  draws).
+- **Presentation modes** (`screen_fit`, `pixel_perfect = auto`).
+- **Sprite-rect batches and the draw buffer** (`sspr_batch`,
+  `img_sspr_batch`, `gfx.buffer`). This revisits #57's exclusion of the
+  draw buffer: v2.2.4 made it work on Lua 5.5, but there are no
+  Lua 5.5 numbers to clear the 10% bar.
+- **Decoding web images on pthreads.** It needs SharedArrayBuffer
+  hosting headers.

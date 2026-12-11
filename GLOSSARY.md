@@ -22,6 +22,9 @@ details, no specs.
   the game's Lua state is rebuilt from scratch (globals and loaded
   modules included), registered **menu items** and active **effects** are
   cleared, and `_init` runs again.
+- **Frame cap** — the most frames per second a **session** runs, set by
+  the **project** and the same on every **platform**: 60 unless the
+  project chooses another. Never uncapped.
 - **Focus pause** — the **session** not calling `_update` while the game
   window is unfocused; drawing continues and no overlay appears. On by
   default; a **project** can opt out. Distinct from the **pause menu**.
@@ -75,6 +78,9 @@ details, no specs.
   replaced by a game.
 - **Custom font** — a **project**-supplied **baked glyph atlas** that
   replaces the **engine font** for the game's own text only.
+- **Letter spacing** — extra space added after each glyph of drawn text,
+  in font pixels, so it grows with the text's scale. Negative values
+  tighten. Chosen per draw, not per font.
 - **Baked glyph atlas** — a single image holding a font's rasterized
   glyphs together with their metrics, so one file carries the whole
   font.
@@ -157,6 +163,12 @@ details, no specs.
 
 ## Input
 
+- **Action** — a named game input that any key, gamepad button or
+  **touch overlay** button bound to it fires: the four directions, the
+  face buttons `BTN1`–`BTN4` (`BTN1` confirms and `BTN2` cancels on every
+  controller family), the shoulder buttons `L1` `L2` `R1` `R2`, and
+  `SELECT`. Start is not an action: it belongs to the **pause menu**.
+  _Avoid_: button (that is the physical control).
 - **Touch point** — one finger currently on a touch screen, addressed by
   a 1-based index it keeps until it lifts, and reported in **game-space
   pixels**. On the **web build** a tap also counts as a mouse press.
