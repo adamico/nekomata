@@ -747,6 +747,25 @@ function input.mapping_for(action) end
 ---@return string  matches one of input.SOURCE_KEYBOARD / input.SOURCE_GAMEPAD
 function input.last_source() end
 
+---Analog stick `n` (1 = left, 2 = right) as two values, `x, y`, each in
+----1..1 (x grows right, y grows down, like screen coords). A radial
+---deadzone swallows drift: a resting stick reads exactly `0, 0` and the
+---range past the deadzone is rescaled so small tilts start from zero and
+---full tilt reads length 1. With several pads connected it reads the
+---most recently active one, the same pad that drives the glyphs. The
+---left stick also fires the direction actions as before.
+---
+---Keyboard and touch fallback: when the last source isn't a pad, stick 1
+---reads the held direction actions as ±1 (diagonals normalised to
+---length 1) and stick 2 reads `0, 0`. To tell a real analog pad from the
+---fallback, check `input.last_source() == input.SOURCE_GAMEPAD`.
+---
+---Any `n` other than 1 or 2 raises an argument error.
+---@param n integer  1 (left stick) or 2 (right stick)
+---@return number x  -1 (left) .. 1 (right)
+---@return number y  -1 (up) .. 1 (down)
+function input.stick(n) end
+
 ---Cursor position in game-space pixels (so it lines up with `gfx.*`
 ---coords regardless of window size or pixel-perfect scaling). Returns
 ---two values: `x, y`. When the cursor sits over the letterbox bars,
