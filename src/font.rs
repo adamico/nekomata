@@ -41,6 +41,26 @@ const FONT_METADATA_KEYWORD: &str = "nekomata-font";
 /// font's `base_size()` so it adapts to user fonts.
 pub const MONOGRAM_SIZE: i32 = 12;
 
+/// The font size and raw spacing raylib takes to draw or measure text
+/// at a `scale` with a **letter spacing**.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TextSize {
+    pub font_size: f32,
+    pub spacing: f32,
+}
+
+/// Maps a font's base size, a text scale and a **letter spacing** (in
+/// font pixels) to what raylib draws with. Spacing grows with `scale`,
+/// so scaled text keeps its look; negative values tighten. The
+/// `gfx.text_ex` draw, its rotation pivot and `neko.measure_text` all
+/// go through here so drawing and measuring can't drift apart.
+pub fn text_size(base_size: i32, scale: f32, spacing: f32) -> TextSize {
+    TextSize {
+        font_size: base_size as f32 * scale,
+        spacing: spacing * scale,
+    }
+}
+
 pub fn load_bundled(rl: &mut RaylibHandle, thread: &RaylibThread) -> Font {
     let json = extract_embedded_metadata(BUNDLED_PNG)
         .expect("bundled monogram.png should carry the zTXt metadata chunk");
@@ -110,6 +130,35 @@ fn build_font(
     png: &[u8],
     json: &[u8],
 ) -> Result<Font, String> {
+    // PNG is white-on-transparent already (the baker emits indexed
+    // 1-bit with a tRNS chunk), so we can upload it as-is and tints
+    // via per-channel multiply will work.
+    let img = Image::load_image_from_mem(".png", png).map_err(|e| format!("decode png: {e}"))?;
+    let texture = rl
+        .load_texture_from_image(thread, &img)
+        .map_err(|e| format!("upload texture: {e}"))?;
+    texture.set_texture_filter(thread, TextureFilter::TEXTURE_FILTER_POINT);
+    font_from_metadata(json, texture.to_raw())
+}
+
+/// The bundled engine font's glyph metrics with no texture behind them,
+/// for headless tests of `neko.measure_text`. raylib's `MeasureTextEx`
+/// only reads the metrics; it checks the texture id is non-zero but
+/// never touches the GPU. Leaked, as the session leaks its fonts: it
+/// must never be drawn or dropped (both would call into GL).
+#[cfg(test)]
+pub fn bundled_for_measuring() -> &'static Font {
+    let json = extract_embedded_metadata(BUNDLED_PNG).unwrap();
+    // SAFETY: a zeroed texture is plain data; only `id` is read.
+    let mut texture: ffi::Texture2D = unsafe { mem::zeroed() };
+    texture.id = 1;
+    Box::leak(Box::new(
+        font_from_metadata(json.as_bytes(), texture).unwrap(),
+    ))
+}
+
+/// Builds a raylib font over `texture` from a baked font's metadata.
+fn font_from_metadata(json: &[u8], texture: ffi::Texture2D) -> Result<Font, String> {
     let meta: serde_json::Value =
         serde_json::from_slice(json).map_err(|e| format!("parse json: {e}"))?;
     let line_height = meta["line_height"]
@@ -122,15 +171,6 @@ fn build_font(
     if glyph_count == 0 {
         return Err("json has zero glyphs".to_owned());
     }
-
-    // PNG is white-on-transparent already (the baker emits indexed
-    // 1-bit with a tRNS chunk), so we can upload it as-is and tints
-    // via per-channel multiply will work.
-    let img = Image::load_image_from_mem(".png", png).map_err(|e| format!("decode png: {e}"))?;
-    let texture = rl
-        .load_texture_from_image(thread, &img)
-        .map_err(|e| format!("upload texture: {e}"))?;
-    texture.set_texture_filter(thread, TextureFilter::TEXTURE_FILTER_POINT);
 
     // raylib's UnloadFont calls RL_FREE on these pointers, so they
     // must come from raylib's allocator. Construct the Font via ffi.
@@ -172,9 +212,54 @@ fn build_font(
         raw.baseSize = line_height;
         raw.glyphCount = glyph_count as i32;
         raw.glyphPadding = 0;
-        raw.texture = texture.to_raw();
+        raw.texture = texture;
         raw.recs = recs_ptr;
         raw.glyphs = glyphs_ptr;
         Ok(Font::from_raw(raw))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_size_at_scale_one_and_no_spacing_is_the_base_size() {
+        assert_eq!(
+            text_size(12, 1.0, 0.0),
+            TextSize {
+                font_size: 12.0,
+                spacing: 0.0
+            }
+        );
+    }
+
+    #[test]
+    fn text_size_grows_font_size_and_spacing_with_scale() {
+        assert_eq!(
+            text_size(12, 2.0, 2.0),
+            TextSize {
+                font_size: 24.0,
+                spacing: 4.0
+            }
+        );
+        assert_eq!(
+            text_size(16, 3.0, 1.0),
+            TextSize {
+                font_size: 48.0,
+                spacing: 3.0
+            }
+        );
+    }
+
+    #[test]
+    fn text_size_passes_negative_spacing_through() {
+        assert_eq!(
+            text_size(12, 2.0, -1.0),
+            TextSize {
+                font_size: 24.0,
+                spacing: -2.0
+            }
+        );
     }
 }

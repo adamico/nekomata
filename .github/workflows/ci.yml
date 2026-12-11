@@ -149,6 +149,66 @@ jobs:
             target/wasm32-unknown-emscripten/release/nekomata.js
             target/wasm32-unknown-emscripten/release/nekomata.wasm
 
+  # Loads the wasm runtime from `web` in headless Chromium, Firefox and
+  # WebKit with a game that plays a sound on its first frame, and fails if
+  # the wasm aborts or no audio reaches the speakers. Mirrors `just
+  # web-smoke`. The bundle is exported with the Linux binary from `check`.
+  web-smoke:
+    name: web smoke
+    needs: [changes, check, web]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: nekomata-wasm
+          path: ${{ runner.temp }}/web-runtime
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: nekomata-ubuntu-22.04
+          path: ${{ runner.temp }}/host-bin
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tests/web-smoke/package-lock.json
+
+      - name: Install Playwright and its browsers
+        working-directory: tests/web-smoke
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium firefox webkit
+
+      - name: Start a null audio sink
+        # The runner has no sound card. Without an audio server, Firefox
+        # leaves its AudioContext `suspended`; PulseAudio with a null sink
+        # gives every engine a device that consumes samples in real time.
+        run: |
+          sudo apt-get install -y --no-install-recommends pulseaudio
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=smoke
+          pactl set-default-sink smoke
+          pactl info
+
+      - name: Install Xvfb and Mesa for Firefox's WebGL
+        # The runner has no GPU. Chromium and WebKit bring their own software
+        # GL, but headless Firefox finds no GL driver and the wasm aborts at
+        # window creation. Firefox runs headed on Xvfb with Mesa's llvmpipe.
+        run: sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0
+
+      - name: Smoke test
+        env:
+          WEB_SMOKE_RUNTIME: ${{ runner.temp }}/web-runtime
+          NEKOMATA: ${{ runner.temp }}/host-bin/nekomata
+        run: |
+          chmod +x "$NEKOMATA"
+          WEB_SMOKE_FIREFOX_HEADED=1 xvfb-run -a scripts/web_smoke_test.sh
+
   # Android: cross-builds libnekomata.so for arm64-v8a and runs the symbol
   # audit, which fails if the library imports anything an API 28 device
   # lacks (an app that dies at load with no logs). Mirrors
@@ -191,7 +251,7 @@ jobs:
     # when every job it needs either succeeded or was skipped.
     name: ci ok
     if: always()
-    needs: [changes, changelog, check, web, android]
+    needs: [changes, changelog, check, web, web-smoke, android]
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:

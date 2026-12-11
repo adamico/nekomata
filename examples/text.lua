@@ -1,7 +1,8 @@
--- gfx.text_ex demo: scale (big title) and rotation (wiggling
--- subtitle, static-tilted label). The plain gfx.text lines at the
--- bottom show extended-character coverage (accented Latin, Cyrillic,
--- Greek, punctuation) at native size.
+-- gfx.text_ex demo: scale (big title), rotation (wiggling
+-- subtitle, static-tilted label) and letter spacing (breathing
+-- line). The plain gfx.text lines at the bottom show
+-- extended-character coverage (accented Latin, Cyrillic, Greek,
+-- punctuation) at native size.
 
 function _config()
   return { name = "Text" }
@@ -11,17 +12,24 @@ function _draw(_dt)
   gfx.clear(gfx.COLOR_DARK_BLUE)
 
   -- Big title at scale 4 (integer scale = crisp pixel art).
-  gfx.text_ex("NEKOMATA", 80, 8, 4, 0, gfx.COLOR_YELLOW, 1.0)
+  gfx.text_ex("NEKOMATA", 80, 8, 4, 0, gfx.COLOR_YELLOW, 1.0, 0)
 
   -- Wiggling subtitle: small sinusoidal rotation around the text's
   -- center, with a sin-based alpha pulse so it fades in and out.
   -- Radians here; ~0.1 rad ≈ 6 degrees of sway.
   local wiggle = math.sin(neko.elapsed * 4) * 0.1
   local pulse = 0.5 + math.sin(neko.elapsed * 3) * 0.5
-  gfx.text_ex("press z to start", 96, 60, 2, wiggle, gfx.COLOR_WHITE, pulse)
+  gfx.text_ex("press z to start", 96, 60, 2, wiggle, gfx.COLOR_WHITE, pulse, 0)
 
   -- Static tilted label. math.rad turns literal degrees into radians.
-  gfx.text_ex("v0.8", 24, 92, 2, math.rad(-45), gfx.COLOR_PINK, 1.0)
+  gfx.text_ex("v0.8", 24, 92, 2, math.rad(-45), gfx.COLOR_PINK, 1.0, 0)
+
+  -- Letter spacing breathes from -1 (tight) to 3 (airy), in font
+  -- pixels, so it doubles at scale 2. Centred with measure_text,
+  -- which takes the same scale and spacing as the draw.
+  local spacing = math.floor(1 + math.sin(neko.elapsed * 2) * 2 + 0.5)
+  local w = neko.measure_text("spacing", 2, spacing)
+  gfx.text_ex("spacing", 232 - w / 2, 96, 2, 0, gfx.COLOR_GREEN, 1, spacing)
 
   -- Extended character coverage at native size.
   gfx.text("café naïve jalapeño façade", 4, 120, gfx.COLOR_LIGHT_GRAY)
@@ -34,6 +42,6 @@ function _draw(_dt)
 
   -- Non-strings can be passed into `gfx.text` and `gfx.text_ex`
   gfx.text(10, 10, 10, gfx.COLOR_GREEN)
-  gfx.text_ex(true, 10, 20, 1, 0, gfx.COLOR_WHITE, 1)
-  gfx.text_ex(nil, 10, 30, 1, 0, gfx.COLOR_PINK, 1)
+  gfx.text_ex(true, 10, 20, 1, 0, gfx.COLOR_WHITE, 1, 0)
+  gfx.text_ex(nil, 10, 30, 1, 0, gfx.COLOR_PINK, 1, 0)
 end

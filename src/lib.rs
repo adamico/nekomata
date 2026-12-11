@@ -38,6 +38,8 @@ mod font;
 #[cfg(desktop)]
 mod font_bake;
 mod frame_dt;
+#[cfg(any(web, test))]
+mod frame_pacer;
 mod icon;
 mod images;
 mod input;

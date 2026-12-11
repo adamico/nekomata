@@ -218,9 +218,11 @@ fn lua_lit(s: &str) -> String {
 pub const GFX_TEXT_ARGS: &[&str] = &["any", "number", "number", "i32", "number?"];
 
 /// `wrap` argument types for `gfx.text_ex(text, x, y, scale, rotation,
-/// color, alpha)`. `text` is `any`, as for [`GFX_TEXT_ARGS`].
+/// color, alpha, spacing)`. `text` is `any`, as for [`GFX_TEXT_ARGS`].
+/// `spacing` (the **letter spacing**) is required, like every `_ex`
+/// argument.
 pub const GFX_TEXT_EX_ARGS: &[&str] = &[
-    "any", "number", "number", "number", "number", "i32", "number",
+    "any", "number", "number", "number", "number", "i32", "number", "number",
 ];
 
 /// The string `gfx.text` / `gfx.text_ex` draw for a `text` argument of
@@ -400,7 +402,7 @@ pub fn setup_api(lua: &Lua, dev: bool) -> LuaResult<()> {
     // field without erroring.
     neko.set(
         "measure_text",
-        lua.create_function(|_, _s: LuaString| Ok((0i32, 0i32)))?,
+        lua.create_function(|_, _a: (LuaString, Option<f32>, Option<f32>)| Ok((0i32, 0i32)))?,
     )?;
     // `neko.dump` lives in runtime/nekomata.lua so the pretty-printer is
     // pure Lua and easy to fork or override at the script level. The
@@ -841,6 +843,33 @@ mod tests {
         );
     }
 
+    /// `gfx.text_ex` requires a trailing **letter spacing**, so a call
+    /// written for the old 7-argument form fails loudly at arg 8
+    /// instead of drawing with a guessed spacing.
+    #[test]
+    fn gfx_text_ex_requires_spacing_as_arg_8() {
+        let lua = Lua::new();
+        install_wrap_helper(&lua).unwrap();
+        let raw = lua
+            .create_function(|_, _a: (LuaValue, f32, f32, f32, f32, i32, f32, f32)| Ok(()))
+            .unwrap();
+        let wrapped = wrap(&lua, raw, "gfx.text_ex", GFX_TEXT_EX_ARGS).unwrap();
+        lua.globals().set("text_ex", wrapped).unwrap();
+
+        lua.load("text_ex('hi', 0, 0, 1, 0, 1, 1, -1)")
+            .exec()
+            .unwrap();
+        let s = lua
+            .load("text_ex('hi', 0, 0, 1, 0, 1, 1)")
+            .exec()
+            .expect_err("a 7-argument text_ex call must be rejected")
+            .to_string();
+        assert!(
+            s.contains("gfx.text_ex") && s.contains("argument #8") && s.contains("number expected"),
+            "expected an arg 8 rejection, got: {s}"
+        );
+    }
+
     /// Plain draw calls take an optional trailing alpha (`"number?"`).
     /// Omitted or nil reaches the raw fn as `None`; a number arrives as
     /// `Some`; a wrong type is still rejected Lua-side by the wrapper.
@@ -935,7 +964,7 @@ mod tests {
         let sink = drawn.clone();
         let text_ex = lua
             .create_function(
-                move |_, (s, ..): (LuaValue, f32, f32, f32, f32, i32, f32)| {
+                move |_, (s, ..): (LuaValue, f32, f32, f32, f32, i32, f32, f32)| {
                     sink.borrow_mut().push(text_arg(&s));
                     Ok(())
                 },
@@ -954,9 +983,9 @@ mod tests {
             gfx.text(nil, 4, 4, gfx.COLOR_WHITE)
             gfx.text("hi", 4, 4, gfx.COLOR_WHITE)
             gfx.text("faded", 4, 4, gfx.COLOR_WHITE, 0.5)
-            gfx.text_ex(1.5, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0)
-            gfx.text_ex(true, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0)
-            gfx.text_ex(nil, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0)
+            gfx.text_ex(1.5, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0, 0)
+            gfx.text_ex(true, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0, 0)
+            gfx.text_ex(nil, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0, 0)
             "#,
         )
         .exec()
@@ -1193,7 +1222,9 @@ mod tests {
             )?;
             gfx.set(
                 "text_ex",
-                scope.create_function(|_, _a: (LuaString, f32, f32, f32, f32, i32, f32)| Ok(()))?,
+                scope.create_function(
+                    |_, _a: (LuaString, f32, f32, f32, f32, i32, f32, f32)| Ok(()),
+                )?,
             )?;
             gfx.set(
                 "spr",
@@ -1311,7 +1342,7 @@ mod tests {
                 gfx.tri(10, 10, 30, 10, 20, 30, gfx.COLOR_RED)
                 gfx.tri_fill(10, 10, 30, 10, 20, 30, gfx.COLOR_BLUE)
                 gfx.text("hi", 0, 0, gfx.COLOR_WHITE)
-                gfx.text_ex("hi", 0, 0, 2, math.pi / 4, gfx.COLOR_WHITE, 1.0)
+                gfx.text_ex("hi", 0, 0, 2, math.pi / 4, gfx.COLOR_WHITE, 1.0, 0)
                 gfx.spr(1, neko.GAME_W / 2, neko.GAME_H / 2)
                 gfx.spr_ex(1, 0, 0, true, true, math.pi / 2, gfx.COLOR_WHITE, 1.0)
                 gfx.sspr(0, 0, 16, 16, 10, 10)
@@ -1333,6 +1364,8 @@ mod tests {
                 gfx.sspr(0, 0, 16, 16, 10, 10, 0.5)
                 gfx.px(5, 5, gfx.COLOR_WHITE, 0.5)
                 local mw, mh = neko.measure_text("hello")
+                assert(type(mw) == "number" and type(mh) == "number")
+                mw, mh = neko.measure_text("hello", 2, -1)
                 assert(type(mw) == "number" and type(mh) == "number")
                 assert(type(neko.elapsed) == "number")
                 assert(type(input.pressed(input.LEFT)) == "boolean")
@@ -1524,6 +1557,47 @@ mod tests {
         .expect("util correctness");
     }
 
+    /// Every `util.ease` curve lands exactly on 0 and 1, so
+    /// `util.lerp(a, b, curve(t))` starts at `a` and ends at `b`. Each
+    /// `_in_out` crosses 0.5 at the halfway point, and each curve hits a
+    /// worked midpoint value (at t = 0.5, or t = 0.25 for `_in_out`).
+    #[test]
+    fn util_ease_curves_land_on_both_ends_and_known_midpoints() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        lua.load(
+            r#"
+            local cases = {
+              { "sine_in", 0.5, 1 - math.sqrt(2) / 2 },
+              { "sine_out", 0.5, math.sqrt(2) / 2 },
+              { "sine_in_out", 0.25, (1 - math.sqrt(2) / 2) / 2 },
+              { "circ_in", 0.5, 1 - math.sqrt(3) / 2 },
+              { "circ_out", 0.5, math.sqrt(3) / 2 },
+              { "circ_in_out", 0.25, (1 - math.sqrt(3) / 2) / 2 },
+              { "expo_in", 0.5, 1 / 32 },
+              { "expo_out", 0.5, 31 / 32 },
+              { "expo_in_out", 0.25, 1 / 64 },
+            }
+            for _, c in ipairs(cases) do
+              local name, t, want = c[1], c[2], c[3]
+              local f = util.ease[name]
+              assert(type(f) == "function", "util.ease." .. name .. " missing")
+              assert(f(0) == 0, name .. "(0) should be exactly 0, got " .. f(0))
+              assert(f(1) == 1, name .. "(1) should be exactly 1, got " .. f(1))
+              local got = f(t)
+              assert(math.abs(got - want) < 1e-12,
+                name .. "(" .. t .. "): expected ~" .. want .. ", got " .. got)
+              if name:match("_in_out$") then
+                assert(math.abs(f(0.5) - 0.5) < 1e-12,
+                  name .. "(0.5) should be 0.5, got " .. f(0.5))
+              end
+            end
+            "#,
+        )
+        .exec()
+        .expect("util.ease curves");
+    }
+
     /// Each shape-checked util raises a helpful error when given a
     /// table missing a required field, so users see "missing field 'h'"
     /// instead of "attempt to perform arithmetic on a nil value."
@@ -1713,26 +1787,40 @@ mod tests {
     }
 
     /// Every function the runtime puts on `util` is declared in the LSP
-    /// stubs, so it autocompletes and isn't flagged as undefined.
+    /// stubs, so it autocompletes and isn't flagged as undefined. That
+    /// includes functions in sub-tables such as `util.ease`.
     #[test]
     fn every_util_function_is_declared_in_meta_nekomata_lua() {
         let meta = meta_nekomata_lua();
         let lua = Lua::new();
         setup_api(&lua, false).unwrap();
         let util: LuaTable = lua.globals().get("util").unwrap();
-        let mut checked = 0;
+        let mut functions = Vec::new();
         for pair in util.pairs::<String, LuaValue>() {
             let (name, value) = pair.unwrap();
-            if !value.is_function() {
-                continue;
+            match value {
+                LuaValue::Function(_) => functions.push(format!("util.{name}")),
+                LuaValue::Table(sub) => {
+                    for pair in sub.pairs::<String, LuaValue>() {
+                        let (inner, value) = pair.unwrap();
+                        if value.is_function() {
+                            functions.push(format!("util.{name}.{inner}"));
+                        }
+                    }
+                }
+                _ => {}
             }
-            assert!(
-                meta.contains(&format!("function util.{name}(")),
-                "meta/nekomata.lua is missing `function util.{name}(...)`"
-            );
-            checked += 1;
         }
-        assert!(checked >= 10, "expected util functions, got {checked}");
+        for path in &functions {
+            assert!(
+                meta.contains(&format!("function {path}(")),
+                "meta/nekomata.lua is missing `function {path}(...)`"
+            );
+        }
+        assert!(
+            functions.len() >= 10,
+            "expected util functions, got {functions:?}"
+        );
     }
 
     #[test]
