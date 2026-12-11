@@ -1818,41 +1818,37 @@ for some examples.
 
 ### Reset
 
-Nekomata watches the running script file and re-executes it when you save. The new
-`_update` and `_draw` take effect on the next frame. Your current game state can
-be **preserved** across the reload so you can tweak logic mid-play without
-losing progress.
-
-- `_init()` is **not** called on a save-triggered live reload.
-
-Press **F5** (or **Ctrl+R** / **Cmd+R**) for a hard reset. The pause menu's
-**Reset Game** item does the same thing. Reset re-runs `_init()` so anything you
-build there starts from scratch, while leaving the rest of the session alone.
+Press **F5** (or **Ctrl+R** / **Cmd+R**) to reset the game; the pause menu's
+**Reset Game** item does the same. Where a live reload keeps your game state, a
+reset throws it all away without restarting the session: the engine builds a
+fresh Lua state, runs your main script and its `require`s from scratch, calls
+`_config`, and then calls `_init`.
 
 What a reset clears:
 
-- `State` and any other globals you assign in `_init`, since `_init` re-runs.
-- In-flight engine effects: `effect.flash`, `effect.screen_shake`,
-  `effect.hitstop`, `effect.slow_mo`. Cleared before `_init` runs so a fresh
-  game can register new ones.
-- `neko.menu_item` registrations from Lua. Re-register them inside `_init` if
-  you use them.
+- All Lua state: `State`, every other global, loaded modules and file-scope
+  locals. Nothing from the previous run survives, including the tables
+  [live reload keeps](#classes-live-in-their-own-module).
+- `neko.menu_item` registrations. Registrations at the top level of a file or in
+  `_init` run again and put them back.
+- In-flight engine effects (`effect.flash`, `effect.screen_shake`,
+  `effect.hitstop`, `effect.slow_mo`) and `neko.debug` rows.
+- Playing patterns and held synth voices.
+- The pause menu, which closes so the fresh run isn't paused behind it.
 
 What a reset leaves alone:
 
-- `neko.elapsed` keeps counting from session start. Track your own counter from
-  `_init` for a per-run timer.
-- Music and sfx currently playing. Stop them in `_init` if you want silence on
+- `neko.elapsed` keeps counting from session start. Track your own counter in
+  `State` for a per-run timer.
+- Music and sfx already playing. Stop them in `_init` if you want silence on
   reset.
-- On-disk state: save data, pause-menu volumes, fullscreen setting, and keyboard
-  / gamepad remaps.
-- Loaded assets (`sprites.png`, sfx, music).
-- Any Lua state outside `_init`. The VM itself is not torn down, so file-scope
-  locals and globals you assign elsewhere persist across reset unless `_init`
-  overwrites them.
+- On-disk state: save data, pause-menu volumes, the fullscreen setting, and
+  keyboard / gamepad remaps.
+- Loaded assets (`sprites.png`, images, sfx, music).
+- The window. Changes to the game size in `_config` apply on the next restart.
 
-You can also make use of `neko.IS_DEV` to set up your `State` on a reset to
-keep you within a given scene or setup you want to refine quickly.
+Use `neko.IS_DEV` in `_init` to set up `State` in the scene or situation you are
+refining, so each reset drops you straight back into it.
 
 ## Examples
 
