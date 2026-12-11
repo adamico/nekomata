@@ -302,13 +302,15 @@ input.mapping_for(action)
 input.last_source()
 
 input.LEFT, input.RIGHT, input.UP, input.DOWN
-input.BTN1, input.BTN2, input.BTN3
+input.BTN1, input.BTN2, input.BTN3, input.BTN4
+input.L1, input.L2, input.R1, input.R2
+input.SELECT
 input.SOURCE_KEYBOARD, input.SOURCE_GAMEPAD
 
 -- Input -- analog sticks and triggers
 
-input.stick(n)
-input.trigger(n)
+input.stick(n)                -- x, y in -1..1; n = 1 (left) or 2 (right)
+input.trigger(n)              -- 0..1; n = 1 (L2) or 2 (R2)
 
 -- Input -- mouse
 
@@ -974,7 +976,9 @@ perspective `input.pressed(input.BTN1)` still means "primary action."
 buttons, and analog sticks. Tilting the stick past the deadzone fires a single
 press the frame it crosses; releasing fires the frame it falls back inside.
 `L2` and `R2` work the same way on an analog trigger: they go down once it is
-pulled halfway (0.5) and up when it falls back under.
+pulled halfway (0.5) and up when it falls back under. Where the platform reports
+no analog trigger axis (web browsers, Android before the pad's first motion
+event), they fire at the platform's own press point instead.
 
 #### Control glyphs (source-aware)
 
@@ -1011,10 +1015,13 @@ gfx.text("Press " .. btn .. " to jump", 10, 10, gfx.COLOR_WHITE)
 - `input.trigger(n)` — returns trigger `n` (1 = left/L2, 2 = right/R2) as a
   number in `0..1`, from released to fully pulled. A game that only wants
   buttons never needs it: `input.held(input.L2)` fires from half pulled. Pads
-  that report their triggers as buttons read `0` or `1`. It reads the most
-  recently active pad; when the last source isn't a pad, it reads `1` while the
-  `L2`/`R2` action is held (keyboard or touch) and `0` otherwise. Any `n` other
-  than 1 or 2 is an argument error.
+  that report their triggers as buttons read `0` or `1`, and so does every pad
+  where the platform reports no analog trigger axis (web browsers, Android
+  before the pad's first motion event); there `L2`/`R2` fire at the platform's
+  own press point rather than at half pull. It reads the most recently active
+  pad; when the last source isn't a pad, it reads `1` while the `L2`/`R2` action
+  is held (keyboard or touch) and `0` otherwise. Any `n` other than 1 or 2 is an
+  argument error.
 
 #### Mouse
 

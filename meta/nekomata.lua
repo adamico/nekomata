@@ -785,6 +785,9 @@ function input.stick(n) end
 ---0..1, from released to fully pulled. The `L2` and `R2` actions fire
 ---once their trigger reaches 0.5, so a game that only wants buttons never
 ---needs this. Pads that report their triggers as buttons read 0 or 1.
+---So does every pad where the platform reports no analog trigger axis
+---(web browsers, Android before the pad's first motion event); there
+---`L2`/`R2` fire at the platform's own press point, not at half pull.
 ---With several pads connected it reads the most recently active one, the
 ---same pad that drives the glyphs.
 ---
