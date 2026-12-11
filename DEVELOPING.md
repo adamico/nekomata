@@ -518,10 +518,17 @@ Cargo automatically uses `panic = "unwind"` for the test profile, so
 ### Frame loop
 
 Nekomata's wasm build uses `emscripten_set_main_loop_arg` (not ASYNCIFY). The
-browser drives the per-frame body at requestAnimationFrame rate. ASYNCIFY was
-tried earlier and rejected because it conflicts with `-fwasm-exceptions` and
-adds runtime overhead. The session struct owns all per-frame state so it can
-hand a single `&mut Session` to emscripten's main loop.
+browser drives the per-frame body at requestAnimationFrame rate. The session
+struct owns all per-frame state so it can hand a single `&mut Session` to
+emscripten's main loop.
+
+The build links without `-sASYNCIFY`, so nothing on the web path may call
+`emscripten_sleep`: without ASYNCIFY it aborts the wasm. raylib's web
+`WindowShouldClose` sleeps, which is why `Session` skips it on web. raylib's
+`WaitTime` frame pacing sleeps too, but `SUPPORT_CUSTOM_FRAME_CONTROL=1` keeps
+it out of `EndDrawing`. miniaudio's AudioWorklet init also sleeps, but it is
+only compiled with `MA_ENABLE_AUDIO_WORKLETS`, which raylib doesn't define.
+`.cargo/config.toml` has the details; `just web-smoke` catches a regression.
 
 ### Game data: runtime is decoupled from the game
 

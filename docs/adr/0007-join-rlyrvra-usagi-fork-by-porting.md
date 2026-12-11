@@ -235,7 +235,11 @@ three groups:
 - **Dropping ASYNCIFY on web.** This comes in only if our miniaudio
   build turns out not to compile the AudioWorklet sleep that
   `.cargo/config.toml` cites. It is a nekomata change, separate from
-  rlyrvra's threaded image decode.
+  rlyrvra's threaded image decode. *Checked:* the sleep sits behind
+  `MA_USE_AUDIO_WORKLETS`, which needs `MA_ENABLE_AUDIO_WORKLETS`, and
+  neither raylib nor sola-raylib defines it. The linked wasm imports no
+  `emscripten_sleep`, so the flag is dropped. That supersedes the
+  ASYNCIFY constraint in ADR 0002.
 - **The classic controller layout** (rlyrvra's BTN4–BTN6, widened). It
   has its own ADR, 0011.
 

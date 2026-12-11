@@ -33,8 +33,9 @@ fi
 
 cd "$EMSDK_DIR"
 # Pinned: `latest` started shipping a wasm-opt whose --asyncify pass fails on
-# wasm built with -fwasm-exceptions. We need both. 5.0.6 matches CI and the
-# version documented as verified in DEVELOPING.md.
+# wasm built with -fwasm-exceptions. The web build no longer links ASYNCIFY,
+# but 5.0.6 still matches CI and the version documented as verified in
+# DEVELOPING.md.
 EMSDK_VERSION="${EMSDK_VERSION:-5.0.6}"
 ./emsdk install "$EMSDK_VERSION"
 ./emsdk activate "$EMSDK_VERSION"
