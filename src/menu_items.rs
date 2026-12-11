@@ -5,7 +5,10 @@
 //!
 //! Registration over the cap returns a Lua-side error (surfaced via
 //! the engine's usual error overlay) so the dev sees the problem
-//! immediately rather than silently losing the call. Items
+//! immediately rather than silently losing the call. Registering a
+//! label that already exists replaces that entry's callback in place
+//! (same position, no cap check), so registration is idempotent and a
+//! live reload that re-runs it doesn't pile up duplicates. Items
 //! auto-clear before each `_init` re-run (Reset Game / F5) so a
 //! script that registers in `_init` doesn't accumulate duplicates.
 //! Callbacks fire on BTN1 / Enter selection; the menu closes after
@@ -63,13 +66,18 @@ pub fn register_api(lua: &Lua, store: &MenuItemStore) -> LuaResult<()> {
     let s = Rc::clone(store);
     let menu_item = lua.create_function(move |lua, (label, cb): (LuaString, LuaFunction)| {
         let mut items = s.borrow_mut();
+        let label = label.to_string_lossy();
+        if let Some(item) = items.iter_mut().find(|i| i.label == label) {
+            let old = std::mem::replace(&mut item.callback, lua.create_registry_value(cb)?);
+            let _ = lua.remove_registry_value(old);
+            return Ok(());
+        }
         if items.len() >= MENU_ITEM_LIMIT {
             return Err(LuaError::RuntimeError(format!(
                 "neko.menu_item: cap of {MENU_ITEM_LIMIT} items reached; \
                  call neko.clear_menu_items() to reset"
             )));
         }
-        let label = label.to_string_lossy();
         let callback = lua.create_registry_value(cb)?;
         items.push(MenuItem { label, callback });
         Ok(())

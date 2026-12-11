@@ -993,8 +993,11 @@ function neko.to_json(t) end
 
 ---Register a custom row on the pause menu's Top view, between
 ---Continue and Settings. Up to 3 items can be registered; calls past
----the cap raise a Lua error. Items auto-clear before each `_init`
----re-run so registrations in `_init` start fresh every reset.
+---the cap raise a Lua error. Registering a label that already exists
+---replaces that row's callback and keeps its position, so calling this
+---again (for example on every live reload) never adds a duplicate.
+---Items auto-clear before each `_init` re-run so registrations in
+---`_init` start fresh every reset.
 ---
 ---The callback fires when the player picks the row. The menu closes
 ---after the callback returns; return Lua `true` to keep it open

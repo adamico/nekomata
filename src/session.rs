@@ -5318,6 +5318,82 @@ mod tests {
         );
     }
 
+    /// Calls the callback registered for the pause-menu row at `idx`,
+    /// the way picking the row does.
+    fn choose_menu_item(game: &GameLua, idx: usize) {
+        let items = game.link.menu_items.borrow();
+        let f: LuaFunction = game.lua.registry_value(&items[idx].callback).unwrap();
+        drop(items);
+        f.call::<()>(()).unwrap();
+    }
+
+    #[test]
+    fn menu_item_with_an_existing_label_replaces_its_callback() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init()
+              neko.menu_item("Mute", function() Picked = "old" end)
+              neko.menu_item("Mute", function() Picked = "new" end)
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        assert_eq!(
+            crate::menu_items::snapshot_labels(&game.link.menu_items),
+            vec!["Mute"]
+        );
+        choose_menu_item(&game, 0);
+        let picked: String = game.lua.load("return Picked").eval().unwrap();
+        assert_eq!(picked, "new");
+    }
+
+    #[test]
+    fn replaced_menu_item_keeps_its_position_and_new_labels_append() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init()
+              neko.menu_item("Title", function() end)
+              neko.menu_item("Mute", function() end)
+              neko.menu_item("Title", function() end)
+              neko.menu_item("Retry", function() end)
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        assert_eq!(
+            crate::menu_items::snapshot_labels(&game.link.menu_items),
+            vec!["Title", "Mute", "Retry"]
+        );
+    }
+
+    /// Live reload re-runs every registration, so a game already at the
+    /// cap must be able to register the same labels again.
+    #[test]
+    fn menu_item_replacement_is_allowed_at_the_cap() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init()
+              for _ = 1, 2 do
+                neko.menu_item("A", function() end)
+                neko.menu_item("B", function() end)
+                neko.menu_item("C", function() end)
+              end
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        assert_eq!(
+            crate::menu_items::snapshot_labels(&game.link.menu_items),
+            vec!["A", "B", "C"]
+        );
+    }
+
     #[test]
     fn reset_registers_every_api_again() {
         let vfs = project(&[(

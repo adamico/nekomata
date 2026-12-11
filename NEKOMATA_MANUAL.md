@@ -201,7 +201,7 @@ neko.load()
 neko.read_json(path) -- read data/<path> as a Lua table
 neko.read_text(path) -- read data/<path> as a string
 neko.to_json(t) -- serialize a Lua table to a JSON string (same shape rules as neko.save)
-neko.menu_item(label, callback) -- up to 3; callback `return true` keeps menu open
+neko.menu_item(label, callback) -- up to 3; an existing label is replaced in place; callback `return true` keeps menu open
 neko.clear_menu_items()
 neko.toggle_fullscreen() -- flips fullscreen, returns the new state as bool
 neko.is_fullscreen()
