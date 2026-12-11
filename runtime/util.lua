@@ -207,6 +207,63 @@ function util.circ_rect_overlap(c, r)
   return dx * dx + dy * dy < c.r * c.r
 end
 
+-- Easing curves. Each takes progress `t` in [0, 1] and returns the
+-- eased progress, mapping 0 to 0 and 1 to 1 exactly, so a tween
+-- lands on both ends:
+--   x = util.lerp(start_x, end_x, util.ease.sine_in_out(t))
+-- `_in` starts slow, `_out` ends slow, `_in_out` does both and passes
+-- 0.5 at the halfway point. A plain table: add or override curves
+-- with `util.ease.my_curve = function(t) ... end`.
+util.ease = {}
+
+function util.ease.sine_in(t)
+  if t == 1 then return 1 end
+  return 1 - math.cos(t * math.pi * 0.5)
+end
+
+function util.ease.sine_out(t)
+  return math.sin(t * math.pi * 0.5)
+end
+
+function util.ease.sine_in_out(t)
+  return -(math.cos(math.pi * t) - 1) * 0.5
+end
+
+function util.ease.circ_in(t)
+  return 1 - math.sqrt(1 - t ^ 2)
+end
+
+function util.ease.circ_out(t)
+  return math.sqrt(1 - (t - 1) ^ 2)
+end
+
+function util.ease.circ_in_out(t)
+  if t < 0.5 then
+    return 0.5 * (1 - math.sqrt(1 - (2 * t) ^ 2))
+  end
+  return 0.5 * (math.sqrt(1 - (2 * t - 2) ^ 2) + 1)
+end
+
+-- The raw exponential never reaches 0 (or 1), so the ends are pinned.
+function util.ease.expo_in(t)
+  if t == 0 then return 0 end
+  return 2 ^ (10 * t - 10)
+end
+
+function util.ease.expo_out(t)
+  if t == 1 then return 1 end
+  return 1 - 2 ^ (-10 * t)
+end
+
+function util.ease.expo_in_out(t)
+  if t == 0 then return 0 end
+  if t == 1 then return 1 end
+  if t < 0.5 then
+    return 0.5 * 2 ^ (20 * t - 10)
+  end
+  return 1 - 0.5 * 2 ^ (-20 * t + 10)
+end
+
 -- MIDI note to frequency (Hz). A4 = 440 Hz, 12-tone equal temperament.
 -- Pass -1 or nil for MIDI 69 to get 440. Negative MIDI clamps to 0.
 function util.midi_to_freq(midi)
