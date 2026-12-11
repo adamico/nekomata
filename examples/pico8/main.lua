@@ -117,5 +117,5 @@ function _draw(_dt)
   local py = cy + sin(State.spin) * 18
   circfill(px, py, 3, 14)                            -- pink
 
-  print("wasd move, j fires", 2, neko.GAME_H - 10, 6) -- light gray
+  print("wasd move, j fires", 2, neko.GAME_H - 12, 6) -- light gray
 end

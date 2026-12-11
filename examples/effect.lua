@@ -3,7 +3,7 @@
 --   2 -> effect.screen_shake offsets the blit, decays linearly
 --   3 -> effect.flash        full-screen color overlay, fades out
 --   4 -> effect.slow_mo      scales dt for cinematic moments
---   Z (BTN1) -> all four together, the classic "big hit" combo
+--   J (BTN1) -> all four together, the classic "big hit" combo
 --
 -- A bouncing dot makes hitstop and slow_mo visible: the dot pauses
 -- entirely under hitstop, glides under slow_mo. Shake rattles the

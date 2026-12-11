@@ -5,6 +5,60 @@ Release history for nekomata, generated from Conventional Commits by
 Pre-fork history (upstream usagi releases through 1.1.0-dev) lives in
 `git log` and the upstream repository.
 
+## [2.0.0] - 2026-12-11
+
+### Added
+
+- **gfx:** **Breaking:** letter spacing in gfx.text_ex and neko.measure_text (add a trailing 0 to existing text_ex calls)
+- **android:** add pc= and fault= to crash lines in error.txt
+- **util:** add `util.ease` easing curves (sine, circ, expo)
+- set the frame cap with _config().max_fps on desktop and Android
+- **web:** honour max_fps in the browser
+- **input:** **Breaking:** add BTN4, L1, L2, R1, R2 and SELECT; LB/RB no longer fire BTN1/BTN2 and west no longer fires BTN3
+- **input:** read analog sticks with input.stick(n)
+- **pause:** remap every action from the pause menu on keyboard and gamepad
+- **touch:** add BTN4, L1, L2, R1, R2 and SELECT touch overlay buttons
+- **input:** read analog triggers with input.trigger(n)
+- **input:** **Breaking:** one keyboard key per action (WASD, J/K/L/;, U/7/O/9, Tab); arrows, Z/X/C/V, Q/E, I and 1/3 no longer fire actions
+- **input:** the arrow keys aim stick 2 on keyboard and navigate the pause menu
+
+### Fixed
+
+- **input:** count a trigger as held only once it fires L2/R2
+- **pause:** undo a Pad Config capture with a stick click
+- **examples:** lift bottom-line hints clear of the screen edge and name the new keys in comments
+
+### Changed
+
+- **web:** drop ASYNCIFY, shrinking nekomata.wasm by about 900 KB
+- gate frame_pacer to web and tests instead of allowing dead code
+- **input:** resolve action bindings from a sampled controller frame
+- **input:** read raylib once per frame and share the analog fallback
+
+### Documentation
+
+- point the Windows zlib reference at check.yml and add the platforms run to Release Prep
+- record the batch-6 decisions on the remaining rlyrvra/usagi gaps
+- note in ADR 0002 that the batch-6 amendment drops ASYNCIFY
+- document the Based-on: usagi trailer for re-implemented upstream features
+- reflow the examples/text.lua header comment
+- list every input action and note triggers without an analog axis
+- **examples:** show all 13 actions, both sticks and both triggers in input_test
+- document the one-key-per-action keyboard layout and arrow-key stick 2
+- give J as BTN1's keyboard label in the input.mapping_for example
+
+### Tests
+
+- **web:** add a headless browser smoke test that checks the first sound plays
+
+### Chores
+
+- **android:** relaunch the smoke-test app if it is paused before boot
+- run macOS, Windows and Linux arm64 checks on demand, not on every PR
+- run the web smoke test after the web build
+- **web:** give headless Firefox software WebGL in the web smoke test
+- **web:** run the smoke test's Firefox headed under Xvfb
+
 ## [1.3.3] - 2026-12-10
 
 ### Fixed

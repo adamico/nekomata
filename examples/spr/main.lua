@@ -139,5 +139,5 @@ function _draw(_dt)
     gfx.px(s.x, s.y, s.color)
   end
 
-  gfx.text("LEFT/RIGHT to flip ship   BTN1 to flash tint", 4, neko.GAME_H - 10, gfx.COLOR_WHITE)
+  gfx.text("LEFT/RIGHT to flip ship   BTN1 to flash tint", 4, neko.GAME_H - 12, gfx.COLOR_WHITE)
 end

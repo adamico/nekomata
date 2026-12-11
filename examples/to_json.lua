@@ -8,8 +8,8 @@
 -- tolerates cycles and mixed-key tables.
 --
 -- Controls:
---   BTN1 (Z / pad-A): print the current state as JSON to stdout
---   BTN2 (X / pad-B): bump the score
+--   BTN1 (J / pad-A): print the current state as JSON to stdout
+--   BTN2 (K / pad-B): bump the score
 
 function _config()
   return { name = "to_json demo", game_id = "com.neko.tojsondemo" }
