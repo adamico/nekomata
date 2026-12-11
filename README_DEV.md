@@ -305,9 +305,10 @@ input.LEFT, input.RIGHT, input.UP, input.DOWN
 input.BTN1, input.BTN2, input.BTN3
 input.SOURCE_KEYBOARD, input.SOURCE_GAMEPAD
 
--- Input -- analog sticks
+-- Input -- analog sticks and triggers
 
 input.stick(n)
+input.trigger(n)
 
 -- Input -- mouse
 
@@ -970,6 +971,8 @@ perspective `input.pressed(input.BTN1)` still means "primary action."
 `input.pressed` and `input.released` are edge-detected across keyboard, gamepad
 buttons, and analog sticks. Tilting the stick past the deadzone fires a single
 press the frame it crosses; releasing fires the frame it falls back inside.
+`L2` and `R2` work the same way on an analog trigger: they go down once it is
+pulled halfway (0.5) and up when it falls back under.
 
 #### Control glyphs (source-aware)
 
@@ -993,7 +996,7 @@ local btn = input.mapping_for(input.BTN1) or "?"
 gfx.text("Press " .. btn .. " to jump", 10, 10, gfx.COLOR_WHITE)
 ```
 
-#### Analog sticks
+#### Analog sticks and triggers
 
 - `input.stick(n)` — returns `x, y` in `-1..1` for stick `n` (1 = left, 2 =
   right; y grows down). A radial deadzone makes a resting stick read exactly
@@ -1003,6 +1006,13 @@ gfx.text("Press " .. btn .. " to jump", 10, 10, gfx.COLOR_WHITE)
   touch) as ±1, diagonals normalised to length 1, and stick 2 reads `0, 0`;
   check `input.last_source() == input.SOURCE_GAMEPAD` to tell a real pad apart.
   Any `n` other than 1 or 2 is an argument error.
+- `input.trigger(n)` — returns trigger `n` (1 = left/L2, 2 = right/R2) as a
+  number in `0..1`, from released to fully pulled. A game that only wants
+  buttons never needs it: `input.held(input.L2)` fires from half pulled. Pads
+  that report their triggers as buttons read `0` or `1`. It reads the most
+  recently active pad; when the last source isn't a pad, it reads `1` while the
+  `L2`/`R2` action is held (keyboard or touch) and `0` otherwise. Any `n` other
+  than 1 or 2 is an argument error.
 
 #### Mouse
 
@@ -1072,8 +1082,9 @@ function keys `F1`–`F12`, `SPACE`, `ENTER`, `ESCAPE`, `TAB`, `BACKSPACE`,
 [Open an issue](https://github.com/nekomata-engine/nekomata/issues/new) or submit a PR
 if you need them.
 
-Raw gamepad reads (analog sticks, triggers, individual face buttons by index)
-are intentionally not exposed. The abstract `input.held(input.BTN1)` family
+Raw gamepad reads (individual face buttons by index) are intentionally not
+exposed; the sticks and triggers come through `input.stick` and
+`input.trigger`. The abstract `input.held(input.BTN1)` family
 covers gamepad input; if you need finer-grained control than that, you've likely
 outgrown Nekomata. Fork the engine or use Love2D!
 

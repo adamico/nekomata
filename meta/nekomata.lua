@@ -611,9 +611,9 @@ function pattern.step(handle) end
 ---- BTN3:   C, L; north face (Xbox Y, PS Triangle, Switch X)
 ---- BTN4:   V, U; west face (Xbox X, PS Square, Switch Y)
 ---- L1:     Q, I; left bumper (Xbox LB, PS L1, Switch L)
----- L2:     1, 7; left trigger (Xbox LT, PS L2, Switch ZL)
+---- L2:     1, 7; left trigger pulled halfway (Xbox LT, PS L2, Switch ZL)
 ---- R1:     E, O; right bumper (Xbox RB, PS R1, Switch R)
----- R2:     3, 9; right trigger (Xbox RT, PS R2, Switch ZR)
+---- R2:     3, 9; right trigger pulled halfway (Xbox RT, PS R2, Switch ZR)
 ---- SELECT: Tab; Select (Xbox View, PS Share, Switch -)
 ---
 ---Mouse buttons (separate from the action constants above):
@@ -780,6 +780,21 @@ function input.last_source() end
 ---@return number x  -1 (left) .. 1 (right)
 ---@return number y  -1 (up) .. 1 (down)
 function input.stick(n) end
+
+---Analog trigger `n` (1 = left / L2, 2 = right / R2) as a number in
+---0..1, from released to fully pulled. The `L2` and `R2` actions fire
+---once their trigger reaches 0.5, so a game that only wants buttons never
+---needs this. Pads that report their triggers as buttons read 0 or 1.
+---With several pads connected it reads the most recently active one, the
+---same pad that drives the glyphs.
+---
+---Keyboard and touch fallback: when the last source isn't a pad, it
+---reads 1 while the `L2`/`R2` action is held and 0 otherwise.
+---
+---Any `n` other than 1 or 2 raises an argument error.
+---@param n integer  1 (left trigger) or 2 (right trigger)
+---@return number  0 (released) .. 1 (fully pulled)
+function input.trigger(n) end
 
 ---Cursor position in game-space pixels (so it lines up with `gfx.*`
 ---coords regardless of window size or pixel-perfect scaling). Returns
