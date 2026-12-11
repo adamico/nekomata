@@ -66,7 +66,7 @@ nekomata dev
 
 `init` writes `main.lua` (with `_init` / `_update` / `_draw` stubs),
 `.luarc.json` for Lua LSP support, `.gitignore`, `meta/nekomata.lua` (API type
-stubs), and `NEKOMATA.md` (a copy of these docs).
+stubs), and `NEKOMATA_MANUAL.md` (a copy of these docs).
 
 Edit `main.lua`, save, and the running game picks up the change without
 restarting or losing state. Drawing "Hello, Nekomata!" looks like:
@@ -82,7 +82,7 @@ end
 
 Replace the `nekomata` binary with a newer release, or run `nekomata update` to fetch
 the latest. Then run `nekomata refresh` inside a project to refresh the LSP type
-stubs and embedded docs (`meta/nekomata.lua`, `.luarc.json`, `NEKOMATA.md`). It won't
+stubs and embedded docs (`meta/nekomata.lua`, `.luarc.json`, `NEKOMATA_MANUAL.md`). It won't
 touch `main.lua`.
 
 ## Feedback and Issues
@@ -96,8 +96,9 @@ Nekomata is for rapid 2D pixel-art prototyping in Lua. It's a great fit if you w
 to quickly try out an idea, if you're new to game programming, if you've hit
 Pico-8's token limit, or if you want something simpler than Love2D.
 
-It is **not** a fantasy console or a Love2D replacement. It doesn't target
-mobile or VR, and it isn't built for medium-to-large polished games.
+It is **not** a fantasy console or a Love2D replacement. Games export to
+Android, but it isn't built for touch-first mobile games or VR, nor for
+medium-to-large polished games.
 
 **Why Lua:** small, widely used in game tooling, and powerful enough to stay out
 of your way.
@@ -142,7 +143,7 @@ multi-file projects ship as a single binary or `.neko` with no extra config.
 Run with:
 
 - `nekomata init path/to/new_game` bootstraps a project (main.lua stub,
-  `.luarc.json`, `.gitignore`, LSP stubs, `NEKOMATA.md` docs, and empty
+  `.luarc.json`, `.gitignore`, LSP stubs, `NEKOMATA_MANUAL.md` docs, and empty
   `sfx/`, `music/`, `data/`, `images/` folders).
 - `nekomata dev path/to/my_game` for live-reload development (script, sprites,
   images and sfx reload on save; [Reset](#reset) re-runs `_init`).
