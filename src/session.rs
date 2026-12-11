@@ -1983,9 +1983,10 @@ impl Boot {
         // at the cap rather than at the panel's rate. `dt` stays the
         // real frame time, so game speed doesn't depend on the cap.
         //
-        // On web, the browser drives the frame rate through
-        // `emscripten_set_main_loop_arg` at requestAnimationFrame rate
-        // and the cap isn't applied yet. Don't call `set_target_fps`:
+        // On web, the browser drives the loop through
+        // `emscripten_set_main_loop_arg` at requestAnimationFrame rate,
+        // and `frame_callback` reaches the cap by skipping callbacks
+        // (`crate::frame_pacer`). Don't call `set_target_fps` there:
         // raylib's implementation uses `emscripten_sleep` for the pacing
         // wait, which would park the wasm inside the frame callback (the
         // same trap as `WindowShouldClose`; see `frame`). Without
@@ -3926,14 +3927,29 @@ unsafe extern "C" {
     ) -> i32;
     /// Emscripten's HTML5 API: `window.devicePixelRatio`.
     fn emscripten_get_device_pixel_ratio() -> f64;
+    /// `performance.now()`, in milliseconds.
+    fn emscripten_get_now() -> f64;
+}
+
+/// What the browser's main loop owns: the session and the **frame cap**
+/// pacer that decides which requestAnimationFrame callbacks run it.
+#[cfg(web)]
+struct WebLoop {
+    session: Box<Session>,
+    pacer: crate::frame_pacer::FramePacer,
 }
 
 #[cfg(web)]
 extern "C" fn frame_callback(arg: *mut std::ffi::c_void) {
-    // SAFETY: `arg` was set in `run_emscripten` from `Box::into_raw(Box<Session>)`
+    // SAFETY: `arg` was set in `run_emscripten` from `Box::into_raw(Box<WebLoop>)`
     // and is exclusively owned by the loop. No other code touches it.
-    let session: &mut Session = unsafe { &mut *(arg as *mut Session) };
-    session.frame();
+    let web_loop: &mut WebLoop = unsafe { &mut *(arg as *mut WebLoop) };
+    // Skipped callbacks don't touch raylib, so the next frame's `dt` is
+    // the real time since the last frame that ran.
+    let now = unsafe { emscripten_get_now() } / 1000.0;
+    if web_loop.pacer.tick(now) {
+        web_loop.session.frame();
+    }
 }
 
 #[cfg(web)]
@@ -3942,11 +3958,13 @@ fn run_emscripten(session: Box<Session>) {
     // pointer for the rest of the program (the tab being closed reclaims
     // it). simulate_infinite_loop=1 tells emscripten to throw a JS
     // unwinding exception so control never returns to us.
-    let session_ptr = Box::into_raw(session) as *mut std::ffi::c_void;
+    let pacer = crate::frame_pacer::FramePacer::new(session.config.max_fps);
+    let web_loop = Box::new(WebLoop { session, pacer });
+    let loop_ptr = Box::into_raw(web_loop) as *mut std::ffi::c_void;
     unsafe {
         emscripten_set_main_loop_arg(
             frame_callback,
-            session_ptr,
+            loop_ptr,
             0, // fps; 0 = drive at requestAnimationFrame rate (matches refresh)
             1, // simulate_infinite_loop
         );
