@@ -145,143 +145,93 @@ fn write_blob(game_id: &GameId, body: &str) -> std::io::Result<()> {
     crate::save::kv_write(&format!("neko.keymap.{}", game_id.as_str()), body)
 }
 
+/// The keys the Key Config flow can capture, with their stable
+/// canonical labels (layout-independent). Reserved keys (Esc, Enter,
+/// Delete, F-keys, modifiers) are intentionally absent. Input sampling
+/// reads every key here so an override can name any of them.
+pub const KEY_LABELS: &[(KeyboardKey, &str)] = &[
+    // Letters
+    (KeyboardKey::KEY_A, "A"),
+    (KeyboardKey::KEY_B, "B"),
+    (KeyboardKey::KEY_C, "C"),
+    (KeyboardKey::KEY_D, "D"),
+    (KeyboardKey::KEY_E, "E"),
+    (KeyboardKey::KEY_F, "F"),
+    (KeyboardKey::KEY_G, "G"),
+    (KeyboardKey::KEY_H, "H"),
+    (KeyboardKey::KEY_I, "I"),
+    (KeyboardKey::KEY_J, "J"),
+    (KeyboardKey::KEY_K, "K"),
+    (KeyboardKey::KEY_L, "L"),
+    (KeyboardKey::KEY_M, "M"),
+    (KeyboardKey::KEY_N, "N"),
+    (KeyboardKey::KEY_O, "O"),
+    (KeyboardKey::KEY_P, "P"),
+    (KeyboardKey::KEY_Q, "Q"),
+    (KeyboardKey::KEY_R, "R"),
+    (KeyboardKey::KEY_S, "S"),
+    (KeyboardKey::KEY_T, "T"),
+    (KeyboardKey::KEY_U, "U"),
+    (KeyboardKey::KEY_V, "V"),
+    (KeyboardKey::KEY_W, "W"),
+    (KeyboardKey::KEY_X, "X"),
+    (KeyboardKey::KEY_Y, "Y"),
+    (KeyboardKey::KEY_Z, "Z"),
+    // Digits (top row)
+    (KeyboardKey::KEY_ZERO, "0"),
+    (KeyboardKey::KEY_ONE, "1"),
+    (KeyboardKey::KEY_TWO, "2"),
+    (KeyboardKey::KEY_THREE, "3"),
+    (KeyboardKey::KEY_FOUR, "4"),
+    (KeyboardKey::KEY_FIVE, "5"),
+    (KeyboardKey::KEY_SIX, "6"),
+    (KeyboardKey::KEY_SEVEN, "7"),
+    (KeyboardKey::KEY_EIGHT, "8"),
+    (KeyboardKey::KEY_NINE, "9"),
+    // Arrows
+    (KeyboardKey::KEY_LEFT, "Left"),
+    (KeyboardKey::KEY_RIGHT, "Right"),
+    (KeyboardKey::KEY_UP, "Up"),
+    (KeyboardKey::KEY_DOWN, "Down"),
+    // Specials
+    (KeyboardKey::KEY_SPACE, "Space"),
+    (KeyboardKey::KEY_TAB, "Tab"),
+    (KeyboardKey::KEY_PERIOD, "Period"),
+    (KeyboardKey::KEY_COMMA, "Comma"),
+    (KeyboardKey::KEY_SLASH, "Slash"),
+    (KeyboardKey::KEY_APOSTROPHE, "Apostrophe"),
+    (KeyboardKey::KEY_SEMICOLON, "Semicolon"),
+    (KeyboardKey::KEY_MINUS, "Minus"),
+    (KeyboardKey::KEY_EQUAL, "Equal"),
+    (KeyboardKey::KEY_LEFT_BRACKET, "LeftBracket"),
+    (KeyboardKey::KEY_RIGHT_BRACKET, "RightBracket"),
+    (KeyboardKey::KEY_BACKSLASH, "Backslash"),
+    (KeyboardKey::KEY_GRAVE, "Backtick"),
+    (KeyboardKey::KEY_INSERT, "Insert"),
+    (KeyboardKey::KEY_HOME, "Home"),
+    (KeyboardKey::KEY_END, "End"),
+    (KeyboardKey::KEY_PAGE_UP, "PageUp"),
+    (KeyboardKey::KEY_PAGE_DOWN, "PageDown"),
+];
+
 /// Stable canonical label for a key, layout-independent. Returns `None`
 /// for keys that aren't in our supported capture set; callers must
-/// reject those during the Key Config flow. Reserved (Esc, Enter,
-/// Delete, F-keys, modifiers) are intentionally absent.
+/// reject those during the Key Config flow.
 pub fn key_label(k: KeyboardKey) -> Option<&'static str> {
-    Some(match k {
-        // Letters
-        KeyboardKey::KEY_A => "A",
-        KeyboardKey::KEY_B => "B",
-        KeyboardKey::KEY_C => "C",
-        KeyboardKey::KEY_D => "D",
-        KeyboardKey::KEY_E => "E",
-        KeyboardKey::KEY_F => "F",
-        KeyboardKey::KEY_G => "G",
-        KeyboardKey::KEY_H => "H",
-        KeyboardKey::KEY_I => "I",
-        KeyboardKey::KEY_J => "J",
-        KeyboardKey::KEY_K => "K",
-        KeyboardKey::KEY_L => "L",
-        KeyboardKey::KEY_M => "M",
-        KeyboardKey::KEY_N => "N",
-        KeyboardKey::KEY_O => "O",
-        KeyboardKey::KEY_P => "P",
-        KeyboardKey::KEY_Q => "Q",
-        KeyboardKey::KEY_R => "R",
-        KeyboardKey::KEY_S => "S",
-        KeyboardKey::KEY_T => "T",
-        KeyboardKey::KEY_U => "U",
-        KeyboardKey::KEY_V => "V",
-        KeyboardKey::KEY_W => "W",
-        KeyboardKey::KEY_X => "X",
-        KeyboardKey::KEY_Y => "Y",
-        KeyboardKey::KEY_Z => "Z",
-        // Digits (top row)
-        KeyboardKey::KEY_ZERO => "0",
-        KeyboardKey::KEY_ONE => "1",
-        KeyboardKey::KEY_TWO => "2",
-        KeyboardKey::KEY_THREE => "3",
-        KeyboardKey::KEY_FOUR => "4",
-        KeyboardKey::KEY_FIVE => "5",
-        KeyboardKey::KEY_SIX => "6",
-        KeyboardKey::KEY_SEVEN => "7",
-        KeyboardKey::KEY_EIGHT => "8",
-        KeyboardKey::KEY_NINE => "9",
-        // Arrows
-        KeyboardKey::KEY_LEFT => "Left",
-        KeyboardKey::KEY_RIGHT => "Right",
-        KeyboardKey::KEY_UP => "Up",
-        KeyboardKey::KEY_DOWN => "Down",
-        // Specials
-        KeyboardKey::KEY_SPACE => "Space",
-        KeyboardKey::KEY_TAB => "Tab",
-        KeyboardKey::KEY_PERIOD => "Period",
-        KeyboardKey::KEY_COMMA => "Comma",
-        KeyboardKey::KEY_SLASH => "Slash",
-        KeyboardKey::KEY_APOSTROPHE => "Apostrophe",
-        KeyboardKey::KEY_SEMICOLON => "Semicolon",
-        KeyboardKey::KEY_MINUS => "Minus",
-        KeyboardKey::KEY_EQUAL => "Equal",
-        KeyboardKey::KEY_LEFT_BRACKET => "LeftBracket",
-        KeyboardKey::KEY_RIGHT_BRACKET => "RightBracket",
-        KeyboardKey::KEY_BACKSLASH => "Backslash",
-        KeyboardKey::KEY_GRAVE => "Backtick",
-        KeyboardKey::KEY_INSERT => "Insert",
-        KeyboardKey::KEY_HOME => "Home",
-        KeyboardKey::KEY_END => "End",
-        KeyboardKey::KEY_PAGE_UP => "PageUp",
-        KeyboardKey::KEY_PAGE_DOWN => "PageDown",
-        _ => return None,
-    })
+    KEY_LABELS
+        .iter()
+        .find(|(key, _)| *key == k)
+        .map(|(_, l)| *l)
 }
 
 /// Inverse of `key_label`. Anything outside the supported capture set
 /// returns `None` so a hand-edited keymap.json can't smuggle in
 /// reserved keys.
 pub fn key_from_label(label: &str) -> Option<KeyboardKey> {
-    Some(match label {
-        "A" => KeyboardKey::KEY_A,
-        "B" => KeyboardKey::KEY_B,
-        "C" => KeyboardKey::KEY_C,
-        "D" => KeyboardKey::KEY_D,
-        "E" => KeyboardKey::KEY_E,
-        "F" => KeyboardKey::KEY_F,
-        "G" => KeyboardKey::KEY_G,
-        "H" => KeyboardKey::KEY_H,
-        "I" => KeyboardKey::KEY_I,
-        "J" => KeyboardKey::KEY_J,
-        "K" => KeyboardKey::KEY_K,
-        "L" => KeyboardKey::KEY_L,
-        "M" => KeyboardKey::KEY_M,
-        "N" => KeyboardKey::KEY_N,
-        "O" => KeyboardKey::KEY_O,
-        "P" => KeyboardKey::KEY_P,
-        "Q" => KeyboardKey::KEY_Q,
-        "R" => KeyboardKey::KEY_R,
-        "S" => KeyboardKey::KEY_S,
-        "T" => KeyboardKey::KEY_T,
-        "U" => KeyboardKey::KEY_U,
-        "V" => KeyboardKey::KEY_V,
-        "W" => KeyboardKey::KEY_W,
-        "X" => KeyboardKey::KEY_X,
-        "Y" => KeyboardKey::KEY_Y,
-        "Z" => KeyboardKey::KEY_Z,
-        "0" => KeyboardKey::KEY_ZERO,
-        "1" => KeyboardKey::KEY_ONE,
-        "2" => KeyboardKey::KEY_TWO,
-        "3" => KeyboardKey::KEY_THREE,
-        "4" => KeyboardKey::KEY_FOUR,
-        "5" => KeyboardKey::KEY_FIVE,
-        "6" => KeyboardKey::KEY_SIX,
-        "7" => KeyboardKey::KEY_SEVEN,
-        "8" => KeyboardKey::KEY_EIGHT,
-        "9" => KeyboardKey::KEY_NINE,
-        "Left" => KeyboardKey::KEY_LEFT,
-        "Right" => KeyboardKey::KEY_RIGHT,
-        "Up" => KeyboardKey::KEY_UP,
-        "Down" => KeyboardKey::KEY_DOWN,
-        "Space" => KeyboardKey::KEY_SPACE,
-        "Tab" => KeyboardKey::KEY_TAB,
-        "Period" => KeyboardKey::KEY_PERIOD,
-        "Comma" => KeyboardKey::KEY_COMMA,
-        "Slash" => KeyboardKey::KEY_SLASH,
-        "Apostrophe" => KeyboardKey::KEY_APOSTROPHE,
-        "Semicolon" => KeyboardKey::KEY_SEMICOLON,
-        "Minus" => KeyboardKey::KEY_MINUS,
-        "Equal" => KeyboardKey::KEY_EQUAL,
-        "LeftBracket" => KeyboardKey::KEY_LEFT_BRACKET,
-        "RightBracket" => KeyboardKey::KEY_RIGHT_BRACKET,
-        "Backslash" => KeyboardKey::KEY_BACKSLASH,
-        "Backtick" => KeyboardKey::KEY_GRAVE,
-        "Insert" => KeyboardKey::KEY_INSERT,
-        "Home" => KeyboardKey::KEY_HOME,
-        "End" => KeyboardKey::KEY_END,
-        "PageUp" => KeyboardKey::KEY_PAGE_UP,
-        "PageDown" => KeyboardKey::KEY_PAGE_DOWN,
-        _ => return None,
-    })
+    KEY_LABELS
+        .iter()
+        .find(|(_, l)| *l == label)
+        .map(|(k, _)| *k)
 }
 
 #[cfg(test)]

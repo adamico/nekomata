@@ -1573,7 +1573,7 @@ struct Session {
     /// fallback layout.
     gamepad_probe: input::GamepadProbe,
     /// Per-frame snapshot of analog-stick axis values, consumed by
-    /// `action_pressed` / `action_released` so menus can be navigated
+    /// `controller::resolve` so menus can be navigated
     /// with the stick (edge-detected, just like the d-pad).
     axis_edges: input::AxisEdgeTracker,
     /// Mask of inputs the player was holding while the pause menu was

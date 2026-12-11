@@ -10,6 +10,7 @@
 //! lets the closures sit alongside `gfx.*` in `_draw` without fighting
 //! the `&mut RaylibHandle` borrow that `begin_texture_mode` holds.
 
+use crate::controller::{self, ControllerFrame};
 use crate::keymap::Keymap;
 use crate::pad_map::PadMap;
 use crate::touch::{MAX_TOUCHES, RawTouch, TouchFrame, TouchPoint};
@@ -152,7 +153,7 @@ fn key_bit_index(value: u32) -> Option<usize> {
 
 /// Deadzone for analog-stick direction checks. Values within +/- this
 /// range count as centered.
-const STICK_DEADZONE: f32 = 0.3;
+pub const STICK_DEADZONE: f32 = 0.3;
 
 /// Upper bound on gamepad slots to poll. Matches sola-raylib max. Any connected
 /// pad (Steam Deck built-in, external pad over USB/Bluetooth, dongle) fires
@@ -162,19 +163,19 @@ pub const MAX_GAMEPADS: i32 = 4;
 
 /// Bindings for a single action: the keyboard keys, gamepad buttons, and
 /// analog-axis directions that all count as "this action is pressed".
-struct Binding {
-    keys: &'static [KeyboardKey],
-    buttons: &'static [GamepadButton],
+pub struct Binding {
+    pub keys: &'static [KeyboardKey],
+    pub buttons: &'static [GamepadButton],
     /// (axis, sign) pairs. Sign is -1 for "tilt negative" or +1 for "tilt
     /// positive"; either direction past the deadzone triggers the action.
-    axes: &'static [(GamepadAxis, i8)],
+    pub axes: &'static [(GamepadAxis, i8)],
 }
 
 /// Indexed by action_id - 1. The source of truth for the input map.
 /// Add a new row and a matching `ACTION_*` constant to introduce a new
-/// action; `is_valid_action` / `action_down` / `action_pressed` will
+/// action; `is_valid_action` and `controller::resolve` will
 /// automatically include it.
-const BINDINGS: [Binding; 7] = [
+pub const BINDINGS: [Binding; 7] = [
     // LEFT
     Binding {
         keys: &[KeyboardKey::KEY_LEFT, KeyboardKey::KEY_A],
@@ -251,7 +252,7 @@ const SWITCH_BTN2_BUTTONS: [GamepadButton; 2] = [
 /// as the static `BINDINGS[i].buttons` for everyone except Switch on
 /// BTN1/BTN2, where south/east are swapped to match Nintendo's
 /// "A=primary, B=cancel" convention.
-fn effective_face_buttons(action: u32, family: GamepadFamily) -> &'static [GamepadButton] {
+pub fn effective_face_buttons(action: u32, family: GamepadFamily) -> &'static [GamepadButton] {
     use GamepadFamily::Nintendo;
     match (action, family) {
         (ACTION_BTN1, Nintendo) => &SWITCH_BTN1_BUTTONS,
@@ -303,20 +304,6 @@ impl GamepadFamily {
         }
         GamepadFamily::Xbox
     }
-}
-
-/// First connected gamepad's family. Multiple pads are rare in
-/// practice; pick slot 0 (or the lowest connected slot) so the glyphs
-/// stay stable as long as a single pad is in use.
-pub fn current_gamepad_family(rl: &RaylibHandle) -> GamepadFamily {
-    for pad in 0..MAX_GAMEPADS {
-        if rl.is_gamepad_available(pad)
-            && let Some(name) = rl.get_gamepad_name(pad)
-        {
-            return GamepadFamily::detect(&name);
-        }
-    }
-    GamepadFamily::default()
 }
 
 /// Tracks per-slot gamepad names across frames so the session can log
@@ -374,12 +361,12 @@ impl Default for GamepadProbe {
 }
 
 /// Snapshot of the previous frame's analog-stick axis values, indexed
-/// `[pad][0] = LEFT_X`, `[pad][1] = LEFT_Y`. `action_pressed` and
-/// `action_released` consult this to edge-detect stick directions
-/// against the live raylib reading, which makes menus navigable with
+/// `[pad][0] = LEFT_X`, `[pad][1] = LEFT_Y`. `controller::resolve`
+/// consults this to edge-detect stick directions
+/// against this frame's reading, which makes menus navigable with
 /// the stick the same way they are with the d-pad. `snapshot` is
-/// called once per frame, *after* that frame's `action_pressed` /
-/// `action_released` reads, so the values rolled forward represent
+/// called once per frame, *after* that frame's input is
+/// resolved, so the values rolled forward represent
 /// "what was true at frame end."
 pub struct AxisEdgeTracker {
     prev: [[f32; 2]; MAX_GAMEPADS as usize],
@@ -392,6 +379,15 @@ impl AxisEdgeTracker {
         }
     }
 
+    /// Test-only tracker whose last-frame left stick on `pad` read
+    /// `(x, y)`.
+    #[cfg(test)]
+    pub fn with_left_stick(pad: i32, x: f32, y: f32) -> Self {
+        let mut t = Self::new();
+        t.prev[pad as usize] = [x, y];
+        t
+    }
+
     fn axis_idx(axis: GamepadAxis) -> Option<usize> {
         match axis {
             GamepadAxis::GAMEPAD_AXIS_LEFT_X => Some(0),
@@ -400,12 +396,12 @@ impl AxisEdgeTracker {
         }
     }
 
-    fn was_past(&self, pad: i32, axis: GamepadAxis, sign: i8) -> bool {
+    pub fn was_past(&self, pad: i32, axis: GamepadAxis, sign: i8) -> bool {
         let Some(i) = Self::axis_idx(axis) else {
             return false;
         };
         let v = self.prev[pad as usize][i];
-        (sign < 0 && v < -STICK_DEADZONE) || (sign > 0 && v > STICK_DEADZONE)
+        crate::controller::axis_past(v, sign)
     }
 
     pub fn snapshot(&mut self, rl: &RaylibHandle) {
@@ -487,7 +483,7 @@ fn axis_label(axis: GamepadAxis, sign: i8) -> &'static str {
 
 /// Per-action binding split into keyboard and gamepad strings for the
 /// pause menu's Input Test table. Override-replaces-defaults mirrors
-/// `action_pressed` on both the keyboard side (Keymap) and the gamepad
+/// `controller::resolve` on both the keyboard side (Keymap) and the gamepad
 /// side (PadMap).
 pub fn binding_columns(
     keymap: &Keymap,
@@ -611,263 +607,11 @@ pub fn polled_gamepad_slots(window_focused: bool) -> std::ops::Range<i32> {
     }
 }
 
-/// Returns the input source that fired any bound action this frame
-/// and, for gamepad sources, the specific pad slot that fired. Gamepad
-/// wins ties since gamepads only emit deliberate input. If neither
-/// side fired anything bound, `(prior, None)` is returned so a stray
-/// Esc or F-key press can't flip the indicator.
-///
-/// The pad slot is what lets `mapping_for` pick the right family for
-/// glyphs when multiple controllers of different families are
-/// connected: pressing X on a DualShock at slot 1 should label as
-/// "Cross" regardless of what's at slot 0.
-pub fn detect_source(
-    rl: &RaylibHandle,
-    keymap: &Keymap,
-    pad_map: &PadMap,
-    prior: InputSource,
-) -> (InputSource, Option<i32>) {
-    let focused = rl.is_window_focused();
-    for (i, b) in BINDINGS.iter().enumerate() {
-        let action = (i + 1) as u32;
-        for pad in polled_gamepad_slots(focused) {
-            if !rl.is_gamepad_available(pad) {
-                continue;
-            }
-            if let Some(btn) = pad_map.override_for(action) {
-                if rl.is_gamepad_button_down(pad, btn) {
-                    return (InputSource::Gamepad, Some(pad));
-                }
-            } else {
-                for btn in b.buttons {
-                    if pad_map.is_used_as_override(*btn) {
-                        continue;
-                    }
-                    if rl.is_gamepad_button_down(pad, *btn) {
-                        return (InputSource::Gamepad, Some(pad));
-                    }
-                }
-                for (axis, sign) in b.axes {
-                    let v = rl.get_gamepad_axis_movement(pad, *axis);
-                    if (*sign < 0 && v < -STICK_DEADZONE) || (*sign > 0 && v > STICK_DEADZONE) {
-                        return (InputSource::Gamepad, Some(pad));
-                    }
-                }
-            }
-        }
-    }
-    for (i, b) in BINDINGS.iter().enumerate() {
-        let action = (i + 1) as u32;
-        if let Some(k) = keymap.override_for(action) {
-            if rl.is_key_down(k) {
-                return (InputSource::Keyboard, None);
-            }
-        } else {
-            for k in b.keys {
-                if keymap.is_used_as_override(*k) {
-                    continue;
-                }
-                if rl.is_key_down(*k) {
-                    return (InputSource::Keyboard, None);
-                }
-            }
-        }
-    }
-    (prior, None)
-}
-
 /// True if `action` is one of the exposed `ACTION_*` constants. Currently
 /// only consumed by tests, but kept public for future runtime validation.
 #[allow(dead_code)]
 pub fn is_valid_action(action: u32) -> bool {
     binding(action).is_some()
-}
-
-/// True while any source bound to `action` is held. An override
-/// replaces this action's defaults on its own side (Pico-8 "replace"
-/// semantics, applied independently to keyboard and gamepad); a default
-/// key / button claimed as another action's override is suppressed so
-/// it only fires its current owner. Gamepad face buttons use the
-/// per-pad family (so a Switch Pro at slot 2 fires BTN1 from its A
-/// button, even if an Xbox-style pad is in slot 0). When `pad_map`
-/// overrides BTN1/2/3 the Nintendo south/east swap stops applying:
-/// the player picked a specific physical button and that's what fires.
-pub fn action_down(rl: &RaylibHandle, keymap: &Keymap, pad_map: &PadMap, action: u32) -> bool {
-    let Some(b) = binding(action) else {
-        return false;
-    };
-    if let Some(k) = keymap.override_for(action) {
-        if rl.is_key_down(k) {
-            return true;
-        }
-    } else {
-        for k in b.keys {
-            if keymap.is_used_as_override(*k) {
-                continue;
-            }
-            if rl.is_key_down(*k) {
-                return true;
-            }
-        }
-    }
-    for pad in polled_gamepad_slots(rl.is_window_focused()) {
-        if !rl.is_gamepad_available(pad) {
-            continue;
-        }
-        if let Some(btn) = pad_map.override_for(action) {
-            if rl.is_gamepad_button_down(pad, btn) {
-                return true;
-            }
-        } else {
-            let buttons = effective_face_buttons(action, pad_family(rl, pad));
-            for btn in buttons {
-                if pad_map.is_used_as_override(*btn) {
-                    continue;
-                }
-                if rl.is_gamepad_button_down(pad, *btn) {
-                    return true;
-                }
-            }
-            for (axis, sign) in b.axes {
-                let v = rl.get_gamepad_axis_movement(pad, *axis);
-                if (*sign < 0 && v < -STICK_DEADZONE) || (*sign > 0 && v > STICK_DEADZONE) {
-                    return true;
-                }
-            }
-        }
-    }
-    false
-}
-
-/// True the frame any key, button, or stick direction bound to
-/// `action` transitions to pressed. For analog sticks, "pressed" means
-/// the stick crossed the deadzone since last frame; the comparison
-/// reads from `axes`, which the session refreshes once per frame.
-/// Override semantics match `action_down`. Face buttons use the
-/// per-pad family.
-pub fn action_pressed(
-    rl: &RaylibHandle,
-    keymap: &Keymap,
-    pad_map: &PadMap,
-    axes: &AxisEdgeTracker,
-    action: u32,
-) -> bool {
-    let Some(b) = binding(action) else {
-        return false;
-    };
-    if let Some(k) = keymap.override_for(action) {
-        if rl.is_key_pressed(k) {
-            return true;
-        }
-    } else {
-        for k in b.keys {
-            if keymap.is_used_as_override(*k) {
-                continue;
-            }
-            if rl.is_key_pressed(*k) {
-                return true;
-            }
-        }
-    }
-    for pad in polled_gamepad_slots(rl.is_window_focused()) {
-        if !rl.is_gamepad_available(pad) {
-            continue;
-        }
-        if let Some(btn) = pad_map.override_for(action) {
-            if rl.is_gamepad_button_pressed(pad, btn) {
-                return true;
-            }
-        } else {
-            let buttons = effective_face_buttons(action, pad_family(rl, pad));
-            for btn in buttons {
-                if pad_map.is_used_as_override(*btn) {
-                    continue;
-                }
-                if rl.is_gamepad_button_pressed(pad, *btn) {
-                    return true;
-                }
-            }
-            for (axis, sign) in b.axes {
-                let v = rl.get_gamepad_axis_movement(pad, *axis);
-                let curr_past =
-                    (*sign < 0 && v < -STICK_DEADZONE) || (*sign > 0 && v > STICK_DEADZONE);
-                if curr_past && !axes.was_past(pad, *axis, *sign) {
-                    return true;
-                }
-            }
-        }
-    }
-    false
-}
-
-/// True the frame any key, button, or stick direction bound to
-/// `action` transitions from pressed to released. Analog sticks
-/// release when they fall back inside the deadzone; the comparison
-/// reads from `axes`. Override semantics match `action_down`. Face
-/// buttons use the per-pad family.
-pub fn action_released(
-    rl: &RaylibHandle,
-    keymap: &Keymap,
-    pad_map: &PadMap,
-    axes: &AxisEdgeTracker,
-    action: u32,
-) -> bool {
-    let Some(b) = binding(action) else {
-        return false;
-    };
-    if let Some(k) = keymap.override_for(action) {
-        if rl.is_key_released(k) {
-            return true;
-        }
-    } else {
-        for k in b.keys {
-            if keymap.is_used_as_override(*k) {
-                continue;
-            }
-            if rl.is_key_released(*k) {
-                return true;
-            }
-        }
-    }
-    for pad in polled_gamepad_slots(rl.is_window_focused()) {
-        if !rl.is_gamepad_available(pad) {
-            continue;
-        }
-        if let Some(btn) = pad_map.override_for(action) {
-            if rl.is_gamepad_button_released(pad, btn) {
-                return true;
-            }
-        } else {
-            let buttons = effective_face_buttons(action, pad_family(rl, pad));
-            for btn in buttons {
-                if pad_map.is_used_as_override(*btn) {
-                    continue;
-                }
-                if rl.is_gamepad_button_released(pad, *btn) {
-                    return true;
-                }
-            }
-            for (axis, sign) in b.axes {
-                let v = rl.get_gamepad_axis_movement(pad, *axis);
-                let curr_past =
-                    (*sign < 0 && v < -STICK_DEADZONE) || (*sign > 0 && v > STICK_DEADZONE);
-                if !curr_past && axes.was_past(pad, *axis, *sign) {
-                    return true;
-                }
-            }
-        }
-    }
-    false
-}
-
-/// Resolves the family of a single pad slot. Used by `action_down` /
-/// `action_pressed` / `action_released` so each connected pad is
-/// matched against its own family's face button layout. Falls back to
-/// `GamepadFamily::default` for slots whose name can't be read.
-fn pad_family(rl: &RaylibHandle, pad: i32) -> GamepadFamily {
-    rl.get_gamepad_name(pad)
-        .map(|n| GamepadFamily::detect(&n))
-        .unwrap_or_default()
 }
 
 /// Inverts the screen-to-game render transform so a window-pixel mouse
@@ -1094,35 +838,23 @@ impl InputState {
             prior_source,
             prior_pad,
         } = ctx;
-        let mut down = 0u32;
-        let mut pressed = 0u32;
-        let mut released = 0u32;
-        for (i, _) in BINDINGS.iter().enumerate() {
-            let action = (i + 1) as u32;
-            if action_down(rl, keymap, pad_map, action) {
-                down |= 1 << i;
-            }
-            if action_pressed(rl, keymap, pad_map, axes, action) {
-                pressed |= 1 << i;
-            }
-            if action_released(rl, keymap, pad_map, axes, action) {
-                released |= 1 << i;
-            }
-        }
+        let frame = ControllerFrame::sample(rl);
+        let actions = controller::resolve(&frame, keymap, pad_map, axes);
         let m = rl.get_mouse_position();
         let sw = rl.get_screen_width();
         let sh = rl.get_screen_height();
         let (mx, my) = screen_to_game(m.x, m.y, sw, sh, res, pixel_perfect);
-        let (last_source, fired_pad) = detect_source(rl, keymap, pad_map, prior_source);
+        let (last_source, fired_pad) =
+            controller::detect_source(&frame, keymap, pad_map, prior_source);
         // Carry the slot forward when nothing fired so a stretch of
         // idle frames doesn't wipe the glyph identity.
         let last_pad = fired_pad.or(prior_pad);
         // Family follows whichever pad was last actively used. Falls
-        // back to slot 0's family (or default) before any pad has
-        // fired so glyphs render reasonably on first frame.
+        // back to the active family before any pad has fired so glyphs
+        // render reasonably on first frame.
         let gamepad_family = match last_pad {
-            Some(pad) => pad_family(rl, pad),
-            None => current_gamepad_family(rl),
+            Some(pad) => frame.pad_family(pad),
+            None => frame.active_family(),
         };
         let mapping = std::array::from_fn(|i| {
             mapping_for((i + 1) as u32, keymap, pad_map, last_source, gamepad_family)
@@ -1132,20 +864,20 @@ impl InputState {
         let mut keys_released = 0u128;
         for (i, (_, key)) in KEY_TABLE.iter().enumerate() {
             let bit = 1u128 << i;
-            if rl.is_key_down(*key) {
+            if frame.keys_down.contains(*key) {
                 keys_held |= bit;
             }
-            if rl.is_key_pressed(*key) {
+            if frame.keys_pressed.contains(*key) {
                 keys_pressed |= bit;
             }
-            if rl.is_key_released(*key) {
+            if frame.keys_released.contains(*key) {
                 keys_released |= bit;
             }
         }
         Self {
-            actions_down: down,
-            actions_pressed: pressed,
-            actions_released: released,
+            actions_down: actions.actions_down,
+            actions_pressed: actions.actions_pressed,
+            actions_released: actions.actions_released,
             keys_held,
             keys_pressed,
             keys_released,

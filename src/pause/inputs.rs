@@ -11,9 +11,10 @@
 //! construct these structs directly without any raylib handle.
 
 use super::ACTION_COUNT;
+use crate::controller::{self, ControllerFrame};
 use crate::input::{
-    self, ACTION_BTN1, ACTION_BTN2, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
-    AxisEdgeTracker, action_bit, polled_gamepad_slots,
+    ACTION_BTN1, ACTION_BTN2, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP, AxisEdgeTracker,
+    action_bit, polled_gamepad_slots,
 };
 use crate::keymap::Keymap;
 use crate::pad_map::{self, PadMap};
@@ -136,7 +137,7 @@ pub struct PauseFrame<'a> {
 }
 
 /// Reads the navigation inputs once per frame. Face buttons are
-/// per-pad family-aware inside `action_pressed`, so this works
+/// per-pad family-aware inside `controller::resolve`, so this works
 /// correctly when multiple controllers of different families are
 /// connected. Analog stick edge detection comes from `axes`.
 ///
@@ -160,14 +161,14 @@ pub(super) fn read_inputs(
         || rl.is_key_pressed(KeyboardKey::KEY_P)
         || start_press
         || (enter && !pause_open);
+    let actions = controller::resolve(&ControllerFrame::sample(rl), keymap, pad_map, axes);
     MenuInputs {
-        up: input::action_pressed(rl, keymap, pad_map, axes, ACTION_UP),
-        down: input::action_pressed(rl, keymap, pad_map, axes, ACTION_DOWN),
-        left: input::action_pressed(rl, keymap, pad_map, axes, ACTION_LEFT),
-        right: input::action_pressed(rl, keymap, pad_map, axes, ACTION_RIGHT),
-        btn1: input::action_pressed(rl, keymap, pad_map, axes, ACTION_BTN1)
-            || (enter && pause_open),
-        btn2: input::action_pressed(rl, keymap, pad_map, axes, ACTION_BTN2),
+        up: actions.pressed(ACTION_UP),
+        down: actions.pressed(ACTION_DOWN),
+        left: actions.pressed(ACTION_LEFT),
+        right: actions.pressed(ACTION_RIGHT),
+        btn1: actions.pressed(ACTION_BTN1) || (enter && pause_open),
+        btn2: actions.pressed(ACTION_BTN2),
         toggle,
         start_press,
         backspace: rl.is_key_pressed(KeyboardKey::KEY_BACKSPACE),
@@ -184,10 +185,17 @@ pub(super) fn snapshot_tester(
     pad_map: &PadMap,
     overlay_held: u32,
 ) -> [bool; ACTION_COUNT] {
+    // Held actions don't read stick edges, so last frame's stick
+    // readings don't matter here.
+    let actions = controller::resolve(
+        &ControllerFrame::sample(rl),
+        keymap,
+        pad_map,
+        &AxisEdgeTracker::new(),
+    );
     let mut out = [false; ACTION_COUNT];
     for (i, slot) in out.iter_mut().enumerate() {
-        *slot =
-            input::action_down(rl, keymap, pad_map, (i + 1) as u32) || overlay_held & (1 << i) != 0;
+        *slot = actions.down((i + 1) as u32) || overlay_held & (1 << i) != 0;
     }
     out
 }

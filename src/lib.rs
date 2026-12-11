@@ -30,6 +30,7 @@ mod bundle;
 #[cfg(not(android))]
 mod cli;
 mod config;
+mod controller;
 mod debug;
 mod diag;
 mod effect;

@@ -1,0 +1,736 @@
+//! Binding resolution, split like touch: sampling reads raylib into a
+//! raw [`ControllerFrame`] (keys and pad buttons down, pressed and
+//! released, axis values and the controller family per pad), and
+//! [`resolve`] turns that frame, the keymap and the pad map into the
+//! [`ResolvedInput`] for one frame. Sampling knows nothing about
+//! bindings; resolution never touches raylib, so tests feed it frames
+//! built by hand.
+
+use crate::input::{
+    AxisEdgeTracker, BINDINGS, Binding, GamepadFamily, InputSource, KEY_TABLE, MAX_GAMEPADS,
+    STICK_DEADZONE, effective_face_buttons, polled_gamepad_slots,
+};
+use crate::keymap::{KEY_LABELS, Keymap};
+use crate::pad_map::PadMap;
+use sola_raylib::prelude::*;
+
+/// A set of keyboard keys, by raylib key code. Codes run below 384.
+#[derive(Default, Copy, Clone, Debug, PartialEq, Eq)]
+pub struct KeySet([u128; 3]);
+
+impl KeySet {
+    fn slot(k: KeyboardKey) -> Option<(usize, u32)> {
+        let code = usize::try_from(k as i32).ok()?;
+        (code < 384).then_some((code / 128, (code % 128) as u32))
+    }
+
+    pub fn insert(&mut self, k: KeyboardKey) {
+        if let Some((word, bit)) = Self::slot(k) {
+            self.0[word] |= 1 << bit;
+        }
+    }
+
+    pub fn contains(&self, k: KeyboardKey) -> bool {
+        Self::slot(k).is_some_and(|(word, bit)| self.0[word] & (1 << bit) != 0)
+    }
+}
+
+/// A set of gamepad buttons, by raylib button code (0..=17).
+#[derive(Default, Copy, Clone, Debug, PartialEq, Eq)]
+pub struct ButtonSet(u32);
+
+impl ButtonSet {
+    pub fn insert(&mut self, b: GamepadButton) {
+        self.0 |= 1 << (b as u32);
+    }
+
+    pub fn contains(&self, b: GamepadButton) -> bool {
+        self.0 & (1 << (b as u32)) != 0
+    }
+}
+
+/// Every gamepad button raylib reports, read into each [`PadFrame`].
+const ALL_BUTTONS: [GamepadButton; 17] = [
+    GamepadButton::GAMEPAD_BUTTON_LEFT_FACE_UP,
+    GamepadButton::GAMEPAD_BUTTON_LEFT_FACE_RIGHT,
+    GamepadButton::GAMEPAD_BUTTON_LEFT_FACE_DOWN,
+    GamepadButton::GAMEPAD_BUTTON_LEFT_FACE_LEFT,
+    GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_UP,
+    GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT,
+    GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_DOWN,
+    GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_LEFT,
+    GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_1,
+    GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_2,
+    GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1,
+    GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_2,
+    GamepadButton::GAMEPAD_BUTTON_MIDDLE_LEFT,
+    GamepadButton::GAMEPAD_BUTTON_MIDDLE,
+    GamepadButton::GAMEPAD_BUTTON_MIDDLE_RIGHT,
+    GamepadButton::GAMEPAD_BUTTON_LEFT_THUMB,
+    GamepadButton::GAMEPAD_BUTTON_RIGHT_THUMB,
+];
+
+/// Every gamepad axis raylib reports, in raylib order, so
+/// `axes[axis as usize]` reads one. Sticks run `-1..1`; raylib reports
+/// triggers `-1` (released) to `1` (fully pulled).
+const ALL_AXES: [GamepadAxis; 6] = [
+    GamepadAxis::GAMEPAD_AXIS_LEFT_X,
+    GamepadAxis::GAMEPAD_AXIS_LEFT_Y,
+    GamepadAxis::GAMEPAD_AXIS_RIGHT_X,
+    GamepadAxis::GAMEPAD_AXIS_RIGHT_Y,
+    GamepadAxis::GAMEPAD_AXIS_LEFT_TRIGGER,
+    GamepadAxis::GAMEPAD_AXIS_RIGHT_TRIGGER,
+];
+
+/// One gamepad slot as raylib reported it this frame.
+#[derive(Default, Copy, Clone, Debug, PartialEq)]
+pub struct PadFrame {
+    /// A pad is plugged into this slot.
+    pub available: bool,
+    /// Family detected from the pad's name; `None` when raylib has no
+    /// name for the slot.
+    pub family: Option<GamepadFamily>,
+    pub buttons_down: ButtonSet,
+    pub buttons_pressed: ButtonSet,
+    pub buttons_released: ButtonSet,
+    /// Indexed by `GamepadAxis as usize`.
+    pub axes: [f32; 6],
+}
+
+impl PadFrame {
+    pub fn axis(&self, axis: GamepadAxis) -> f32 {
+        self.axes.get(axis as usize).copied().unwrap_or(0.0)
+    }
+}
+
+/// The raw controller frame: everything binding resolution reads,
+/// sampled from raylib once per frame with no binding logic applied.
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct ControllerFrame {
+    /// The window has focus. Pads are ignored while it doesn't, so a
+    /// controller used in another app can't drive the game.
+    pub focused: bool,
+    pub keys_down: KeySet,
+    pub keys_pressed: KeySet,
+    pub keys_released: KeySet,
+    pub pads: [PadFrame; MAX_GAMEPADS as usize],
+}
+
+impl Default for ControllerFrame {
+    /// A focused window with nothing held and no pads plugged in.
+    fn default() -> Self {
+        Self {
+            focused: true,
+            keys_down: KeySet::default(),
+            keys_pressed: KeySet::default(),
+            keys_released: KeySet::default(),
+            pads: [PadFrame::default(); MAX_GAMEPADS as usize],
+        }
+    }
+}
+
+impl ControllerFrame {
+    /// Reads raylib into a frame: every key in `KEY_TABLE` and the
+    /// keymap's capture set, and every button and axis of every slot.
+    pub fn sample(rl: &RaylibHandle) -> Self {
+        let mut frame = Self {
+            focused: rl.is_window_focused(),
+            ..Self::default()
+        };
+        let keys = KEY_TABLE
+            .iter()
+            .map(|(_, k)| *k)
+            .chain(KEY_LABELS.iter().map(|(k, _)| *k));
+        for k in keys {
+            if rl.is_key_down(k) {
+                frame.keys_down.insert(k);
+            }
+            if rl.is_key_pressed(k) {
+                frame.keys_pressed.insert(k);
+            }
+            if rl.is_key_released(k) {
+                frame.keys_released.insert(k);
+            }
+        }
+        for (slot, pad) in frame.pads.iter_mut().enumerate() {
+            let slot = slot as i32;
+            pad.family = rl.get_gamepad_name(slot).map(|n| GamepadFamily::detect(&n));
+            pad.available = rl.is_gamepad_available(slot);
+            if !pad.available {
+                continue;
+            }
+            for b in ALL_BUTTONS {
+                if rl.is_gamepad_button_down(slot, b) {
+                    pad.buttons_down.insert(b);
+                }
+                if rl.is_gamepad_button_pressed(slot, b) {
+                    pad.buttons_pressed.insert(b);
+                }
+                if rl.is_gamepad_button_released(slot, b) {
+                    pad.buttons_released.insert(b);
+                }
+            }
+            for a in ALL_AXES {
+                pad.axes[a as usize] = rl.get_gamepad_axis_movement(slot, a);
+            }
+        }
+        frame
+    }
+
+    /// Family of one slot, defaulting when its name is unknown.
+    pub fn pad_family(&self, pad: i32) -> GamepadFamily {
+        self.pads
+            .get(pad as usize)
+            .and_then(|p| p.family)
+            .unwrap_or_default()
+    }
+
+    /// The active controller family: the lowest plugged-in slot with a
+    /// known name. Multiple pads are rare in practice, so this keeps
+    /// glyphs stable as long as a single pad is in use.
+    pub fn active_family(&self) -> GamepadFamily {
+        self.pads
+            .iter()
+            .find(|p| p.available && p.family.is_some())
+            .and_then(|p| p.family)
+            .unwrap_or_default()
+    }
+
+    /// Slots whose buttons and axes drive actions this frame.
+    fn polled_pads(&self) -> impl Iterator<Item = (i32, &PadFrame)> {
+        polled_gamepad_slots(self.focused)
+            .map(|slot| (slot, &self.pads[slot as usize]))
+            .filter(|(_, p)| p.available)
+    }
+}
+
+/// One frame's resolved input. Action fields are bitmasks indexed by
+/// `action - 1` (see `input::action_bit`). Stick and trigger values join
+/// here as the controller layout grows; they read `PadFrame::axes`.
+#[derive(Default, Copy, Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedInput {
+    pub actions_down: u32,
+    pub actions_pressed: u32,
+    pub actions_released: u32,
+}
+
+impl ResolvedInput {
+    fn bit(mask: u32, action: u32) -> bool {
+        action
+            .checked_sub(1)
+            .filter(|i| (*i as usize) < BINDINGS.len())
+            .is_some_and(|i| mask & (1 << i) != 0)
+    }
+
+    pub fn down(&self, action: u32) -> bool {
+        Self::bit(self.actions_down, action)
+    }
+
+    pub fn pressed(&self, action: u32) -> bool {
+        Self::bit(self.actions_pressed, action)
+    }
+}
+
+/// Which state of a binding an action bit reports.
+#[derive(Copy, Clone)]
+enum Edge {
+    Down,
+    Pressed,
+    Released,
+}
+
+impl Edge {
+    fn keys(self, f: &ControllerFrame) -> &KeySet {
+        match self {
+            Edge::Down => &f.keys_down,
+            Edge::Pressed => &f.keys_pressed,
+            Edge::Released => &f.keys_released,
+        }
+    }
+
+    fn buttons(self, p: &PadFrame) -> &ButtonSet {
+        match self {
+            Edge::Down => &p.buttons_down,
+            Edge::Pressed => &p.buttons_pressed,
+            Edge::Released => &p.buttons_released,
+        }
+    }
+
+    /// A stick direction is down past the deadzone, pressed the frame it
+    /// crosses out, and released the frame it falls back in, compared
+    /// against `prev`'s reading from last frame.
+    fn axis(self, now_past: bool, was_past: bool) -> bool {
+        match self {
+            Edge::Down => now_past,
+            Edge::Pressed => now_past && !was_past,
+            Edge::Released => !now_past && was_past,
+        }
+    }
+}
+
+/// True when `v` is past the deadzone in `sign`'s direction.
+pub(crate) fn axis_past(v: f32, sign: i8) -> bool {
+    (sign < 0 && v < -STICK_DEADZONE) || (sign > 0 && v > STICK_DEADZONE)
+}
+
+/// Resolves the frame into action bits. An override replaces this
+/// action's defaults on its own side (Pico-8 "replace" semantics,
+/// applied independently to keyboard and gamepad); a default key or
+/// button claimed as another action's override is suppressed so it
+/// only fires its current owner. Face buttons use each pad's own family,
+/// so a Switch Pro at slot 2 fires BTN1 from its A button even with an
+/// Xbox pad in slot 0. A pad-map override stops the Nintendo south/east
+/// swap: the player picked a physical button and that is what fires.
+/// `prev` holds last frame's stick readings for the stick edges.
+pub fn resolve(
+    frame: &ControllerFrame,
+    keymap: &Keymap,
+    pad_map: &PadMap,
+    prev: &AxisEdgeTracker,
+) -> ResolvedInput {
+    let mut out = ResolvedInput::default();
+    for (i, b) in BINDINGS.iter().enumerate() {
+        let action = (i + 1) as u32;
+        let fires = |edge| action_fires(frame, keymap, pad_map, prev, action, b, edge);
+        if fires(Edge::Down) {
+            out.actions_down |= 1 << i;
+        }
+        if fires(Edge::Pressed) {
+            out.actions_pressed |= 1 << i;
+        }
+        if fires(Edge::Released) {
+            out.actions_released |= 1 << i;
+        }
+    }
+    out
+}
+
+fn action_fires(
+    frame: &ControllerFrame,
+    keymap: &Keymap,
+    pad_map: &PadMap,
+    prev: &AxisEdgeTracker,
+    action: u32,
+    b: &Binding,
+    edge: Edge,
+) -> bool {
+    let keys = edge.keys(frame);
+    let key_fires = match keymap.override_for(action) {
+        Some(k) => keys.contains(k),
+        None => b
+            .keys
+            .iter()
+            .any(|k| !keymap.is_used_as_override(*k) && keys.contains(*k)),
+    };
+    if key_fires {
+        return true;
+    }
+    frame.polled_pads().any(|(slot, pad)| {
+        let buttons = edge.buttons(pad);
+        match pad_map.override_for(action) {
+            Some(btn) => buttons.contains(btn),
+            None => {
+                effective_face_buttons(action, pad.family.unwrap_or_default())
+                    .iter()
+                    .any(|btn| !pad_map.is_used_as_override(*btn) && buttons.contains(*btn))
+                    || b.axes.iter().any(|(axis, sign)| {
+                        edge.axis(
+                            axis_past(pad.axis(*axis), *sign),
+                            prev.was_past(slot, *axis, *sign),
+                        )
+                    })
+            }
+        }
+    })
+}
+
+/// Returns the input source that holds any bound action this frame
+/// and, for gamepad sources, the pad slot that holds it. Gamepad wins
+/// ties since gamepads only emit deliberate input. If neither side holds
+/// anything bound, `(prior, None)` is returned so a stray Esc or F-key
+/// press can't flip the indicator.
+///
+/// The pad slot is what lets `mapping_for` pick the right family for
+/// glyphs when controllers of different families are connected:
+/// pressing X on a DualShock at slot 1 should label as "Cross"
+/// regardless of what's at slot 0.
+pub fn detect_source(
+    frame: &ControllerFrame,
+    keymap: &Keymap,
+    pad_map: &PadMap,
+    prior: InputSource,
+) -> (InputSource, Option<i32>) {
+    for (i, b) in BINDINGS.iter().enumerate() {
+        let action = (i + 1) as u32;
+        for (slot, pad) in frame.polled_pads() {
+            let held = match pad_map.override_for(action) {
+                Some(btn) => pad.buttons_down.contains(btn),
+                None => {
+                    b.buttons.iter().any(|btn| {
+                        !pad_map.is_used_as_override(*btn) && pad.buttons_down.contains(*btn)
+                    }) || b
+                        .axes
+                        .iter()
+                        .any(|(axis, sign)| axis_past(pad.axis(*axis), *sign))
+                }
+            };
+            if held {
+                return (InputSource::Gamepad, Some(slot));
+            }
+        }
+    }
+    for (i, b) in BINDINGS.iter().enumerate() {
+        let action = (i + 1) as u32;
+        let held = match keymap.override_for(action) {
+            Some(k) => frame.keys_down.contains(k),
+            None => b
+                .keys
+                .iter()
+                .any(|k| !keymap.is_used_as_override(*k) && frame.keys_down.contains(*k)),
+        };
+        if held {
+            return (InputSource::Keyboard, None);
+        }
+    }
+    (prior, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::{
+        ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
+        action_bit,
+    };
+    use GamepadAxis::*;
+    use GamepadButton::*;
+    use KeyboardKey::*;
+
+    fn bits(actions: &[u32]) -> u32 {
+        actions.iter().fold(0, |m, a| m | action_bit(*a))
+    }
+
+    fn keys(held: &[KeyboardKey]) -> ControllerFrame {
+        let mut f = ControllerFrame::default();
+        for k in held {
+            f.keys_down.insert(*k);
+        }
+        f
+    }
+
+    fn plugged(family: GamepadFamily) -> PadFrame {
+        PadFrame {
+            available: true,
+            family: Some(family),
+            ..PadFrame::default()
+        }
+    }
+
+    /// A frame with one plugged-in pad at slot 0.
+    fn pad(family: GamepadFamily) -> ControllerFrame {
+        let mut f = ControllerFrame::default();
+        f.pads[0] = plugged(family);
+        f
+    }
+
+    fn hold(mut f: ControllerFrame, slot: usize, held: &[GamepadButton]) -> ControllerFrame {
+        for b in held {
+            f.pads[slot].buttons_down.insert(*b);
+        }
+        f
+    }
+
+    fn with_maps(f: &ControllerFrame, keymap: &Keymap, pad_map: &PadMap) -> ResolvedInput {
+        resolve(f, keymap, pad_map, &AxisEdgeTracker::new())
+    }
+
+    fn down(f: &ControllerFrame) -> u32 {
+        with_maps(f, &Keymap::default(), &PadMap::default()).actions_down
+    }
+
+    #[test]
+    fn each_default_key_pair_fires_its_action() {
+        let pairs = [
+            (ACTION_LEFT, KEY_LEFT, KEY_A),
+            (ACTION_RIGHT, KEY_RIGHT, KEY_D),
+            (ACTION_UP, KEY_UP, KEY_W),
+            (ACTION_DOWN, KEY_DOWN, KEY_S),
+            (ACTION_BTN1, KEY_Z, KEY_J),
+            (ACTION_BTN2, KEY_X, KEY_K),
+            (ACTION_BTN3, KEY_C, KEY_L),
+        ];
+        for (action, a, b) in pairs {
+            assert_eq!(down(&keys(&[a])), bits(&[action]), "{a:?}");
+            assert_eq!(down(&keys(&[b])), bits(&[action]), "{b:?}");
+        }
+    }
+
+    #[test]
+    fn unbound_keys_fire_nothing() {
+        assert_eq!(down(&keys(&[KEY_ESCAPE, KEY_Q, KEY_SPACE])), 0);
+    }
+
+    #[test]
+    fn dpad_fires_directions() {
+        let dpad = [
+            (ACTION_LEFT, GAMEPAD_BUTTON_LEFT_FACE_LEFT),
+            (ACTION_RIGHT, GAMEPAD_BUTTON_LEFT_FACE_RIGHT),
+            (ACTION_UP, GAMEPAD_BUTTON_LEFT_FACE_UP),
+            (ACTION_DOWN, GAMEPAD_BUTTON_LEFT_FACE_DOWN),
+        ];
+        for (action, b) in dpad {
+            let f = hold(pad(GamepadFamily::Xbox), 0, &[b]);
+            assert_eq!(down(&f), bits(&[action]), "{b:?}");
+        }
+    }
+
+    #[test]
+    fn left_stick_fires_directions_past_the_deadzone_only() {
+        let tilt = |axis: GamepadAxis, v: f32| {
+            let mut f = pad(GamepadFamily::Xbox);
+            f.pads[0].axes[axis as usize] = v;
+            down(&f)
+        };
+        assert_eq!(tilt(GAMEPAD_AXIS_LEFT_X, -0.5), bits(&[ACTION_LEFT]));
+        assert_eq!(tilt(GAMEPAD_AXIS_LEFT_X, 0.5), bits(&[ACTION_RIGHT]));
+        assert_eq!(tilt(GAMEPAD_AXIS_LEFT_Y, -0.5), bits(&[ACTION_UP]));
+        assert_eq!(tilt(GAMEPAD_AXIS_LEFT_Y, 0.5), bits(&[ACTION_DOWN]));
+        assert_eq!(tilt(GAMEPAD_AXIS_LEFT_X, -0.3), 0, "on the deadzone edge");
+        assert_eq!(tilt(GAMEPAD_AXIS_LEFT_Y, 0.2), 0);
+        assert_eq!(tilt(GAMEPAD_AXIS_RIGHT_X, 1.0), 0, "right stick is unbound");
+    }
+
+    #[test]
+    fn left_stick_edges_compare_against_last_frame() {
+        let (km, pm) = (Keymap::default(), PadMap::default());
+        let mut f = pad(GamepadFamily::Xbox);
+        f.pads[0].axes[GAMEPAD_AXIS_LEFT_X as usize] = 0.8;
+        let from_center = resolve(&f, &km, &pm, &AxisEdgeTracker::with_left_stick(0, 0.0, 0.0));
+        assert_eq!(from_center.actions_pressed, bits(&[ACTION_RIGHT]));
+        let still_held = resolve(&f, &km, &pm, &AxisEdgeTracker::with_left_stick(0, 0.9, 0.0));
+        assert_eq!(still_held.actions_pressed, 0);
+        assert_eq!(still_held.actions_down, bits(&[ACTION_RIGHT]));
+
+        let centered = pad(GamepadFamily::Xbox);
+        let let_go = resolve(
+            &centered,
+            &km,
+            &pm,
+            &AxisEdgeTracker::with_left_stick(0, 0.0, -0.9),
+        );
+        assert_eq!(let_go.actions_released, bits(&[ACTION_UP]));
+        assert_eq!(let_go.actions_down, 0);
+    }
+
+    #[test]
+    fn face_and_shoulder_buttons_share_actions() {
+        let cases = [
+            (GAMEPAD_BUTTON_RIGHT_FACE_DOWN, ACTION_BTN1),
+            (GAMEPAD_BUTTON_LEFT_TRIGGER_1, ACTION_BTN1),
+            (GAMEPAD_BUTTON_RIGHT_FACE_RIGHT, ACTION_BTN2),
+            (GAMEPAD_BUTTON_RIGHT_TRIGGER_1, ACTION_BTN2),
+            (GAMEPAD_BUTTON_RIGHT_FACE_UP, ACTION_BTN3),
+            (GAMEPAD_BUTTON_RIGHT_FACE_LEFT, ACTION_BTN3),
+        ];
+        for family in [GamepadFamily::Xbox, GamepadFamily::PlayStation] {
+            for (b, action) in cases {
+                let f = hold(pad(family), 0, &[b]);
+                assert_eq!(down(&f), bits(&[action]), "{family:?} {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn unbound_pad_buttons_fire_nothing() {
+        let f = hold(
+            pad(GamepadFamily::Xbox),
+            0,
+            &[
+                GAMEPAD_BUTTON_LEFT_TRIGGER_2,
+                GAMEPAD_BUTTON_RIGHT_TRIGGER_2,
+                GAMEPAD_BUTTON_MIDDLE_LEFT,
+                GAMEPAD_BUTTON_MIDDLE_RIGHT,
+                GAMEPAD_BUTTON_LEFT_THUMB,
+            ],
+        );
+        assert_eq!(down(&f), 0);
+    }
+
+    #[test]
+    fn nintendo_pads_swap_south_and_east_for_btn1_and_btn2() {
+        let cases = [
+            (GAMEPAD_BUTTON_RIGHT_FACE_RIGHT, ACTION_BTN1),
+            (GAMEPAD_BUTTON_RIGHT_FACE_DOWN, ACTION_BTN2),
+            (GAMEPAD_BUTTON_LEFT_TRIGGER_1, ACTION_BTN1),
+            (GAMEPAD_BUTTON_RIGHT_TRIGGER_1, ACTION_BTN2),
+            (GAMEPAD_BUTTON_RIGHT_FACE_UP, ACTION_BTN3),
+            (GAMEPAD_BUTTON_RIGHT_FACE_LEFT, ACTION_BTN3),
+        ];
+        for (b, action) in cases {
+            let f = hold(pad(GamepadFamily::Nintendo), 0, &[b]);
+            assert_eq!(down(&f), bits(&[action]), "{b:?}");
+        }
+    }
+
+    #[test]
+    fn each_pad_uses_its_own_family() {
+        let mut f = pad(GamepadFamily::Xbox);
+        f.pads[1] = plugged(GamepadFamily::Nintendo);
+        let f = hold(f, 1, &[GAMEPAD_BUTTON_RIGHT_FACE_RIGHT]);
+        assert_eq!(down(&f), bits(&[ACTION_BTN1]));
+    }
+
+    #[test]
+    fn a_pad_with_no_name_reads_as_xbox() {
+        let mut f = hold(
+            pad(GamepadFamily::Nintendo),
+            0,
+            &[GAMEPAD_BUTTON_RIGHT_FACE_DOWN],
+        );
+        f.pads[0].family = None;
+        assert_eq!(down(&f), bits(&[ACTION_BTN1]));
+    }
+
+    #[test]
+    fn keymap_override_replaces_the_keyboard_defaults() {
+        let mut keymap = Keymap::default();
+        keymap.overrides[(ACTION_LEFT - 1) as usize] = Some(KEY_Q);
+        let pm = PadMap::default();
+        let held = |f: &ControllerFrame| with_maps(f, &keymap, &pm).actions_down;
+        assert_eq!(held(&keys(&[KEY_Q])), bits(&[ACTION_LEFT]));
+        assert_eq!(held(&keys(&[KEY_LEFT])), 0);
+        assert_eq!(held(&keys(&[KEY_A])), 0);
+        // The gamepad side keeps its defaults.
+        let f = hold(
+            pad(GamepadFamily::Xbox),
+            0,
+            &[GAMEPAD_BUTTON_LEFT_FACE_LEFT],
+        );
+        assert_eq!(held(&f), bits(&[ACTION_LEFT]));
+    }
+
+    #[test]
+    fn a_default_key_claimed_by_an_override_fires_only_its_new_owner() {
+        let mut keymap = Keymap::default();
+        keymap.overrides[(ACTION_BTN1 - 1) as usize] = Some(KEY_X);
+        let pm = PadMap::default();
+        assert_eq!(
+            with_maps(&keys(&[KEY_X]), &keymap, &pm).actions_down,
+            bits(&[ACTION_BTN1])
+        );
+        // BTN2 keeps its other default.
+        assert_eq!(
+            with_maps(&keys(&[KEY_K]), &keymap, &pm).actions_down,
+            bits(&[ACTION_BTN2])
+        );
+    }
+
+    #[test]
+    fn pad_map_override_replaces_the_gamepad_defaults() {
+        let mut pad_map = PadMap::default();
+        pad_map.overrides[0] = Some(GAMEPAD_BUTTON_RIGHT_FACE_UP); // BTN1 -> north
+        let km = Keymap::default();
+        let held = |b| {
+            let f = hold(pad(GamepadFamily::Xbox), 0, &[b]);
+            with_maps(&f, &km, &pad_map).actions_down
+        };
+        assert_eq!(held(GAMEPAD_BUTTON_RIGHT_FACE_UP), bits(&[ACTION_BTN1]));
+        assert_eq!(held(GAMEPAD_BUTTON_RIGHT_FACE_DOWN), 0);
+        assert_eq!(held(GAMEPAD_BUTTON_LEFT_TRIGGER_1), 0);
+        assert_eq!(held(GAMEPAD_BUTTON_RIGHT_FACE_LEFT), bits(&[ACTION_BTN3]));
+        // The keyboard side keeps its defaults.
+        assert_eq!(
+            with_maps(&keys(&[KEY_Z]), &km, &pad_map).actions_down,
+            bits(&[ACTION_BTN1])
+        );
+    }
+
+    #[test]
+    fn pad_map_override_stops_the_nintendo_swap() {
+        let mut pad_map = PadMap::default();
+        pad_map.overrides[0] = Some(GAMEPAD_BUTTON_RIGHT_FACE_DOWN); // BTN1 -> south
+        let km = Keymap::default();
+        let held = |b| {
+            let f = hold(pad(GamepadFamily::Nintendo), 0, &[b]);
+            with_maps(&f, &km, &pad_map).actions_down
+        };
+        assert_eq!(held(GAMEPAD_BUTTON_RIGHT_FACE_DOWN), bits(&[ACTION_BTN1]));
+        assert_eq!(held(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT), 0);
+    }
+
+    #[test]
+    fn key_and_button_edges_resolve_to_pressed_and_released() {
+        let mut f = pad(GamepadFamily::Xbox);
+        f.keys_pressed.insert(KEY_Z);
+        f.keys_released.insert(KEY_X);
+        f.pads[0]
+            .buttons_pressed
+            .insert(GAMEPAD_BUTTON_LEFT_FACE_UP);
+        f.pads[0]
+            .buttons_released
+            .insert(GAMEPAD_BUTTON_RIGHT_FACE_UP);
+        let r = with_maps(&f, &Keymap::default(), &PadMap::default());
+        assert_eq!(r.actions_down, 0);
+        assert_eq!(r.actions_pressed, bits(&[ACTION_BTN1, ACTION_UP]));
+        assert_eq!(r.actions_released, bits(&[ACTION_BTN2, ACTION_BTN3]));
+    }
+
+    #[test]
+    fn pads_are_ignored_while_unfocused_or_unplugged() {
+        let south = |f| hold(f, 0, &[GAMEPAD_BUTTON_RIGHT_FACE_DOWN]);
+        let mut f = south(pad(GamepadFamily::Xbox));
+        f.keys_down.insert(KEY_LEFT);
+        f.focused = false;
+        assert_eq!(down(&f), bits(&[ACTION_LEFT]), "keyboard still works");
+        let mut f = south(pad(GamepadFamily::Xbox));
+        f.pads[0].available = false;
+        assert_eq!(down(&f), 0);
+    }
+
+    #[test]
+    fn resolved_input_reads_actions_by_id() {
+        let r = with_maps(&keys(&[KEY_C]), &Keymap::default(), &PadMap::default());
+        assert!(r.down(ACTION_BTN3));
+        assert!(!r.down(ACTION_BTN1));
+        assert!(!r.down(0));
+        assert!(!r.down(99));
+    }
+
+    #[test]
+    fn detect_source_prefers_the_gamepad_and_names_its_slot() {
+        let (km, pm) = (Keymap::default(), PadMap::default());
+        let mut f = ControllerFrame::default();
+        f.pads[2] = plugged(GamepadFamily::PlayStation);
+        let mut f = hold(f, 2, &[GAMEPAD_BUTTON_RIGHT_FACE_DOWN]);
+        f.keys_down.insert(KEY_Z);
+        assert_eq!(
+            detect_source(&f, &km, &pm, InputSource::Keyboard),
+            (InputSource::Gamepad, Some(2))
+        );
+        assert_eq!(
+            detect_source(&keys(&[KEY_Z]), &km, &pm, InputSource::Gamepad),
+            (InputSource::Keyboard, None)
+        );
+    }
+
+    #[test]
+    fn detect_source_keeps_the_prior_source_for_unbound_input() {
+        let (km, pm) = (Keymap::default(), PadMap::default());
+        let f = keys(&[KEY_ESCAPE, KEY_F1]);
+        assert_eq!(
+            detect_source(&f, &km, &pm, InputSource::Gamepad),
+            (InputSource::Gamepad, None)
+        );
+    }
+
+    #[test]
+    fn active_family_is_the_lowest_plugged_in_named_pad() {
+        let mut f = ControllerFrame::default();
+        assert_eq!(f.active_family(), GamepadFamily::Xbox);
+        f.pads[0].family = Some(GamepadFamily::Nintendo); // named but unplugged
+        f.pads[1] = plugged(GamepadFamily::PlayStation);
+        assert_eq!(f.active_family(), GamepadFamily::PlayStation);
+        assert_eq!(f.pad_family(0), GamepadFamily::Nintendo);
+        assert_eq!(f.pad_family(3), GamepadFamily::Xbox);
+    }
+}
