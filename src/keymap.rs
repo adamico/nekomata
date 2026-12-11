@@ -227,6 +227,27 @@ pub fn key_label(k: KeyboardKey) -> Option<&'static str> {
         .map(|(_, l)| *l)
 }
 
+/// The label players see for a key: punctuation shows as its glyph
+/// (`;` rather than `Semicolon`), everything else as its [`key_label`].
+/// Display only; saved keymaps keep the word labels.
+pub fn display_label(k: KeyboardKey) -> Option<&'static str> {
+    let glyph = match k {
+        KeyboardKey::KEY_PERIOD => ".",
+        KeyboardKey::KEY_COMMA => ",",
+        KeyboardKey::KEY_SLASH => "/",
+        KeyboardKey::KEY_APOSTROPHE => "'",
+        KeyboardKey::KEY_SEMICOLON => ";",
+        KeyboardKey::KEY_MINUS => "-",
+        KeyboardKey::KEY_EQUAL => "=",
+        KeyboardKey::KEY_LEFT_BRACKET => "[",
+        KeyboardKey::KEY_RIGHT_BRACKET => "]",
+        KeyboardKey::KEY_BACKSLASH => "\\",
+        KeyboardKey::KEY_GRAVE => "`",
+        _ => return key_label(k),
+    };
+    Some(glyph)
+}
+
 /// Inverse of `key_label`. Anything outside the supported capture set
 /// returns `None` so a hand-edited keymap.json can't smuggle in
 /// reserved keys.
@@ -287,6 +308,18 @@ mod tests {
             let back = key_from_label(label).expect("label round-trips");
             assert_eq!(back, k);
         }
+    }
+
+    #[test]
+    fn a_punctuation_override_saves_and_loads_by_its_word_label() {
+        let mut k = Keymap::default();
+        k.overrides[7] = Some(KeyboardKey::KEY_SEMICOLON);
+        let saved = to_json(&k);
+        assert_eq!(saved["overrides"]["BTN4"], "Semicolon");
+        assert_eq!(parse(&saved), k);
+        assert_eq!(display_label(KeyboardKey::KEY_SEMICOLON), Some(";"));
+        assert_eq!(display_label(KeyboardKey::KEY_LEFT), Some("Left"));
+        assert_eq!(display_label(KeyboardKey::KEY_ESCAPE), None);
     }
 
     #[test]

@@ -148,7 +148,7 @@ impl PauseMenu {
                     .get(i)
                     .copied()
                     .flatten()
-                    .and_then(keymap::key_label)
+                    .and_then(keymap::display_label)
                     .unwrap_or("--");
                 format!("{name}: {label}")
             })

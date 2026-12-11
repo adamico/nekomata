@@ -738,25 +738,34 @@ mod tests {
     }
 
     #[test]
-    fn each_default_key_pair_fires_its_action() {
-        let pairs = [
-            (ACTION_LEFT, KEY_LEFT, KEY_A),
-            (ACTION_RIGHT, KEY_RIGHT, KEY_D),
-            (ACTION_UP, KEY_UP, KEY_W),
-            (ACTION_DOWN, KEY_DOWN, KEY_S),
-            (ACTION_BTN1, KEY_Z, KEY_J),
-            (ACTION_BTN2, KEY_X, KEY_K),
-            (ACTION_BTN3, KEY_C, KEY_L),
-            (ACTION_BTN4, KEY_V, KEY_U),
-            (ACTION_L1, KEY_Q, KEY_I),
-            (ACTION_R1, KEY_E, KEY_O),
-            (ACTION_L2, KEY_ONE, KEY_SEVEN),
-            (ACTION_R2, KEY_THREE, KEY_NINE),
-            (ACTION_SELECT, KEY_TAB, KEY_TAB),
+    fn each_action_has_exactly_one_default_key() {
+        let defaults = [
+            (ACTION_LEFT, KEY_A),
+            (ACTION_RIGHT, KEY_D),
+            (ACTION_UP, KEY_W),
+            (ACTION_DOWN, KEY_S),
+            (ACTION_BTN1, KEY_J),
+            (ACTION_BTN2, KEY_K),
+            (ACTION_BTN3, KEY_L),
+            (ACTION_BTN4, KEY_SEMICOLON),
+            (ACTION_L1, KEY_U),
+            (ACTION_L2, KEY_SEVEN),
+            (ACTION_R1, KEY_O),
+            (ACTION_R2, KEY_NINE),
+            (ACTION_SELECT, KEY_TAB),
         ];
-        for (action, a, b) in pairs {
-            assert_eq!(down(&keys(&[a])), bits(&[action]), "{a:?}");
-            assert_eq!(down(&keys(&[b])), bits(&[action]), "{b:?}");
+        for (action, k) in defaults {
+            assert_eq!(down(&keys(&[k])), bits(&[action]), "{k:?}");
+        }
+    }
+
+    #[test]
+    fn the_old_second_keys_fire_nothing() {
+        for k in [
+            KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_Z, KEY_X, KEY_C, KEY_V, KEY_I, KEY_Q, KEY_E,
+            KEY_ONE, KEY_THREE,
+        ] {
+            assert_eq!(down(&keys(&[k])), 0, "{k:?}");
         }
     }
 
@@ -919,17 +928,14 @@ mod tests {
     #[test]
     fn a_default_key_claimed_by_an_override_fires_only_its_new_owner() {
         let mut keymap = Keymap::default();
-        keymap.overrides[(ACTION_BTN1 - 1) as usize] = Some(KEY_X);
+        keymap.overrides[(ACTION_BTN1 - 1) as usize] = Some(KEY_K);
         let pm = PadMap::default();
         assert_eq!(
-            with_maps(&keys(&[KEY_X]), &keymap, &pm).actions_down,
+            with_maps(&keys(&[KEY_K]), &keymap, &pm).actions_down,
             bits(&[ACTION_BTN1])
         );
-        // BTN2 keeps its other default.
-        assert_eq!(
-            with_maps(&keys(&[KEY_K]), &keymap, &pm).actions_down,
-            bits(&[ACTION_BTN2])
-        );
+        // BTN1's own default is gone, and BTN2 has no key left.
+        assert_eq!(with_maps(&keys(&[KEY_J]), &keymap, &pm).actions_down, 0);
     }
 
     #[test]
@@ -946,7 +952,7 @@ mod tests {
         assert_eq!(held(GAMEPAD_BUTTON_RIGHT_FACE_LEFT), bits(&[ACTION_BTN4]));
         // The keyboard side keeps its defaults.
         assert_eq!(
-            with_maps(&keys(&[KEY_Z]), &km, &pad_map).actions_down,
+            with_maps(&keys(&[KEY_J]), &km, &pad_map).actions_down,
             bits(&[ACTION_BTN1])
         );
     }
@@ -1020,8 +1026,8 @@ mod tests {
     #[test]
     fn key_and_button_edges_resolve_to_pressed_and_released() {
         let mut f = pad(GamepadFamily::Xbox);
-        f.keys_pressed.insert(KEY_Z);
-        f.keys_released.insert(KEY_X);
+        f.keys_pressed.insert(KEY_J);
+        f.keys_released.insert(KEY_K);
         f.pads[0]
             .buttons_pressed
             .insert(GAMEPAD_BUTTON_LEFT_FACE_UP);
@@ -1038,7 +1044,7 @@ mod tests {
     fn pads_are_ignored_while_unfocused_or_unplugged() {
         let south = |f| hold(f, 0, &[GAMEPAD_BUTTON_RIGHT_FACE_DOWN]);
         let mut f = south(pad(GamepadFamily::Xbox));
-        f.keys_down.insert(KEY_LEFT);
+        f.keys_down.insert(KEY_A);
         f.focused = false;
         assert_eq!(down(&f), bits(&[ACTION_LEFT]), "keyboard still works");
         let mut f = south(pad(GamepadFamily::Xbox));
@@ -1048,7 +1054,7 @@ mod tests {
 
     #[test]
     fn resolved_input_reads_actions_by_id() {
-        let r = with_maps(&keys(&[KEY_C]), &Keymap::default(), &PadMap::default());
+        let r = with_maps(&keys(&[KEY_L]), &Keymap::default(), &PadMap::default());
         assert!(r.down(ACTION_BTN3));
         assert!(!r.down(ACTION_BTN1));
         assert!(!r.down(0));
@@ -1061,14 +1067,14 @@ mod tests {
         let mut f = ControllerFrame::default();
         f.pads[2] = plugged(GamepadFamily::PlayStation);
         let mut f = hold(f, 2, &[GAMEPAD_BUTTON_RIGHT_FACE_DOWN]);
-        f.keys_down.insert(KEY_Z);
+        f.keys_down.insert(KEY_J);
         assert_eq!(
             detect_source(&f, &km, &pm, &AnalogHistory::new(), InputSource::Keyboard),
             (InputSource::Gamepad, Some(2))
         );
         assert_eq!(
             detect_source(
-                &keys(&[KEY_Z]),
+                &keys(&[KEY_J]),
                 &km,
                 &pm,
                 &AnalogHistory::new(),
@@ -1231,18 +1237,18 @@ mod tests {
     #[test]
     fn the_keyboard_fallback_reads_directions_on_stick_one() {
         assert_eq!(keyboard_sticks(&[]), [(0.0, 0.0); 2]);
-        assert_eq!(keyboard_sticks(&[KEY_LEFT])[0], (-1.0, 0.0));
+        assert_eq!(keyboard_sticks(&[KEY_A])[0], (-1.0, 0.0));
         assert_eq!(keyboard_sticks(&[KEY_D])[0], (1.0, 0.0));
-        assert_eq!(keyboard_sticks(&[KEY_UP])[0], (0.0, -1.0));
+        assert_eq!(keyboard_sticks(&[KEY_W])[0], (0.0, -1.0));
         assert_eq!(keyboard_sticks(&[KEY_S])[0], (0.0, 1.0));
-        assert_eq!(keyboard_sticks(&[KEY_LEFT, KEY_RIGHT])[0], (0.0, 0.0));
-        for held in [[KEY_UP, KEY_RIGHT], [KEY_DOWN, KEY_LEFT]] {
+        assert_eq!(keyboard_sticks(&[KEY_A, KEY_D])[0], (0.0, 0.0));
+        for held in [[KEY_W, KEY_D], [KEY_S, KEY_A]] {
             let [s1, s2] = keyboard_sticks(&held);
             assert!((magnitude(s1) - 1.0).abs() < 1e-6, "{held:?}: {s1:?}");
             assert!((s1.0.abs() - s1.1.abs()).abs() < 1e-6, "{s1:?}");
             assert_eq!(s2, (0.0, 0.0), "stick 2 rests on the keyboard");
         }
-        let [ur, _] = keyboard_sticks(&[KEY_UP, KEY_RIGHT]);
+        let [ur, _] = keyboard_sticks(&[KEY_W, KEY_D]);
         assert!(ur.0 > 0.0 && ur.1 < 0.0);
     }
 
@@ -1369,7 +1375,7 @@ mod tests {
 
     #[test]
     fn the_keyboard_fallback_reads_one_while_the_action_is_held() {
-        let f = keys(&[KEY_ONE]);
+        let f = keys(&[KEY_SEVEN]);
         let fallback =
             |held| resolve_triggers(&f, &AnalogHistory::new(), InputSource::Keyboard, None, held);
         assert_eq!(fallback(down(&f)), [1.0, 0.0]);

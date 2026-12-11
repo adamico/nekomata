@@ -1521,6 +1521,10 @@ mod tests {
             hint_text(maps, xbox, HintSource::Device(InputSource::Gamepad)).as_deref(),
             Some("Confirm: A • Back: B"),
         );
+        assert_eq!(
+            hint_text(maps, xbox, HintSource::Device(InputSource::Keyboard)).as_deref(),
+            Some("Confirm: J • Back: K"),
+        );
 
         k.overrides[crate::input::ACTION_BTN1 as usize - 1] = Some(KeyboardKey::KEY_U);
         k.overrides[crate::input::ACTION_BTN2 as usize - 1] = Some(KeyboardKey::KEY_I);

@@ -183,73 +183,76 @@ pub const ACTION_COUNT: usize = 13;
 /// Indexed by action_id - 1. The source of truth for the input map.
 /// Add a new row and a matching `ACTION_*` constant to introduce a new
 /// action; `is_valid_action` and `controller::resolve` will
-/// automatically include it. Each physical button fires exactly one
-/// action (ADR 0011). Start, Guide and the stick clicks fire none.
+/// automatically include it. Each physical button and each default key
+/// fires exactly one action, and each action has one default key (ADR
+/// 0011). Start, Guide and the stick clicks fire none; the arrow keys
+/// fire none either, they drive stick 2 on keyboard
+/// (`controller::arrow_stick`).
 pub const BINDINGS: [Binding; ACTION_COUNT] = [
     // LEFT
     Binding {
-        keys: &[KeyboardKey::KEY_LEFT, KeyboardKey::KEY_A],
+        keys: &[KeyboardKey::KEY_A],
         buttons: &[GamepadButton::GAMEPAD_BUTTON_LEFT_FACE_LEFT],
         axes: &[(GamepadAxis::GAMEPAD_AXIS_LEFT_X, -1)],
     },
     // RIGHT
     Binding {
-        keys: &[KeyboardKey::KEY_RIGHT, KeyboardKey::KEY_D],
+        keys: &[KeyboardKey::KEY_D],
         buttons: &[GamepadButton::GAMEPAD_BUTTON_LEFT_FACE_RIGHT],
         axes: &[(GamepadAxis::GAMEPAD_AXIS_LEFT_X, 1)],
     },
     // UP
     Binding {
-        keys: &[KeyboardKey::KEY_UP, KeyboardKey::KEY_W],
+        keys: &[KeyboardKey::KEY_W],
         buttons: &[GamepadButton::GAMEPAD_BUTTON_LEFT_FACE_UP],
         axes: &[(GamepadAxis::GAMEPAD_AXIS_LEFT_Y, -1)],
     },
     // DOWN
     Binding {
-        keys: &[KeyboardKey::KEY_DOWN, KeyboardKey::KEY_S],
+        keys: &[KeyboardKey::KEY_S],
         buttons: &[GamepadButton::GAMEPAD_BUTTON_LEFT_FACE_DOWN],
         axes: &[(GamepadAxis::GAMEPAD_AXIS_LEFT_Y, 1)],
     },
-    // BTN1: Z or J; south face (Xbox A, PS Cross). East on Nintendo.
+    // BTN1: J; south face (Xbox A, PS Cross). East on Nintendo.
     button(
-        &[KeyboardKey::KEY_Z, KeyboardKey::KEY_J],
+        &[KeyboardKey::KEY_J],
         &[GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_DOWN],
     ),
-    // BTN2: X or K; east face (Xbox B, PS Circle). South on Nintendo.
+    // BTN2: K; east face (Xbox B, PS Circle). South on Nintendo.
     button(
-        &[KeyboardKey::KEY_X, KeyboardKey::KEY_K],
+        &[KeyboardKey::KEY_K],
         &[GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT],
     ),
-    // BTN3: C or L; north face (Xbox Y, PS Triangle, Switch X).
+    // BTN3: L; north face (Xbox Y, PS Triangle, Switch X).
     button(
-        &[KeyboardKey::KEY_C, KeyboardKey::KEY_L],
+        &[KeyboardKey::KEY_L],
         &[GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_UP],
     ),
-    // BTN4: V or U; west face (Xbox X, PS Square, Switch Y).
+    // BTN4: `;`; west face (Xbox X, PS Square, Switch Y).
     button(
-        &[KeyboardKey::KEY_V, KeyboardKey::KEY_U],
+        &[KeyboardKey::KEY_SEMICOLON],
         &[GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_LEFT],
     ),
-    // L1: Q or I; left bumper (Xbox LB, PS L1, Switch L).
+    // L1: U; left bumper (Xbox LB, PS L1, Switch L).
     button(
-        &[KeyboardKey::KEY_Q, KeyboardKey::KEY_I],
+        &[KeyboardKey::KEY_U],
         &[GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_1],
     ),
-    // L2: 1 or 7; left trigger (Xbox LT, PS L2, Switch ZL), fires
+    // L2: 7; left trigger (Xbox LT, PS L2, Switch ZL), fires
     // from half pulled (`controller::TRIGGER_THRESHOLD`).
     button(
-        &[KeyboardKey::KEY_ONE, KeyboardKey::KEY_SEVEN],
+        &[KeyboardKey::KEY_SEVEN],
         &[GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_2],
     ),
-    // R1: E or O; right bumper (Xbox RB, PS R1, Switch R).
+    // R1: O; right bumper (Xbox RB, PS R1, Switch R).
     button(
-        &[KeyboardKey::KEY_E, KeyboardKey::KEY_O],
+        &[KeyboardKey::KEY_O],
         &[GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1],
     ),
-    // R2: 3 or 9; right trigger (Xbox RT, PS R2, Switch ZR), fires
+    // R2: 9; right trigger (Xbox RT, PS R2, Switch ZR), fires
     // from half pulled (`controller::TRIGGER_THRESHOLD`).
     button(
-        &[KeyboardKey::KEY_THREE, KeyboardKey::KEY_NINE],
+        &[KeyboardKey::KEY_NINE],
         &[GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_2],
     ),
     // SELECT: Tab; Select (Xbox View, PS Share, Switch -).
@@ -303,7 +306,7 @@ pub const ACTION_NAMES: [&str; ACTION_COUNT] = [
 ];
 
 fn key_label(k: KeyboardKey) -> &'static str {
-    crate::keymap::key_label(k).unwrap_or("?")
+    crate::keymap::display_label(k).unwrap_or("?")
 }
 
 /// Face-button glyph family. Detected from the connected gamepad's
@@ -1373,7 +1376,7 @@ mod tests {
         let xbox = GamepadFamily::Xbox;
         assert_eq!(
             mapping_for(ACTION_LEFT, &keymap, &pad_map, InputSource::Keyboard, xbox),
-            Some("Left"),
+            Some("A"),
         );
         keymap.overrides[ACTION_LEFT as usize - 1] = Some(KeyboardKey::KEY_W);
         assert_eq!(
@@ -1385,6 +1388,21 @@ mod tests {
             mapping_for(99, &keymap, &pad_map, InputSource::Keyboard, xbox),
             None,
         );
+    }
+
+    #[test]
+    fn mapping_for_keyboard_shows_punctuation_as_its_glyph() {
+        let mut keymap = Keymap::default();
+        let pad_map = PadMap::default();
+        let xbox = GamepadFamily::Xbox;
+        let label = |keymap: &Keymap, action| {
+            mapping_for(action, keymap, &pad_map, InputSource::Keyboard, xbox)
+        };
+        assert_eq!(label(&keymap, ACTION_BTN4), Some(";"));
+        keymap.overrides[ACTION_BTN1 as usize - 1] = Some(KeyboardKey::KEY_COMMA);
+        keymap.overrides[ACTION_BTN2 as usize - 1] = Some(KeyboardKey::KEY_SLASH);
+        assert_eq!(label(&keymap, ACTION_BTN1), Some(","));
+        assert_eq!(label(&keymap, ACTION_BTN2), Some("/"));
     }
 
     #[test]
@@ -1415,19 +1433,19 @@ mod tests {
 
     #[test]
     fn mapping_for_keyboard_skips_defaults_used_as_overrides_elsewhere() {
-        // RIGHT remapped to Left arrow. LEFT now exposes A as its
-        // canonical key because the Left arrow has been claimed.
+        // RIGHT remapped to A. LEFT's only default key has been
+        // claimed, so it has no keyboard label.
         let mut keymap = Keymap::default();
         let pad_map = PadMap::default();
         let xbox = GamepadFamily::Xbox;
-        keymap.overrides[ACTION_RIGHT as usize - 1] = Some(KeyboardKey::KEY_LEFT);
+        keymap.overrides[ACTION_RIGHT as usize - 1] = Some(KeyboardKey::KEY_A);
         assert_eq!(
             mapping_for(ACTION_LEFT, &keymap, &pad_map, InputSource::Keyboard, xbox),
-            Some("A"),
+            None,
         );
         assert_eq!(
             mapping_for(ACTION_RIGHT, &keymap, &pad_map, InputSource::Keyboard, xbox),
-            Some("Left"),
+            Some("A"),
         );
     }
 

@@ -4363,7 +4363,7 @@ mod tests {
                 InputSource::Keyboard,
                 GamepadFamily::Xbox,
                 [
-                    "Left", "Right", "Up", "Down", "Z", "X", "C", "V", "Q", "1", "E", "3", "Tab",
+                    "A", "D", "W", "S", "J", "K", "L", ";", "U", "7", "O", "9", "Tab",
                 ],
             ),
             (
