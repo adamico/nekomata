@@ -189,6 +189,48 @@ fn install_crash_loggers() {
     });
 }
 
+/// The program counter at the crash, read from the kernel's `ucontext`,
+/// or `None` without one or on an ABI we don't read. Plain loads from
+/// the signal frame, so async-signal-safe.
+fn crash_pc(context: *mut c_void) -> Option<u64> {
+    if context.is_null() {
+        return None;
+    }
+    // SAFETY: with SA_SIGINFO, the third handler argument is the
+    // interrupted thread's `ucontext_t`, live for the handler's duration.
+    let uc = unsafe { &*context.cast::<libc::ucontext_t>() };
+    #[cfg(target_arch = "aarch64")]
+    return Some(uc.uc_mcontext.pc);
+    #[cfg(target_arch = "arm")]
+    return Some(uc.uc_mcontext.arm_pc.into());
+    #[cfg(target_arch = "x86_64")]
+    return Some(uc.uc_mcontext.gregs[libc::REG_RIP as usize] as u64);
+    #[cfg(not(any(target_arch = "aarch64", target_arch = "arm", target_arch = "x86_64")))]
+    {
+        let _ = uc;
+        None
+    }
+}
+
+/// The faulting address (`si_addr`), or `None` when the signal wasn't a
+/// fault the kernel raised (an `abort`, a `kill`), whose `siginfo` holds a
+/// sender instead of an address.
+fn fault_address(info: *mut libc::siginfo_t) -> Option<u64> {
+    if info.is_null() {
+        return None;
+    }
+    // SAFETY: with SA_SIGINFO, the second handler argument is the
+    // kernel's `siginfo_t`, live for the handler's duration.
+    let info = unsafe { &*info };
+    // Codes above zero come from the kernel (SEGV_MAPERR, BUS_ADRALN,
+    // …); `si_addr` is only meaningful for those.
+    if info.si_code <= 0 {
+        return None;
+    }
+    // SAFETY: a kernel-raised SIGSEGV/SIGBUS/SIGILL/SIGFPE fills `si_addr`.
+    Some(unsafe { info.si_addr() } as usize as u64)
+}
+
 /// Writes the signal to `error.txt`, then hands it to the handler that
 /// was there before (debuggerd's), so the tombstone, the crash dump in
 /// logcat and the system crash dialog still happen. Without one it
@@ -196,7 +238,7 @@ fn install_crash_loggers() {
 /// allocation, no locks, no formatting.
 extern "C" fn on_fatal_signal(sig: c_int, info: *mut libc::siginfo_t, context: *mut c_void) {
     let mut buf = [0u8; SIGNAL_LINE_MAX];
-    let n = signal_line(sig, &mut buf);
+    let n = signal_line(sig, crash_pc(context), fault_address(info), &mut buf);
     record(&buf[..n]);
     let previous = CAUGHT_SIGNALS
         .iter()
