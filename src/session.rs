@@ -4,8 +4,8 @@
 //! State lives on a `Session` struct so we can drive frames identically on
 //! native (a `while session.frame() {}` loop) and on emscripten (handing
 //! the struct to `emscripten_set_main_loop_arg`, which yields to the
-//! browser between frames). ASYNCIFY is linked only for miniaudio's
-//! one-time WebAudio init, never for frame pacing.
+//! browser between frames). The web build links without ASYNCIFY, so
+//! nothing on the web path may call `emscripten_sleep`.
 
 use crate::api::{fallible, record_err, register_data_api, register_shader_api, setup_api, wrap};
 use crate::assets::{
@@ -1988,9 +1988,8 @@ impl Boot {
         // and the cap isn't applied yet. Don't call `set_target_fps`:
         // raylib's implementation uses `emscripten_sleep` for the pacing
         // wait, which would park the wasm inside the frame callback (the
-        // same trap as `WindowShouldClose`; see `frame`). ASYNCIFY is
-        // linked only for miniaudio's one-time WebAudio init, not for
-        // per-frame pacing.
+        // same trap as `WindowShouldClose`; see `frame`). Without
+        // ASYNCIFY that sleep would abort the wasm instead.
         #[cfg(not(web))]
         rl.set_target_fps(config.max_fps);
         // Don't let resizing shrink the window below the game's native
@@ -2130,10 +2129,9 @@ impl Session {
     fn frame(&mut self) -> bool {
         // Do NOT call `WindowShouldClose` on emscripten: raylib's web
         // backend implements it as `emscripten_sleep(12); return false;`.
-        // That parks the wasm for 12 ms every frame, which burns most of a
-        // 60 Hz frame budget and adds a frame of input latency. It also
-        // makes `frame` an ancestor of a suspending import, so Asyncify
-        // has to instrument this entry path. The browser owns the window
+        // The web build links without ASYNCIFY, so that sleep would abort
+        // the wasm (and with ASYNCIFY it would park every frame for 12 ms,
+        // most of a 60 Hz budget). The browser owns the window
         // lifecycle and `emscripten_set_main_loop_arg` already yields
         // between frames, so the call carries no information on web.
         // Quit requests still flow through the explicit flags below.

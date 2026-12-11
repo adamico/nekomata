@@ -1,8 +1,7 @@
 [target.wasm32-unknown-emscripten]
 # Emscripten link args for the web build. See `DEVELOPING.md` for the
 # rationale on the wasm-eh ABI flags. The per-frame loop is driven by the
-# browser via `emscripten_set_main_loop_arg`, so ASYNCIFY is only needed
-# for miniaudio's one-time WebAudio init (below), never for frame pacing.
+# browser via `emscripten_set_main_loop_arg`, so nothing needs ASYNCIFY.
 #
 # The game itself is NOT baked into the wasm: the JS shell (web/shell.html)
 # fetches a `.neko` bundle over HTTP, writes it into the virtual FS at
@@ -24,14 +23,18 @@ rustflags = [
   # parse before `main` runs. The engine only ships inside
   # `web/shell.html` (or an itch.io wrapper).
   "-C", "link-arg=-sENVIRONMENT=web",
-  # ASYNCIFY is required because miniaudio (raudio backend on web) busy-waits
-  # in its WebAudio init loop with `emscripten_sleep(1)` until init resolves
-  # (see miniaudio.h: "The emscripten_sleep() call is why we need to build
-  # with -sASYNCIFY"). Without it, the first sound play aborts the wasm.
-  # ASYNCIFY adds ~100 KB and a small per-call overhead but is compatible
-  # with `-fwasm-exceptions` (the earlier incompatibility was specifically
-  # `SUPPORT_LONGJMP=emscripten` + wasm-eh, not ASYNCIFY).
-  "-C", "link-arg=-sASYNCIFY=1",
+  # No `-sASYNCIFY`: nothing in the linked wasm suspends. The only
+  # `emscripten_sleep` callers are miniaudio's AudioWorklet init, compiled
+  # only with `MA_ENABLE_AUDIO_WORKLETS` (raylib never defines it, so
+  # raudio uses the ScriptProcessorNode path), raylib's web
+  # `WindowShouldClose` (not called on web, see `Session::frame`), and
+  # `WaitTime` from `EndDrawing` (compiled out by
+  # `SUPPORT_CUSTOM_FRAME_CONTROL=1`; `set_target_fps` is skipped on web).
+  # raylib's clipboard reads (`GetClipboardText`/`GetClipboardImage`) also
+  # await through `EM_ASYNC_JS`; nekomata never calls them on web. Dropping
+  # the flag cut the release `nekomata.wasm` by ~900 KB (~220 KB gzipped).
+  # If a suspending call comes back, the wasm aborts when it runs; the web
+  # smoke test (`just web-smoke`) covers the audio path.
   "-C", "link-arg=-sEXPORTED_RUNTIME_METHODS=['ccall','callMain','wasmMemory','HEAPU8','HEAP32','HEAPF32','FS']",
   # `neko.save` / `neko.load` route through `localStorage` on web via
   # this library file. emcc inlines its contents into `nekomata.js` at link
