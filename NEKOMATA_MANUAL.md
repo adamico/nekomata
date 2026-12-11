@@ -1712,6 +1712,36 @@ is harmless, and tuning one shows up on the next save. Required modules can be a
 file-scope `local Foo = require("foo")`, or a capitalized global
 `Foo = require("foo")` if you want `Foo` reachable from every file.
 
+#### Classes live in their own module
+
+When a module returns a table, a live reload keeps that same table and
+updates it in place: edited fields are copied in, removed ones are cleared, and
+its metatable is replaced. Objects already in `State` that were made with
+`setmetatable(obj, Enemy)` call the edited methods on the next frame.
+
+```lua
+-- enemy.lua
+local Enemy = {}
+Enemy.__index = Enemy
+
+function Enemy.new(x, y)
+  return setmetatable({ x = x, y = y }, Enemy)
+end
+
+function Enemy:update(dt)
+  self.x = self.x - 20 * dt -- edit the speed, save: existing enemies follow
+end
+
+return Enemy
+```
+
+Only the table a module returns keeps its identity, and only its top-level
+fields are merged: a nested table such as `Enemy.stats = { hp = 3 }` is
+replaced. A class defined in the main script, or in a table the module doesn't
+return, is a new table after each save, and objects already in `State` keep the
+old methods until you [reset](#reset). So put each class in its own file and
+`return` it.
+
 #### The top level of a file only declares things
 
 The top level of a file is for locals, functions, `require`s and data reads

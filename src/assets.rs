@@ -102,6 +102,7 @@ pub fn install_require(lua: &Lua, vfs: Rc<dyn VirtualFs>) -> LuaResult<()> {
                                 .call::<LuaFunction>(msg_str)?
                         }
                     };
+                    let loader = keep_identity(lua, &name, loader)?;
                     Ok(LuaMultiValue::from_vec(vec![
                         LuaValue::Function(loader),
                         LuaValue::String(lua.create_string(&chunk_name)?),
@@ -123,10 +124,59 @@ pub fn install_require(lua: &Lua, vfs: Rc<dyn VirtualFs>) -> LuaResult<()> {
     Ok(())
 }
 
+/// Named registry slot holding, per **module** name, the table that
+/// module returned the last time it loaded. `clear_user_modules` fills
+/// it; the `require` searcher reads it. A **reset** builds a new Lua
+/// state, so the slot starts empty again.
+const PREVIOUS_MODULES: &str = "nekomata.previous_modules";
+
+/// Merges a reloaded module's new table into `old`, so code holding
+/// `old` (objects whose metatable is the module, `local Foo` upvalues in
+/// other files) sees the edit. Shallow on purpose: nested tables are
+/// replaced. Removing keys is done before copying, because assigning a
+/// new key during a `next` traversal is undefined in Lua. Pure Lua: see
+/// the loader-via-thunk note in `install_require`.
+const KEEP_IDENTITY_WRAPPER: &str = r#"
+local loader, old = ...
+return function(...)
+  local new = loader(...)
+  if type(new) ~= "table" or rawequal(new, old) then
+    return new
+  end
+  for k in next, old do
+    if rawget(new, k) == nil then rawset(old, k, nil) end
+  end
+  for k, v in next, new do
+    rawset(old, k, v)
+  end
+  setmetatable(old, getmetatable(new))
+  return old
+end
+"#;
+
+/// Wraps a module's `loader` so it returns the module's previous table,
+/// updated in place, when the module returned a table before (see
+/// `KEEP_IDENTITY_WRAPPER`). A module seen for the first time, or one
+/// that returned a non-table, gets `loader` back unchanged.
+fn keep_identity(lua: &Lua, name: &str, loader: LuaFunction) -> LuaResult<LuaFunction> {
+    let previous: Option<LuaTable> = lua.named_registry_value(PREVIOUS_MODULES)?;
+    let Some(LuaValue::Table(old)) = previous.map(|p| p.raw_get(name)).transpose()? else {
+        return Ok(loader);
+    };
+    lua.load(KEEP_IDENTITY_WRAPPER)
+        .set_name("=nekomata module reload")
+        .call((loader, old))
+}
+
 /// Drops every `package.loaded` entry that resolves through the VFS. Built-
 /// in libraries (`string`, `math`, `table`, etc.) are left alone because
 /// the VFS doesn't claim them. Called on script reload so a saved edit to
 /// any `require`d module is picked up the next time `main.lua` runs.
+///
+/// Each dropped table is remembered (`PREVIOUS_MODULES`) so the next
+/// `require` of that module merges into it and keeps its identity.
+/// `package.preload` modules never come through the VFS searcher, so
+/// they are neither dropped nor merged.
 ///
 /// Uses `module_mtime` rather than `read_module` for the membership test
 /// — a stat per loaded module beats a full file read per loaded module
@@ -134,14 +184,26 @@ pub fn install_require(lua: &Lua, vfs: Rc<dyn VirtualFs>) -> LuaResult<()> {
 pub fn clear_user_modules(lua: &Lua, vfs: &dyn VirtualFs) -> LuaResult<()> {
     let package: LuaTable = lua.globals().get("package")?;
     let loaded: LuaTable = package.get("loaded")?;
-    let mut to_remove: Vec<String> = Vec::new();
+    let previous = match lua.named_registry_value::<Option<LuaTable>>(PREVIOUS_MODULES)? {
+        Some(t) => t,
+        None => {
+            let t = lua.create_table()?;
+            lua.set_named_registry_value(PREVIOUS_MODULES, &t)?;
+            t
+        }
+    };
+    let mut to_remove: Vec<(String, LuaValue)> = Vec::new();
     for pair in loaded.pairs::<String, LuaValue>() {
-        let (key, _) = pair?;
+        let (key, value) = pair?;
         if vfs.module_mtime(&key).is_some() {
-            to_remove.push(key);
+            to_remove.push((key, value));
         }
     }
-    for key in to_remove {
+    for (key, value) in to_remove {
+        // A non-table result forgets the old table: a module that went
+        // from a table to a function and back starts a new identity.
+        let keep = matches!(value, LuaValue::Table(_)).then_some(value);
+        previous.raw_set(key.as_str(), keep)?;
         loaded.set(key, LuaValue::Nil)?;
     }
     Ok(())
