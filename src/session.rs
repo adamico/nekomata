@@ -5618,5 +5618,161 @@ mod tests {
             let w: i32 = game.lua.load("return Level.w").eval().unwrap();
             assert_eq!(w, 7);
         }
+
+        /// A class **module** in the usual Lua style.
+        const ENEMY: &str = r#"
+            local Enemy = {}
+            Enemy.__index = Enemy
+            function Enemy.new() return setmetatable({}, Enemy) end
+            function Enemy:speed() return 1 end
+            return Enemy
+        "#;
+
+        #[test]
+        fn an_existing_object_calls_the_edited_method() {
+            let main = r#"
+                Enemy = require("enemy")
+                function _init() State = { e = Enemy.new() } end
+            "#;
+            let (dir, vfs) = disk_project(&[("main.lua", main), ("enemy.lua", ENEMY)]);
+            let (game, mut callbacks) = start(&vfs);
+
+            save(&dir, "enemy.lua", &ENEMY.replace("return 1", "return 2"));
+            let outcome = reload_script(&game.lua, vfs.as_ref(), &mut callbacks);
+
+            assert_eq!(outcome, ScriptReload::Reloaded);
+            let speed: i32 = game.lua.load("return State.e:speed()").eval().unwrap();
+            assert_eq!(speed, 2);
+        }
+
+        #[test]
+        fn a_field_removed_from_a_module_is_nil_after_a_reload() {
+            let (dir, vfs) = disk_project(&[
+                ("main.lua", r#"Tune = require("tune")"#),
+                ("tune.lua", "return { gravity = 9, drag = 1 }"),
+            ]);
+            let (game, mut callbacks) = start(&vfs);
+            game.lua.load("Held = Tune").exec().unwrap();
+
+            save(&dir, "tune.lua", "return { gravity = 9 }");
+            let outcome = reload_script(&game.lua, vfs.as_ref(), &mut callbacks);
+
+            assert_eq!(outcome, ScriptReload::Reloaded);
+            let (same, drag): (bool, Option<i32>) = game
+                .lua
+                .load("return rawequal(Held, Tune), Held.drag")
+                .eval()
+                .unwrap();
+            assert_eq!((same, drag), (true, None));
+        }
+
+        #[test]
+        fn an_edited_metatable_on_a_module_takes_effect() {
+            let callable = |n: u8| {
+                format!(
+                    "return setmetatable({{}}, {{ \
+                       __call = function() return {n} end, \
+                       __index = {{ base = {n} }} }})"
+                )
+            };
+            let (dir, vfs) = disk_project(&[
+                ("main.lua", r#"Make = require("make")"#),
+                ("make.lua", &callable(1)),
+            ]);
+            let (game, mut callbacks) = start(&vfs);
+            game.lua.load("Held = Make").exec().unwrap();
+
+            save(&dir, "make.lua", &callable(2));
+            let outcome = reload_script(&game.lua, vfs.as_ref(), &mut callbacks);
+
+            assert_eq!(outcome, ScriptReload::Reloaded);
+            let (called, base): (i32, i32) =
+                game.lua.load("return Held(), Held.base").eval().unwrap();
+            assert_eq!((called, base), (2, 2));
+        }
+
+        #[test]
+        fn a_nested_table_in_a_module_is_replaced_not_merged() {
+            let (dir, vfs) = disk_project(&[
+                ("main.lua", r#"Tune = require("tune")"#),
+                ("tune.lua", "return { jump = { height = 3, hang = 1 } }"),
+            ]);
+            let (game, mut callbacks) = start(&vfs);
+            game.lua.load("OldJump = Tune.jump").exec().unwrap();
+
+            save(&dir, "tune.lua", "return { jump = { height = 4 } }");
+            let outcome = reload_script(&game.lua, vfs.as_ref(), &mut callbacks);
+
+            assert_eq!(outcome, ScriptReload::Reloaded);
+            let (replaced, height, hang): (bool, i32, Option<i32>) = game
+                .lua
+                .load("return not rawequal(OldJump, Tune.jump), Tune.jump.height, Tune.jump.hang")
+                .eval()
+                .unwrap();
+            assert_eq!((replaced, height, hang), (true, 4, None));
+        }
+
+        #[test]
+        fn a_module_that_becomes_a_function_is_replaced() {
+            let (dir, vfs) = disk_project(&[
+                ("main.lua", r#"Greet = require("greet")"#),
+                ("greet.lua", "return { hi = 'table' }"),
+            ]);
+            let (game, mut callbacks) = start(&vfs);
+
+            save(&dir, "greet.lua", "return function() return 'function' end");
+            let outcome = reload_script(&game.lua, vfs.as_ref(), &mut callbacks);
+
+            assert_eq!(outcome, ScriptReload::Reloaded);
+            let hi: String = game.lua.load("return Greet()").eval().unwrap();
+            assert_eq!(hi, "function");
+        }
+
+        #[test]
+        fn a_module_that_returns_a_function_keeps_reloading() {
+            let (dir, vfs) = disk_project(&[
+                ("main.lua", r#"Greet = require("greet")"#),
+                ("greet.lua", "return function() return 'old' end"),
+            ]);
+            let (game, mut callbacks) = start(&vfs);
+
+            save(&dir, "greet.lua", "return function() return 'new' end");
+            let outcome = reload_script(&game.lua, vfs.as_ref(), &mut callbacks);
+
+            assert_eq!(outcome, ScriptReload::Reloaded);
+            let hi: String = game.lua.load("return Greet()").eval().unwrap();
+            assert_eq!(hi, "new");
+        }
+
+        #[test]
+        fn a_reset_after_reloads_rebuilds_modules_from_scratch() {
+            let main = r#"
+                Enemy = require("enemy")
+                function _init() State = { e = Enemy.new() } end
+            "#;
+            let (dir, vfs) = disk_project(&[("main.lua", main), ("enemy.lua", ENEMY)]);
+            let (game, mut callbacks) = start(&vfs);
+            for n in 2..4 {
+                save(
+                    &dir,
+                    "enemy.lua",
+                    &ENEMY.replace("return 1", &format!("return {n}")),
+                );
+                let outcome = reload_script(&game.lua, vfs.as_ref(), &mut callbacks);
+                assert_eq!(outcome, ScriptReload::Reloaded);
+            }
+            let game = reset_game_lua(
+                &mut PauseMenu::new(),
+                &game.lua,
+                &vfs,
+                true,
+                game.link.clone(),
+            )
+            .unwrap();
+
+            assert!(game.last_error.is_none(), "{:?}", game.last_error);
+            let speed: i32 = game.lua.load("return State.e:speed()").eval().unwrap();
+            assert_eq!(speed, 3);
+        }
     }
 }
