@@ -480,8 +480,12 @@ Supported fields:
   It replaces the old fixed 60 on desktop, and on Android a 120 Hz phone now
   runs at 60 unless the game asks for more. `dt` stays the real frame time, so
   game speed doesn't depend on the cap. Any other value is reported as an error
-  and the default is kept. Web doesn't apply it yet (it runs at the browser's
-  refresh rate); that follows in a later release. Optional.
+  and the default is kept. On the web, the game runs a frame on some of the
+  browser's display refreshes and skips the rest, keeping the average at the
+  cap. Where the refresh rate isn't a multiple of the cap (a 144 Hz monitor at
+  60), frames stay on screen for an uneven number of refreshes, which is a
+  slight judder; a 60 Hz or 120 Hz display at 60 is smooth. A display or
+  browser slower than the cap runs at its own rate. Optional.
 - `touch_buttons` (default none): a list of input actions, e.g.
   `{ input.LEFT, input.RIGHT, input.BTN1 }`, to show as on-screen buttons for
   touch players. Any of `LEFT`, `RIGHT`, `UP`, `DOWN`, `BTN1`, `BTN2` and `BTN3`;
