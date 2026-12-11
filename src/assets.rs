@@ -35,10 +35,10 @@ pub fn compile_changed_lua(
     vfs: &dyn VirtualFs,
     since: Option<SystemTime>,
 ) -> LuaResult<()> {
-    for (bytes, chunk_name) in vfs.lua_files_changed_since(since) {
-        let prepared = preprocess(&bytes);
+    for source in vfs.lua_files_changed_since(since) {
+        let prepared = preprocess(&source.bytes);
         lua.load(prepared.as_slice())
-            .set_name(chunk_name)
+            .set_name(source.chunk_name)
             .into_function()?;
     }
     Ok(())
