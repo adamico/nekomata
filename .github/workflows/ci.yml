@@ -12,16 +12,19 @@ env:
 jobs:
   changes:
     # Decides whether the expensive jobs need to run. A change that only
-    # touches docs (`docs/**` or a top-level `*.md`) skips them. Two
-    # top-level markdown files are compiled into the binary
-    # (`README_DEV.md` via `include_str!` in init.rs,
-    # `THIRD_PARTY_LICENSES.md` in export.rs), so they count as code.
-    # Manual runs, new branches and anything unexpected run everything.
+    # touches docs (`docs/**` or a top-level `*.md`) or examples
+    # (`examples/**`) skips them. Two top-level markdown files are
+    # compiled into the binary (`README_DEV.md` via `include_str!` in
+    # init.rs, `THIRD_PARTY_LICENSES.md` in export.rs), so they count as
+    # code. Nothing compiles examples in, but a changed example still
+    # gets the `examples` parse job below. Manual runs, new branches and
+    # anything unexpected run everything.
     name: detect changes
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     outputs:
       code: ${{ steps.filter.outputs.code }}
+      examples: ${{ steps.filter.outputs.examples }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,17 +44,24 @@ jobs:
           if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             echo "No usable base commit; running everything."
             echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "examples=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           changed=$(git diff --name-only "$base" HEAD)
           echo "Changed files:"; echo "$changed"
-          code=$( { printf '%s\n' "$changed" | grep -vE '^docs/|^[^/]+\.md$'; \
+          code=$( { printf '%s\n' "$changed" | grep -vE '^docs/|^examples/|^[^/]+\.md$'; \
                     printf '%s\n' "$changed" | grep -xE 'README_DEV\.md|THIRD_PARTY_LICENSES\.md'; } \
                   | grep -c . || true)
+          examples=$(printf '%s\n' "$changed" | grep -cE '^examples/' || true)
+          if [ "$examples" -gt 0 ]; then
+            echo "examples=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "examples=false" >> "$GITHUB_OUTPUT"
+          fi
           if [ "$code" -gt 0 ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
           else
-            echo "Docs-only change; skipping build, test, web and android jobs."
+            echo "Docs- or examples-only change; skipping build, test, web and android jobs."
             echo "code=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -85,6 +95,46 @@ jobs:
     uses: ./.github/workflows/check.yml
     with:
       os: '["ubuntu-22.04"]'
+
+  examples:
+    # An examples-only change skips `check`, so this runs the one test
+    # that covers examples: every example script must parse. When code
+    # changed too, `check` runs the full suite and this is skipped.
+    name: examples parse
+    needs: changes
+    if: needs.changes.outputs.code == 'false' && needs.changes.outputs.examples == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          # Shares check's cache (same runner, same debug test build), so
+          # a warm run only rebuilds the crate itself.
+          shared-key: ubuntu-22.04
+
+      - name: Install Linux system deps
+        # Same list as check.yml: raylib's bundled glfw needs X11 headers.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev \
+            libudev-dev \
+            libx11-dev \
+            libxcursor-dev \
+            libxinerama-dev \
+            libxrandr-dev \
+            libxi-dev \
+            libgl1-mesa-dev \
+            libgles-dev \
+            libglvnd-dev \
+            libegl-dev
+
+      - name: Every example parses
+        run: cargo test --lib every_example_script_parses
 
   web:
     name: emscripten
@@ -246,12 +296,12 @@ jobs:
   ci-ok:
     # The single required status check for `main`. Branch rules can't
     # require the matrix `check (...)` jobs directly: when they are skipped
-    # for a docs-only change, GitHub reports them under the unexpanded name
+    # for a docs- or examples-only change, GitHub reports them under the unexpanded name
     # and the required checks never appear. This job always runs and passes
     # when every job it needs either succeeded or was skipped.
     name: ci ok
     if: always()
-    needs: [changes, changelog, check, web, web-smoke, android]
+    needs: [changes, changelog, check, examples, web, web-smoke, android]
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:
