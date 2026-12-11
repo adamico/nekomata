@@ -434,6 +434,16 @@ fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
     input.set("stick", wrap(lua, stick, "input.stick", &["number"])?)?;
 
     let s = Rc::clone(&bridge.state);
+    let trigger = lua.create_function(move |_, n: f64| {
+        s.get().trigger(n).ok_or_else(|| {
+            LuaError::RuntimeError(format!(
+                "bad argument #1 to 'input.trigger' (1 or 2 expected, got {n})"
+            ))
+        })
+    })?;
+    input.set("trigger", wrap(lua, trigger, "input.trigger", &["number"])?)?;
+
+    let s = Rc::clone(&bridge.state);
     let mouse = lua.create_function(move |_, ()| Ok(s.get().mouse_position()))?;
     input.set("mouse", wrap(lua, mouse, "input.mouse", &[])?)?;
 
@@ -4300,6 +4310,37 @@ mod tests {
         .unwrap();
     }
 
+    /// `input.trigger(n)` returns the snapshot's trigger `n` in `0..1`;
+    /// an `n` other than 1 or 2 is an argument error.
+    #[test]
+    fn input_trigger_reads_the_snapshot_triggers() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let bridge = InputBridge::new();
+        bridge
+            .state
+            .set(input::InputState::with_triggers_for_test([0.25, 1.0]));
+        register_input_api(&lua, &bridge).unwrap();
+        lua.load(
+            r#"
+            assert(input.trigger(1) == 0.25, tostring(input.trigger(1)))
+            assert(input.trigger(2) == 1, tostring(input.trigger(2)))
+            assert(select('#', input.trigger(1)) == 1)
+            for _, n in ipairs({ 0, 3, -1, 1.5 }) do
+              local ok, err = pcall(input.trigger, n)
+              assert(not ok and tostring(err):find("bad argument #1 to 'input.trigger'", 1, true), tostring(err))
+            end
+            for _, n in ipairs({ "1", true, {} }) do
+              local ok, err = pcall(input.trigger, n)
+              assert(not ok and tostring(err):find("number expected", 1, true), tostring(err))
+            end
+            assert(not pcall(input.trigger))
+            "#,
+        )
+        .exec()
+        .unwrap();
+    }
+
     /// `input.mapping_for` names every action's default binding on the
     /// keyboard and in each controller family's own glyphs.
     #[test]
@@ -4498,6 +4539,24 @@ mod tests {
     }
 
     #[test]
+    fn config_touch_buttons_accepts_the_new_actions() {
+        let (buttons, err) = touch_buttons_of(
+            "function _config() return { touch_buttons = { input.BTN4, input.L1, input.L2, \
+             input.R1, input.R2, input.SELECT } } end",
+        );
+        assert_eq!(
+            buttons,
+            input::action_bit(input::ACTION_BTN4)
+                | input::action_bit(input::ACTION_L1)
+                | input::action_bit(input::ACTION_L2)
+                | input::action_bit(input::ACTION_R1)
+                | input::action_bit(input::ACTION_R2)
+                | input::action_bit(input::ACTION_SELECT)
+        );
+        assert!(err.is_none(), "{err:?}");
+    }
+
+    #[test]
     fn config_touch_buttons_missing_or_empty_means_no_overlay() {
         let (missing, err) = touch_buttons_of("function _config() return {} end");
         assert_eq!(missing, 0);
@@ -4521,7 +4580,7 @@ mod tests {
 
     #[test]
     fn config_touch_buttons_reports_and_skips_a_bad_entry() {
-        for bad in ["0", "8", "1.5", "'BTN1'", "input.MOUSE_LEFT + 100"] {
+        for bad in ["0", "14", "1.5", "'BTN1'", "input.MOUSE_LEFT + 100"] {
             let (buttons, err) = touch_buttons_of(&format!(
                 "function _config() return {{ touch_buttons = {{ input.BTN1, {bad}, input.DOWN }} }} end"
             ));

@@ -611,9 +611,9 @@ function pattern.step(handle) end
 ---- BTN3:   C, L; north face (Xbox Y, PS Triangle, Switch X)
 ---- BTN4:   V, U; west face (Xbox X, PS Square, Switch Y)
 ---- L1:     Q, I; left bumper (Xbox LB, PS L1, Switch L)
----- L2:     1, 7; left trigger (Xbox LT, PS L2, Switch ZL)
+---- L2:     1, 7; left trigger pulled halfway (Xbox LT, PS L2, Switch ZL)
 ---- R1:     E, O; right bumper (Xbox RB, PS R1, Switch R)
----- R2:     3, 9; right trigger (Xbox RT, PS R2, Switch ZR)
+---- R2:     3, 9; right trigger pulled halfway (Xbox RT, PS R2, Switch ZR)
 ---- SELECT: Tab; Select (Xbox View, PS Share, Switch -)
 ---
 ---Mouse buttons (separate from the action constants above):
@@ -780,6 +780,21 @@ function input.last_source() end
 ---@return number x  -1 (left) .. 1 (right)
 ---@return number y  -1 (up) .. 1 (down)
 function input.stick(n) end
+
+---Analog trigger `n` (1 = left / L2, 2 = right / R2) as a number in
+---0..1, from released to fully pulled. The `L2` and `R2` actions fire
+---once their trigger reaches 0.5, so a game that only wants buttons never
+---needs this. Pads that report their triggers as buttons read 0 or 1.
+---With several pads connected it reads the most recently active one, the
+---same pad that drives the glyphs.
+---
+---Keyboard and touch fallback: when the last source isn't a pad, it
+---reads 1 while the `L2`/`R2` action is held and 0 otherwise.
+---
+---Any `n` other than 1 or 2 raises an argument error.
+---@param n integer  1 (left trigger) or 2 (right trigger)
+---@return number  0 (released) .. 1 (fully pulled)
+function input.trigger(n) end
 
 ---Cursor position in game-space pixels (so it lines up with `gfx.*`
 ---coords regardless of window size or pixel-perfect scaling). Returns
@@ -1043,7 +1058,7 @@ function neko.debug.get(key) end
 ---@field initial_fullscreen? boolean  false (default) = launch windowed; true = launch fullscreen on a player's first run. Only the default: once the player toggles fullscreen, their saved choice wins.
 ---@field pause_on_focus_lost? boolean  true (default) = `_update` stops while the window is unfocused, resuming on refocus; `_draw` keeps running and audio keeps playing. false = keep updating in the background (e.g. idle games). Either way the gamepad is ignored while unfocused.
 ---@field max_fps? integer  the frame cap: the most frames per second the game runs, a positive whole number (default 60). No uncapped value. `dt` stays the real frame time, so game speed doesn't depend on it. Applied on every platform. On web, frames run on a subset of the display's refreshes, so where the refresh rate isn't a multiple of the cap (144 Hz at 60) frames show for an uneven number of refreshes, a slight judder; a display slower than the cap runs at its own rate
----@field touch_buttons? integer[]  input actions (`input.LEFT` … `input.BTN3`) to show as on-screen touch buttons: a d-pad bottom-left and BTN1–3 bottom-right, appearing on the first touch and pressing actions like a gamepad. A finger that lands on a button is absent from `input.touch` and the mouse. An image named `touch_<ACTION>` (e.g. `touch_BTN1`) replaces that button's default look, stretched to fit. With the pause menu on, a pause button sits top-centre and opens it like Esc (skin: `touch_PAUSE`); the overlay d-pad and BTN1/BTN2 navigate the menu. Missing or empty = no overlay
+---@field touch_buttons? integer[]  input actions (`input.LEFT` … `input.SELECT`) to show as on-screen touch buttons: a d-pad bottom-left, the BTN1–4 face diamond bottom-right (BTN1 south, BTN2 east, BTN3 north, BTN4 west), L1/R1 in the top corners with L2/R2 just inside them, and SELECT left of the pause button, appearing on the first touch and pressing actions like a gamepad. A finger that lands on a button is absent from `input.touch` and the mouse. An image named `touch_<ACTION>` (e.g. `touch_BTN1`) replaces that button's default look, stretched to fit. With the pause menu on, a pause button sits top-centre and opens it like Esc (skin: `touch_PAUSE`); the overlay d-pad and BTN1/BTN2 navigate the menu. Missing or empty = no overlay
 ---@field android_version_code? integer  Android only: the APK's version code, a whole number from 1 to 2100000000 that must go up with every release so Android installs it as an update (default 1)
 ---@field android_version_name? string  Android only: the version players see, e.g. "1.2.0" (default "1.0")
 ---@field orientation? "landscape"|"portrait"|"sensor"  Android only: which way the screen faces. "landscape" (default) = either landscape direction, "portrait" = upright portrait, "sensor" = whichever way the phone is held. The app always runs full-screen, with the status and navigation bars hidden

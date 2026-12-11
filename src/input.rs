@@ -235,8 +235,8 @@ pub const BINDINGS: [Binding; ACTION_COUNT] = [
         &[KeyboardKey::KEY_Q, KeyboardKey::KEY_I],
         &[GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_1],
     ),
-    // L2: 1 or 7; left trigger (Xbox LT, PS L2, Switch ZL), read as a
-    // digital press.
+    // L2: 1 or 7; left trigger (Xbox LT, PS L2, Switch ZL), fires
+    // from half pulled (`controller::TRIGGER_THRESHOLD`).
     button(
         &[KeyboardKey::KEY_ONE, KeyboardKey::KEY_SEVEN],
         &[GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_2],
@@ -246,8 +246,8 @@ pub const BINDINGS: [Binding; ACTION_COUNT] = [
         &[KeyboardKey::KEY_E, KeyboardKey::KEY_O],
         &[GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1],
     ),
-    // R2: 3 or 9; right trigger (Xbox RT, PS R2, Switch ZR), read as a
-    // digital press.
+    // R2: 3 or 9; right trigger (Xbox RT, PS R2, Switch ZR), fires
+    // from half pulled (`controller::TRIGGER_THRESHOLD`).
     button(
         &[KeyboardKey::KEY_THREE, KeyboardKey::KEY_NINE],
         &[GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_2],
@@ -401,14 +401,38 @@ impl Default for GamepadProbe {
 /// called once per frame, *after* that frame's input is
 /// resolved, so the values rolled forward represent
 /// "what was true at frame end."
+///
+/// It also keeps each pad's trigger values (`0..1`, left then right) for
+/// the `L2`/`R2` edges, and whether each trigger axis is live: raylib
+/// leaves an axis the platform never reports at exactly `0.0` (every
+/// pad on the web, Android before its first motion event), which would
+/// read as a half-pulled trigger. A trigger axis turns live once it
+/// reads anything else; an analog one rests at `-1` from its first frame.
 pub struct AxisEdgeTracker {
     prev: [[f32; 2]; MAX_GAMEPADS as usize],
+    triggers: [[f32; 2]; MAX_GAMEPADS as usize],
+    trigger_live: [[bool; 2]; MAX_GAMEPADS as usize],
 }
+
+/// raylib's trigger axes, left then right, as `input.trigger(1)` and
+/// `input.trigger(2)` number them.
+pub const TRIGGER_AXES: [GamepadAxis; 2] = [
+    GamepadAxis::GAMEPAD_AXIS_LEFT_TRIGGER,
+    GamepadAxis::GAMEPAD_AXIS_RIGHT_TRIGGER,
+];
+
+/// The digital buttons raylib reports for the triggers, left then right.
+pub const TRIGGER_BUTTONS: [GamepadButton; 2] = [
+    GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_2,
+    GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_2,
+];
 
 impl AxisEdgeTracker {
     pub fn new() -> Self {
         Self {
             prev: [[0.0; 2]; MAX_GAMEPADS as usize],
+            triggers: [[0.0; 2]; MAX_GAMEPADS as usize],
+            trigger_live: [[false; 2]; MAX_GAMEPADS as usize],
         }
     }
 
@@ -419,6 +443,27 @@ impl AxisEdgeTracker {
         let mut t = Self::new();
         t.prev[pad as usize] = [x, y];
         t
+    }
+
+    /// Test-only tracker whose triggers on `pad` are live and read
+    /// `values` (`0..1`) last frame.
+    #[cfg(test)]
+    pub fn with_triggers(pad: i32, values: [f32; 2]) -> Self {
+        let mut t = Self::new();
+        t.triggers[pad as usize] = values;
+        t.trigger_live[pad as usize] = [true; 2];
+        t
+    }
+
+    /// Trigger `side` (0 = left, 1 = right) on `pad` has reported an
+    /// axis value, so its axis is trusted over its button.
+    pub fn trigger_live(&self, pad: i32, side: usize) -> bool {
+        self.trigger_live[pad as usize][side]
+    }
+
+    /// Trigger `side` on `pad` last frame, `0..1`.
+    pub fn trigger_was(&self, pad: i32, side: usize) -> f32 {
+        self.triggers[pad as usize][side]
     }
 
     fn axis_idx(axis: GamepadAxis) -> Option<usize> {
@@ -445,8 +490,17 @@ impl AxisEdgeTracker {
                     rl.get_gamepad_axis_movement(pad, GamepadAxis::GAMEPAD_AXIS_LEFT_X);
                 self.prev[idx][1] =
                     rl.get_gamepad_axis_movement(pad, GamepadAxis::GAMEPAD_AXIS_LEFT_Y);
+                for side in 0..2 {
+                    let raw = rl.get_gamepad_axis_movement(pad, TRIGGER_AXES[side]);
+                    let live = self.trigger_live[idx][side] || raw != 0.0;
+                    let button = rl.is_gamepad_button_down(pad, TRIGGER_BUTTONS[side]);
+                    self.trigger_live[idx][side] = live;
+                    self.triggers[idx][side] = crate::controller::trigger_value(raw, button, live);
+                }
             } else {
                 self.prev[idx] = [0.0; 2];
+                self.triggers[idx] = [0.0; 2];
+                self.trigger_live[idx] = [false; 2];
             }
         }
     }
@@ -871,6 +925,9 @@ pub struct InputState {
     /// Left and right stick, `x, y` in `-1..1`, from
     /// `controller::resolve_sticks`. Read by `input.stick(n)`.
     sticks: [controller::Stick; 2],
+    /// Left and right trigger in `0..1`, from
+    /// `controller::resolve_triggers`. Read by `input.trigger(n)`.
+    triggers: [f32; 2],
     /// Touch points by index, positions in game pixels. Filled by
     /// `set_touches` after `sample`.
     touches: TouchFrame<(i32, i32)>,
@@ -910,6 +967,8 @@ impl InputState {
         };
         let sticks =
             controller::resolve_sticks(&frame, last_source, last_pad, actions.actions_down);
+        let triggers =
+            controller::resolve_triggers(&frame, axes, last_source, last_pad, actions.actions_down);
         let mapping = mapping_table(keymap, pad_map, last_source, gamepad_family);
         let mut keys_held = 0u128;
         let mut keys_pressed = 0u128;
@@ -951,6 +1010,7 @@ impl InputState {
             last_pad,
             gamepad_family,
             sticks,
+            triggers,
             touches: [None; MAX_TOUCHES],
         }
     }
@@ -991,6 +1051,7 @@ impl InputState {
         self.actions_released |= presses.released;
         if self.last_source != InputSource::Gamepad {
             self.sticks[0] = controller::direction_stick(self.actions_down);
+            self.triggers = controller::action_triggers(self.actions_down);
         }
         self.clear_touches(presses.owned);
         if presses.owns_mouse {
@@ -1151,6 +1212,25 @@ impl InputState {
             1.0 => Some(self.sticks[0]),
             2.0 => Some(self.sticks[1]),
             _ => None,
+        }
+    }
+
+    /// Trigger `n` (1 = left, 2 = right) in `0..1`, or `None` for any
+    /// other `n`.
+    pub fn trigger(&self, n: f64) -> Option<f32> {
+        match n {
+            1.0 => Some(self.triggers[0]),
+            2.0 => Some(self.triggers[1]),
+            _ => None,
+        }
+    }
+
+    /// Test-only snapshot with both triggers set.
+    #[cfg(test)]
+    pub fn with_triggers_for_test(triggers: [f32; 2]) -> Self {
+        Self {
+            triggers,
+            ..Self::default()
         }
     }
 
