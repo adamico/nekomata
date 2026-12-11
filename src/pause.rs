@@ -997,6 +997,36 @@ mod tests {
         );
     }
 
+    /// The arrows navigate the menu, but in Key Config they're keys to
+    /// bind like any other: capturing Up binds it and moves nothing.
+    #[test]
+    fn key_config_binds_an_arrow_instead_of_navigating() {
+        let mut m = PauseMenu::new();
+        let s = Settings::default();
+        let k = Keymap::default();
+        let p = PadMap::default();
+        open_to_key_config(&mut m, &s, &k);
+        let cap = CaptureInputs {
+            kc: KeyConfigInputs {
+                captured_key: Some(KeyboardKey::KEY_UP),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let up = MenuInputs {
+            up: true,
+            ..MenuInputs::default()
+        };
+        assert_eq!(m.update_with(up, frame(&s, &k, &p, &[]), cap, 0.016), None);
+        assert_eq!(m.view, View::KeyConfig);
+        let state = m.key_config.as_ref().unwrap();
+        assert_eq!(state.action_index, 1);
+        assert_eq!(
+            state.staging.overrides[ACTION_LEFT as usize - 1],
+            Some(KeyboardKey::KEY_UP)
+        );
+    }
+
     #[test]
     fn capturing_a_key_for_every_action_emits_set_keymap_and_returns_to_tester() {
         let mut m = PauseMenu::new();

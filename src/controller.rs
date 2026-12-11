@@ -534,15 +534,17 @@ pub struct Analog {
 /// they read that pad (`pad`, the slot that drives the glyphs): sticks
 /// through [`radial_deadzone`], triggers through [`trigger_value`] with
 /// `prev`'s liveness. An unplugged or unfocused pad reads rest. Any
-/// other source reads [`action_analog`].
+/// other source reads [`action_analog`], with stick 2 on the arrow keys
+/// ([`arrow_stick`]).
 pub fn resolve_analog(
     frame: &ControllerFrame,
+    keymap: &Keymap,
     prev: &AnalogHistory,
     source: InputSource,
     pad: Option<i32>,
     actions_down: u32,
 ) -> Analog {
-    if let Some(fallback) = action_analog(source, actions_down) {
+    if let Some(fallback) = action_analog(source, actions_down, arrow_stick(frame, keymap)) {
         return fallback;
     }
     let Some((slot, p)) = frame.polled_pad(pad) else {
@@ -565,13 +567,14 @@ pub fn resolve_analog(
 }
 
 /// The keyboard and touch fallback, read from the held actions: stick 1
-/// is [`direction_stick`], stick 2 rests, and each trigger reads 1 while
-/// its `L2`/`R2` action is held. `None` when `source` is a pad, whose
-/// axes are read instead. Touch-overlay presses join `actions_down`
-/// after sampling, so the session re-applies this then.
-pub fn action_analog(source: InputSource, actions_down: u32) -> Option<Analog> {
+/// is [`direction_stick`], stick 2 is `arrows` (the keyboard's
+/// [`arrow_stick`]; touch has no arrows, so it rests), and each trigger
+/// reads 1 while its `L2`/`R2` action is held. `None` when `source` is
+/// a pad, whose axes are read instead. Touch-overlay presses join
+/// `actions_down` after sampling, so the session re-applies this then.
+pub fn action_analog(source: InputSource, actions_down: u32, arrows: Stick) -> Option<Analog> {
     (source != InputSource::Gamepad).then(|| Analog {
-        sticks: [direction_stick(actions_down), (0.0, 0.0)],
+        sticks: [direction_stick(actions_down), arrows],
         triggers: [ACTION_L2, ACTION_R2]
             .map(|a| f32::from(u8::from(actions_down & action_bit(a) != 0))),
     })
@@ -593,11 +596,37 @@ pub fn radial_deadzone(x: f32, y: f32) -> Stick {
 /// as `±1`, a diagonal normalised to length 1.
 pub fn direction_stick(actions_down: u32) -> Stick {
     let held = |a| actions_down & action_bit(a) != 0;
-    let axis = |neg, pos| f32::from(i8::from(held(pos)) - i8::from(held(neg)));
-    let (x, y) = (
-        axis(ACTION_LEFT, ACTION_RIGHT),
-        axis(ACTION_UP, ACTION_DOWN),
-    );
+    digital_stick([ACTION_LEFT, ACTION_RIGHT, ACTION_UP, ACTION_DOWN].map(held))
+}
+
+/// The arrow keys, left, right, up, down. They fire no action: on
+/// keyboard they are stick 2 ([`arrow_stick`]), and they navigate the
+/// pause menu. Not remappable, but bindable: an arrow the keymap binds
+/// to an action is that action's key only.
+pub const ARROW_KEYS: [KeyboardKey; 4] = [
+    KeyboardKey::KEY_LEFT,
+    KeyboardKey::KEY_RIGHT,
+    KeyboardKey::KEY_UP,
+    KeyboardKey::KEY_DOWN,
+];
+
+/// Which [`ARROW_KEYS`] are in `keys` and not bound to an action by
+/// `keymap`, in `ARROW_KEYS` order.
+pub fn free_arrows(keys: &KeySet, keymap: &Keymap) -> [bool; 4] {
+    ARROW_KEYS.map(|k| keys.contains(k) && !keymap.is_used_as_override(k))
+}
+
+/// Stick 2 on keyboard: the held arrow keys as `±1`, a diagonal
+/// normalised to length 1. An arrow bound to an action doesn't count.
+pub fn arrow_stick(frame: &ControllerFrame, keymap: &Keymap) -> Stick {
+    digital_stick(free_arrows(&frame.keys_down, keymap))
+}
+
+/// Four held directions (left, right, up, down) as a stick: `±1` per
+/// axis, opposites cancelling, a diagonal normalised to length 1.
+fn digital_stick([left, right, up, down]: [bool; 4]) -> Stick {
+    let axis = |neg: bool, pos: bool| f32::from(i8::from(pos) - i8::from(neg));
+    let (x, y) = (axis(left, right), axis(up, down));
     if x != 0.0 && y != 0.0 {
         (
             x * std::f32::consts::FRAC_1_SQRT_2,
@@ -612,7 +641,8 @@ pub fn direction_stick(actions_down: u32) -> Stick {
 /// and, for gamepad sources, the pad slot that holds it. Gamepad wins
 /// ties since gamepads only emit deliberate input. If neither side holds
 /// anything bound, `(prior, None)` is returned so a stray Esc or F-key
-/// press can't flip the indicator.
+/// press can't flip the indicator. A held arrow key (stick 2 on
+/// keyboard) counts as keyboard input.
 ///
 /// The pad slot is what lets `mapping_for` pick the right family for
 /// glyphs when controllers of different families are connected:
@@ -661,6 +691,10 @@ pub fn detect_source(
         if held {
             return (InputSource::Keyboard, None);
         }
+    }
+    // The arrows are stick 2 on keyboard, so aiming with them counts.
+    if free_arrows(&frame.keys_down, keymap).contains(&true) {
+        return (InputSource::Keyboard, None);
     }
     (prior, None)
 }
@@ -724,7 +758,15 @@ mod tests {
         pad: Option<i32>,
         held: u32,
     ) -> [Stick; 2] {
-        resolve_analog(f, &AnalogHistory::new(), source, pad, held).sticks
+        resolve_analog(
+            f,
+            &Keymap::default(),
+            &AnalogHistory::new(),
+            source,
+            pad,
+            held,
+        )
+        .sticks
     }
 
     fn resolve_triggers(
@@ -734,7 +776,7 @@ mod tests {
         pad: Option<i32>,
         held: u32,
     ) -> [f32; 2] {
-        resolve_analog(f, prev, source, pad, held).triggers
+        resolve_analog(f, &Keymap::default(), prev, source, pad, held).triggers
     }
 
     #[test]
@@ -1085,6 +1127,19 @@ mod tests {
     }
 
     #[test]
+    fn an_arrow_key_switches_the_source_to_the_keyboard() {
+        let (km, pm) = (Keymap::default(), PadMap::default());
+        let none = AnalogHistory::new();
+        for k in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN] {
+            assert_eq!(
+                detect_source(&keys(&[k]), &km, &pm, &none, InputSource::Gamepad),
+                (InputSource::Keyboard, None),
+                "{k:?}"
+            );
+        }
+    }
+
+    #[test]
     fn detect_source_keeps_the_prior_source_for_unbound_input() {
         let (km, pm) = (Keymap::default(), PadMap::default());
         let f = keys(&[KEY_ESCAPE, KEY_F1]);
@@ -1250,6 +1305,51 @@ mod tests {
         }
         let [ur, _] = keyboard_sticks(&[KEY_W, KEY_D]);
         assert!(ur.0 > 0.0 && ur.1 < 0.0);
+    }
+
+    #[test]
+    fn the_arrow_keys_drive_stick_two_on_the_keyboard() {
+        assert_eq!(down(&keys(&[KEY_LEFT, KEY_UP])), 0, "arrows fire no action");
+        assert_eq!(keyboard_sticks(&[KEY_LEFT]), [(0.0, 0.0), (-1.0, 0.0)]);
+        assert_eq!(keyboard_sticks(&[KEY_RIGHT])[1], (1.0, 0.0));
+        assert_eq!(keyboard_sticks(&[KEY_UP])[1], (0.0, -1.0));
+        assert_eq!(keyboard_sticks(&[KEY_DOWN])[1], (0.0, 1.0));
+        assert_eq!(keyboard_sticks(&[KEY_LEFT, KEY_RIGHT])[1], (0.0, 0.0));
+        let [s1, s2] = keyboard_sticks(&[KEY_UP, KEY_RIGHT, KEY_A]);
+        assert_eq!(s1, (-1.0, 0.0), "WASD keeps stick 1");
+        assert!((magnitude(s2) - 1.0).abs() < 1e-6, "{s2:?}");
+        assert!(
+            s2.0 > 0.0 && s2.1 < 0.0 && (s2.0 + s2.1).abs() < 1e-6,
+            "{s2:?}"
+        );
+    }
+
+    #[test]
+    fn an_arrow_bound_to_an_action_stops_feeding_stick_two() {
+        let mut keymap = Keymap::default();
+        keymap.overrides[ACTION_BTN1 as usize - 1] = Some(KEY_LEFT);
+        let f = keys(&[KEY_LEFT, KEY_UP]);
+        let held = with_maps(&f, &keymap, &PadMap::default()).actions_down;
+        assert_eq!(held, bits(&[ACTION_BTN1]));
+        let analog = resolve_analog(
+            &f,
+            &keymap,
+            &AnalogHistory::new(),
+            InputSource::Keyboard,
+            None,
+            held,
+        );
+        assert_eq!(analog.sticks[1], (0.0, -1.0), "only Up still aims");
+    }
+
+    #[test]
+    fn a_pad_source_reads_its_right_stick_not_the_arrows() {
+        let mut f = pad(GamepadFamily::Xbox);
+        f.keys_down.insert(KEY_LEFT);
+        assert_eq!(
+            resolve_sticks(&f, InputSource::Gamepad, Some(0), 0)[1],
+            (0.0, 0.0)
+        );
     }
 
     #[test]

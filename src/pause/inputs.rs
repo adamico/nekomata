@@ -192,15 +192,33 @@ pub(super) fn read_inputs(
         || (enter && !pause_open);
     let actions = controller::resolve(controls, keymap, pad_map, history);
     MenuInputs {
-        up: actions.pressed(ACTION_UP),
-        down: actions.pressed(ACTION_DOWN),
-        left: actions.pressed(ACTION_LEFT),
-        right: actions.pressed(ACTION_RIGHT),
         btn1: actions.pressed(ACTION_BTN1) || (enter && pause_open),
         btn2: actions.pressed(ACTION_BTN2),
         toggle,
         start_press,
         backspace: rl.is_key_pressed(KeyboardKey::KEY_BACKSPACE),
+        ..menu_directions(controls, keymap, pad_map, history)
+    }
+}
+
+/// The menu's four directions this frame: the direction actions, plus
+/// the arrow keys, which navigate the engine's menu like Enter and Esc
+/// even though they fire no action. An arrow the keymap binds to an
+/// action fires only that action. Only the direction fields are set.
+pub(super) fn menu_directions(
+    controls: &ControllerFrame,
+    keymap: &Keymap,
+    pad_map: &PadMap,
+    history: &AnalogHistory,
+) -> MenuInputs {
+    let actions = controller::resolve(controls, keymap, pad_map, history);
+    let [left, right, up, down] = controller::free_arrows(&controls.keys_pressed, keymap);
+    MenuInputs {
+        up: actions.pressed(ACTION_UP) || up,
+        down: actions.pressed(ACTION_DOWN) || down,
+        left: actions.pressed(ACTION_LEFT) || left,
+        right: actions.pressed(ACTION_RIGHT) || right,
+        ..MenuInputs::default()
     }
 }
 
@@ -261,6 +279,63 @@ mod tests {
 
     fn pad_config(f: &ControllerFrame, backspace: bool) -> PadConfigInputs {
         pad_config_inputs(f, &AnalogHistory::new(), false, backspace)
+    }
+
+    /// Up, down, left, right the menu reads from `f` under `keymap`.
+    fn nav(f: &ControllerFrame, keymap: &Keymap) -> [bool; 4] {
+        let d = menu_directions(f, keymap, &PadMap::default(), &AnalogHistory::new());
+        [d.up, d.down, d.left, d.right]
+    }
+
+    fn keys_pressed(pressed: &[KeyboardKey]) -> ControllerFrame {
+        let mut f = ControllerFrame::default();
+        for k in pressed {
+            f.keys_down.insert(*k);
+            f.keys_pressed.insert(*k);
+        }
+        f
+    }
+
+    #[test]
+    fn the_arrow_keys_and_wasd_both_navigate_the_menu() {
+        use KeyboardKey::*;
+        let km = Keymap::default();
+        assert_eq!(
+            nav(&keys_pressed(&[KEY_UP]), &km),
+            [true, false, false, false]
+        );
+        assert_eq!(
+            nav(&keys_pressed(&[KEY_DOWN]), &km),
+            [false, true, false, false]
+        );
+        assert_eq!(
+            nav(&keys_pressed(&[KEY_LEFT]), &km),
+            [false, false, true, false]
+        );
+        assert_eq!(
+            nav(&keys_pressed(&[KEY_RIGHT]), &km),
+            [false, false, false, true]
+        );
+        assert_eq!(
+            nav(&keys_pressed(&[KEY_W]), &km),
+            [true, false, false, false]
+        );
+        assert_eq!(
+            nav(&keys_pressed(&[KEY_D]), &km),
+            [false, false, false, true]
+        );
+        // Held from an earlier frame isn't a fresh press.
+        let mut held = ControllerFrame::default();
+        held.keys_down.insert(KEY_UP);
+        assert_eq!(nav(&held, &km), [false; 4]);
+    }
+
+    #[test]
+    fn an_arrow_bound_to_an_action_only_fires_that_action_in_the_menu() {
+        use KeyboardKey::*;
+        let mut km = Keymap::default();
+        km.overrides[ACTION_BTN1 as usize - 1] = Some(KEY_UP);
+        assert_eq!(nav(&keys_pressed(&[KEY_UP]), &km), [false; 4]);
     }
 
     #[test]

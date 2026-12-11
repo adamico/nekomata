@@ -179,6 +179,9 @@ mod tests {
         assert!(is_reserved_key(KeyboardKey::KEY_F5));
         assert!(is_reserved_key(KeyboardKey::KEY_LEFT_SHIFT));
         assert!(!is_reserved_key(KeyboardKey::KEY_W));
+        // The arrows navigate the menu but stay bindable to actions.
+        assert!(!is_reserved_key(KeyboardKey::KEY_UP));
+        assert!(!is_reserved_key(KeyboardKey::KEY_LEFT));
         assert!(!is_reserved_key(KeyboardKey::KEY_SPACE));
     }
 }

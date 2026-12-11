@@ -866,6 +866,7 @@ impl InputState {
         };
         let analog = controller::resolve_analog(
             controls,
+            keymap,
             history,
             last_source,
             last_pad,
@@ -950,7 +951,11 @@ impl InputState {
         self.actions_down |= presses.held;
         self.actions_pressed |= presses.pressed;
         self.actions_released |= presses.released;
-        if let Some(fallback) = controller::action_analog(self.last_source, self.actions_down) {
+        // `last_source` doesn't change here, so on keyboard stick 2
+        // already holds the arrows from `sample`; keep them.
+        if let Some(fallback) =
+            controller::action_analog(self.last_source, self.actions_down, self.analog.sticks[1])
+        {
             self.analog = fallback;
         }
         self.clear_touches(presses.owned);
@@ -2074,6 +2079,16 @@ mod tests {
         assert!(state.action_down(ACTION_BTN1) && state.action_pressed(ACTION_BTN1));
         assert!(state.action_released(ACTION_UP));
         assert!(!state.action_down(ACTION_UP));
+    }
+
+    /// The overlay's d-pad re-reads stick 1 and leaves the arrows on
+    /// stick 2 alone.
+    #[test]
+    fn overlay_directions_refresh_stick_one_and_keep_the_arrows() {
+        let mut state = InputState::with_sticks_for_test([(0.0, 0.0), (1.0, 0.0)]);
+        state.apply_overlay(&overlay(action_bit(ACTION_UP), 0, 0, 0));
+        assert_eq!(state.stick(1.0), Some((0.0, -1.0)));
+        assert_eq!(state.stick(2.0), Some((1.0, 0.0)));
     }
 
     #[test]
