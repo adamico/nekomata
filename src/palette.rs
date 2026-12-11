@@ -149,7 +149,7 @@ impl Default for Palette {
 thread_local! {
     /// The active palette. Lookups via `palette::color(idx)` resolve
     /// through this. Session and tools entry points call `set_active`
-    /// at startup (and on `palette.png` hot-reload) to override.
+    /// at startup (and on `palette.png` live-reload) to override.
     /// raylib is single-threaded, so thread-local is effectively
     /// process-global here.
     static ACTIVE: RefCell<Palette> = RefCell::new(Palette::pico8());

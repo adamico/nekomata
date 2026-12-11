@@ -685,7 +685,7 @@ fn register_effect_api(lua: &Lua, effects: &Rc<std::cell::RefCell<Effects>>) -> 
 /// against a shared `SfxLibrary`.
 /// The closures borrow the library on each call, so they work from
 /// `_init`, `_update`, `_draw` or any other callback, and see the sounds
-/// a hot reload swaps in.
+/// a live reload swaps in.
 fn register_sfx_api(lua: &Lua, sfx: &Rc<std::cell::RefCell<SfxLibrary<'static>>>) -> LuaResult<()> {
     let sfx_tbl: LuaTable = lua.globals().get("sfx")?;
 
@@ -1295,7 +1295,7 @@ fn build_game(
     // Register data readers before `load_script` so the chunk's
     // top-level code can call `neko.read_json` / `neko.read_text`
     // (the recommended pattern, since top-level reads re-execute
-    // on hot reload). The save API registers later because it needs
+    // on live reload). The save API registers later because it needs
     // the game_id resolved out of `_config()`, which requires the
     // script to already be loaded.
     register_data_api(&lua, vfs.clone()).map_err(|e| {
@@ -1635,7 +1635,7 @@ struct Session {
     /// fresh bytes. None on bundle-backed vfs or when the project has
     /// no `data/` dir.
     last_data_mtime: Option<SystemTime>,
-    /// mtime of `palette.png` at the last load, for hot-reload
+    /// mtime of `palette.png` at the last load, for live-reload
     /// detection. None when the project has no palette.png (or the
     /// backend has no mtimes, e.g. bundled games).
     palette_mtime: Option<SystemTime>,

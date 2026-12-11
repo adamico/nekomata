@@ -518,7 +518,7 @@ pub struct SfxLibrary<'a> {
     pools: HashMap<String, VoicePool<'a>>,
     manifest: HashMap<String, SystemTime>,
     /// Per-library output volume in `0.0..=1.0`. Applied to every loaded
-    /// sound and re-applied across hot reloads so user-selected levels
+    /// sound and re-applied across live reloads so user-selected levels
     /// survive sfx file edits.
     volume: f32,
 }
@@ -555,7 +555,7 @@ impl<'a> SfxLibrary<'a> {
 
     /// Returns true if the library was reloaded this call. Preserves the
     /// caller-set volume so the user's pause-menu choice survives a
-    /// hot reload of a changed sfx file.
+    /// live reload of a changed sfx file.
     pub fn reload_if_changed(&mut self, audio: &'a RaylibAudio, vfs: &dyn VirtualFs) -> bool {
         let new_manifest = vfs.sfx_manifest();
         if new_manifest == self.manifest {
@@ -715,7 +715,7 @@ pub struct MusicLibrary<'a> {
     /// to know what to stop before starting a new one.
     current: Option<String>,
     /// Per-library output volume in `0.0..=1.0`. Applied to every loaded
-    /// track and re-applied across hot reloads so user-selected levels
+    /// track and re-applied across live reloads so user-selected levels
     /// survive music file edits. This is the user-controlled volume
     /// (pause-menu setting).
     volume: f32,
@@ -790,7 +790,7 @@ impl<'a> MusicLibrary<'a> {
     /// Returns true if the library was rebuilt this call. Stops any
     /// currently-playing track on rebuild — its `Music` handle is
     /// about to be dropped. Preserves the caller-set volume so the
-    /// user's pause-menu choice survives a hot reload.
+    /// user's pause-menu choice survives a live reload.
     pub fn reload_if_changed(&mut self, audio: &'a RaylibAudio, vfs: &dyn VirtualFs) -> bool {
         let new_manifest = vfs.music_manifest();
         if new_manifest == self.manifest {
@@ -1032,7 +1032,7 @@ mod tests {
 
     /// The feeder holds only a weak reference, so dropping the library
     /// that owns the feed ends the thread instead of leaking one per
-    /// music hot reload.
+    /// music live reload.
     #[cfg(desktop)]
     #[test]
     fn music_feeder_exits_once_its_feed_is_dropped() {

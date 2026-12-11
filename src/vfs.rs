@@ -123,7 +123,7 @@ pub trait VirtualFs {
     }
 
     /// Newest mtime across every file under the project's `data/` dir.
-    /// Backs hot reload for `neko.read_json` / `neko.read_text`:
+    /// Backs live reload for `neko.read_json` / `neko.read_text`:
     /// editing any data file pokes the same script-reload path as
     /// editing a `.lua` file, so top-level `read_*` calls re-execute
     /// with the new bytes. `BundleBacked` returns None.
@@ -1403,7 +1403,7 @@ mod tests {
             .expect("data/ files present, baseline mtime should exist");
 
         // Bump the nested level's mtime; the freshest mtime must move
-        // forward, otherwise hot reload of a nested data file silently
+        // forward, otherwise live reload of a nested data file silently
         // no-ops.
         let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
         std::fs::OpenOptions::new()
@@ -1445,7 +1445,7 @@ mod tests {
             vfs.read_file("data/levels/01.json").as_deref(),
             Some(b"[1,2,3]".as_slice())
         );
-        // BundleBacked has no mtimes, so hot reload no-ops in shipped builds.
+        // BundleBacked has no mtimes, so live reload no-ops in shipped builds.
         assert!(vfs.freshest_data_mtime().is_none());
     }
 
