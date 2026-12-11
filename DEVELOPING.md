@@ -132,6 +132,8 @@ See `justfile` for the full list of recipes.
 - `just serve-web` - build and serve the web build at <http://localhost:3535>
   (requires `emcc` on PATH; see
   [Web Build Notes](#web-build-wasm32-unknown-emscripten-notes))
+- `just web-smoke` - load the web build in headless browsers and check that
+  audio starts (see [Web smoke test](#web-smoke-test))
 
 ## Adding Lua API bindings
 
@@ -209,6 +211,37 @@ one.
 build to a private testing project on itch.io to ensure web builds work. Best
 used with `notetris`.
 
+### Web smoke test
+
+`just web-smoke` builds the release wasm runtime, stages it with
+`web/shell.html` and the bundle of `tests/web-smoke/game` (a game that plays a
+sound on its first frame) in `target/web-smoke/`, and loads it in headless
+Chromium, Firefox and WebKit with Playwright, autoplay allowed. Each engine
+fails if:
+
+- the wasm aborts: `Module.onAbort` fires, or the console or an uncaught error
+  says `abort` or `unreachable`;
+- the `AudioContext` doesn't reach `running`;
+- an `AnalyserNode` spliced in front of the audio destination reads no signal
+  within 10 seconds.
+
+It needs node. The first run installs Playwright and its browsers under
+`tests/web-smoke/` (the browsers' own system libraries come from
+`npx playwright install-deps` on Ubuntu; other distros may lack WebKit's).
+Extra arguments go to Playwright: `just web-smoke --project firefox` runs one
+engine. `scripts/web_smoke_test.sh` is the same test without the build step;
+`WEB_SMOKE_RUNTIME` and `NEKOMATA` point it at a prebuilt runtime and host
+binary, as CI does.
+
+To check the test still catches what it guards, `NEKO_SMOKE_FAULT=abort`
+calls emscripten's abort as the game first connects audio to the speakers, and
+`NEKO_SMOKE_FAULT=silent` drops that connection. Each must fail every engine:
+
+```sh
+NEKO_SMOKE_FAULT=abort scripts/web_smoke_test.sh   # fails: the wasm aborted
+NEKO_SMOKE_FAULT=silent scripts/web_smoke_test.sh  # fails: no audio signal
+```
+
 ## CI (`.github/workflows/ci.yml`)
 
 Runs on every push to `main` and every pull request. It only builds on Linux
@@ -217,8 +250,8 @@ cancelled, which used to fail unrelated PRs. The native macOS, Windows and
 Linux arm64 runs live in `platforms.yml` (below). Jobs:
 
 - `changes`: decides whether the build jobs need to run. A change that only
-  touches `docs/**` or top-level `*.md` files skips `check`, `web` and
-  `android`.
+  touches `docs/**` or top-level `*.md` files skips `check`, `web`,
+  `web-smoke` and `android`.
   `README_DEV.md` and `THIRD_PARTY_LICENSES.md` are compiled into the binary,
   so changing them runs everything.
 - `changelog`: checks `CHANGELOG.md` against a fresh `git-cliff` run. Always
@@ -227,6 +260,11 @@ Linux arm64 runs live in `platforms.yml` (below). Jobs:
   release build. Uploads the binary as an artifact.
 - `web`: builds the emscripten wasm runtime. Uploads `nekomata.js` and
   `nekomata.wasm`.
+- `web-smoke` (check name `web smoke`): runs the [web smoke
+  test](#web-smoke-test) on the runtime from `web`, with the bundle exported
+  by the Linux binary from `check`. Starts a PulseAudio null sink first: the
+  runner has no sound card, and without an audio server Firefox never starts
+  its `AudioContext`. Skipped by the same filter as `web`.
 - `android`: tests the symbol audit script, then builds `libnekomata.so` for
   arm64-v8a with NDK r27d and audits it. Skipped by the same filter as `web`.
 - `ci-ok` (check name `ci ok`): passes when every other job succeeded or was

@@ -18,3 +18,6 @@ export/
 /.rtk/
 .vscode/
 /proto-audio-latency/
+
+# Web smoke test tooling (scripts/web_smoke_test.sh).
+/tests/web-smoke/node_modules/
