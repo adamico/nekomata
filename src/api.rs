@@ -1276,6 +1276,7 @@ mod tests {
                 "stick",
                 scope.create_function(|_, _n: f64| Ok((0.0f32, 0.0f32)))?,
             )?;
+            input.set("trigger", scope.create_function(|_, _n: f64| Ok(0.0f32))?)?;
             input.set("mouse", scope.create_function(|_, ()| Ok((0i32, 0i32)))?)?;
             input.set("mouse_held", scope.create_function(|_, _b: u32| Ok(false))?)?;
             input.set(
@@ -1383,6 +1384,7 @@ mod tests {
                 assert(type(input.pressed(input.BTN3)) == "boolean")
                 local sx, sy = input.stick(1)
                 assert(type(sx) == "number" and type(sy) == "number")
+                assert(type(input.trigger(2)) == "number")
                 local mx, my = input.mouse()
                 assert(type(mx) == "number" and type(my) == "number")
                 assert(type(input.mouse_held(input.MOUSE_LEFT)) == "boolean")

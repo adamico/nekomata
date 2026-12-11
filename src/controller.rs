@@ -7,9 +7,9 @@
 //! built by hand.
 
 use crate::input::{
-    ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP, AxisEdgeTracker, BINDINGS, Binding,
-    GamepadFamily, InputSource, KEY_TABLE, MAX_GAMEPADS, STICK_DEADZONE, action_bit,
-    effective_face_buttons, polled_gamepad_slots,
+    ACTION_DOWN, ACTION_L2, ACTION_LEFT, ACTION_R2, ACTION_RIGHT, ACTION_UP, AxisEdgeTracker,
+    BINDINGS, Binding, GamepadFamily, InputSource, KEY_TABLE, MAX_GAMEPADS, STICK_DEADZONE,
+    TRIGGER_AXES, TRIGGER_BUTTONS, action_bit, effective_face_buttons, polled_gamepad_slots,
 };
 use crate::keymap::{KEY_LABELS, Keymap};
 use crate::pad_map::PadMap;
@@ -327,13 +327,13 @@ fn action_fires(
         return true;
     }
     frame.polled_pads().any(|(slot, pad)| {
-        let buttons = edge.buttons(pad);
+        let button = |btn| pad_button_fires(pad, slot, prev, btn, edge);
         match pad_map.override_for(action) {
-            Some(btn) => buttons.contains(btn),
+            Some(btn) => button(btn),
             None => {
                 effective_face_buttons(action, pad.family.unwrap_or_default())
                     .iter()
-                    .any(|btn| !pad_map.is_used_as_override(*btn) && buttons.contains(*btn))
+                    .any(|btn| !pad_map.is_used_as_override(*btn) && button(*btn))
                     || b.axes.iter().any(|(axis, sign)| {
                         edge.axis(
                             axis_past(pad.axis(*axis), *sign),
@@ -343,6 +343,82 @@ fn action_fires(
             }
         }
     })
+}
+
+/// A pad button's state at `edge`. The `L2`/`R2` buttons are read from
+/// the trigger instead, down at [`TRIGGER_THRESHOLD`] or more, so an
+/// analog trigger fires at half pull rather than raylib's own button
+/// threshold. Edges compare against last frame's trigger in `prev`.
+fn pad_button_fires(
+    pad: &PadFrame,
+    slot: i32,
+    prev: &AxisEdgeTracker,
+    btn: GamepadButton,
+    edge: Edge,
+) -> bool {
+    match TRIGGER_BUTTONS.iter().position(|t| *t == btn) {
+        Some(side) => edge.axis(
+            pad_trigger(pad, slot, prev, side) >= TRIGGER_THRESHOLD,
+            prev.trigger_was(slot, side) >= TRIGGER_THRESHOLD,
+        ),
+        None => edge.buttons(pad).contains(btn),
+    }
+}
+
+/// How far a trigger must be pulled (`0..1`) to fire `L2`/`R2`.
+pub const TRIGGER_THRESHOLD: f32 = 0.5;
+
+/// Trigger `side` (0 = left, 1 = right) on one pad, `0..1`.
+fn pad_trigger(pad: &PadFrame, slot: i32, prev: &AxisEdgeTracker, side: usize) -> f32 {
+    let raw = pad.axis(TRIGGER_AXES[side]);
+    let live = prev.trigger_live(slot, side) || raw != 0.0;
+    trigger_value(raw, pad.buttons_down.contains(TRIGGER_BUTTONS[side]), live)
+}
+
+/// A trigger's value in `0..1` from raylib's axis (`-1` released to `1`
+/// fully pulled) and its digital button. `live` says the axis has
+/// reported a value (see `AxisEdgeTracker`); a dead axis reads its
+/// button as 0 or 1. A pad that reports its triggers only as buttons
+/// leaves the axis at rest, so a pressed button with the axis under the
+/// threshold reads 1 too. raylib only sets the button itself past the
+/// threshold, so that never clips a real analog pull.
+pub fn trigger_value(raw: f32, button_down: bool, live: bool) -> f32 {
+    let analog = if live {
+        ((raw + 1.0) / 2.0).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if button_down && analog < TRIGGER_THRESHOLD {
+        1.0
+    } else {
+        analog
+    }
+}
+
+/// Both triggers, left then right, in `0..1`, as `input.trigger(1)` and
+/// `input.trigger(2)` read them. When the last source is a pad they read
+/// that pad (`pad`, the slot that drives the glyphs); any other source
+/// reads 1 while the `L2`/`R2` action is held and 0 otherwise.
+pub fn resolve_triggers(
+    frame: &ControllerFrame,
+    prev: &AxisEdgeTracker,
+    source: InputSource,
+    pad: Option<i32>,
+    actions_down: u32,
+) -> [f32; 2] {
+    if source != InputSource::Gamepad {
+        return action_triggers(actions_down);
+    }
+    let Some((slot, p)) = pad.and_then(|slot| frame.polled_pads().find(|(s, _)| *s == slot)) else {
+        return [0.0; 2];
+    };
+    [0, 1].map(|side| pad_trigger(p, slot, prev, side))
+}
+
+/// The trigger fallback for keyboard and touch: 1 while the `L2`/`R2`
+/// action is held, 0 otherwise.
+pub fn action_triggers(actions_down: u32) -> [f32; 2] {
+    [ACTION_L2, ACTION_R2].map(|a| f32::from(u8::from(actions_down & action_bit(a) != 0)))
 }
 
 /// One stick's position, `x, y` in `-1..1`; `y` grows downward.
@@ -927,6 +1003,128 @@ mod tests {
         assert_eq!(
             resolve_sticks(&f, InputSource::Gamepad, Some(0), 0),
             [(0.0, 0.0); 2]
+        );
+    }
+
+    /// A frame with one Xbox pad at slot 0 whose analog triggers read
+    /// `l, r` in `0..1` (raylib reports `-1..1`).
+    fn triggers_pulled(l: f32, r: f32) -> ControllerFrame {
+        let mut f = pad(GamepadFamily::Xbox);
+        f.pads[0].axes[GAMEPAD_AXIS_LEFT_TRIGGER as usize] = l * 2.0 - 1.0;
+        f.pads[0].axes[GAMEPAD_AXIS_RIGHT_TRIGGER as usize] = r * 2.0 - 1.0;
+        f
+    }
+
+    /// Resolves `f` with slot 0's trigger axes already live, as an
+    /// analog pad's are after its first frame at rest.
+    fn resolve_live(f: &ControllerFrame, prev: [f32; 2]) -> ResolvedInput {
+        let tracker = AxisEdgeTracker::with_triggers(0, prev);
+        resolve(f, &Keymap::default(), &PadMap::default(), &tracker)
+    }
+
+    #[test]
+    fn a_trigger_fires_its_action_from_half_pulled() {
+        let held = |l, r| resolve_live(&triggers_pulled(l, r), [0.0; 2]).actions_down;
+        assert_eq!(held(0.5, 0.0), bits(&[ACTION_L2]));
+        assert_eq!(held(0.0, 0.5), bits(&[ACTION_R2]));
+        assert_eq!(held(1.0, 1.0), bits(&[ACTION_L2, ACTION_R2]));
+        assert_eq!(held(0.49, 0.49), 0);
+        assert_eq!(held(0.0, 0.0), 0, "a released trigger fires nothing");
+    }
+
+    #[test]
+    fn trigger_edges_compare_against_last_frame() {
+        let crossing = resolve_live(&triggers_pulled(0.6, 0.0), [0.4, 0.0]);
+        assert_eq!(crossing.actions_pressed, bits(&[ACTION_L2]));
+        let still = resolve_live(&triggers_pulled(0.6, 0.0), [0.9, 0.0]);
+        assert_eq!(still.actions_pressed, 0);
+        assert_eq!(still.actions_down, bits(&[ACTION_L2]));
+        let let_go = resolve_live(&triggers_pulled(0.0, 0.3), [0.0, 0.7]);
+        assert_eq!(let_go.actions_released, bits(&[ACTION_R2]));
+        assert_eq!(let_go.actions_down, 0);
+    }
+
+    fn pad_triggers(f: &ControllerFrame, prev: &AxisEdgeTracker) -> [f32; 2] {
+        resolve_triggers(f, prev, InputSource::Gamepad, Some(0), 0)
+    }
+
+    #[test]
+    fn an_analog_trigger_reads_its_pull() {
+        let live = AxisEdgeTracker::with_triggers(0, [0.0; 2]);
+        assert_eq!(pad_triggers(&triggers_pulled(0.0, 1.0), &live), [0.0, 1.0]);
+        assert_eq!(
+            pad_triggers(&triggers_pulled(0.25, 0.5), &live),
+            [0.25, 0.5]
+        );
+        // A trigger resting at -1 is live from its first frame.
+        assert_eq!(
+            pad_triggers(&triggers_pulled(0.0, 0.75), &AxisEdgeTracker::new()),
+            [0.0, 0.75]
+        );
+    }
+
+    #[test]
+    fn a_digital_trigger_reads_zero_or_one() {
+        // GLFW maps a button-only trigger onto the axis as -1 or 1.
+        let live = AxisEdgeTracker::with_triggers(0, [0.0; 2]);
+        assert_eq!(pad_triggers(&triggers_pulled(1.0, 0.0), &live), [1.0, 0.0]);
+        // Android leaves the axis at rest and reports the button.
+        let f = hold(
+            triggers_pulled(0.0, 0.0),
+            0,
+            &[GAMEPAD_BUTTON_RIGHT_TRIGGER_2],
+        );
+        assert_eq!(pad_triggers(&f, &live), [0.0, 1.0]);
+        assert_eq!(down(&f), bits(&[ACTION_R2]));
+    }
+
+    #[test]
+    fn an_unreported_trigger_axis_reads_its_button() {
+        // The web never writes the trigger axes: raylib reads 0.0, which
+        // must not count as a half pull.
+        let f = pad(GamepadFamily::Xbox);
+        let fresh = AxisEdgeTracker::new();
+        assert_eq!(pad_triggers(&f, &fresh), [0.0, 0.0]);
+        assert_eq!(
+            resolve(&f, &Keymap::default(), &PadMap::default(), &fresh).actions_down,
+            0
+        );
+        let f = hold(f, 0, &[GAMEPAD_BUTTON_LEFT_TRIGGER_2]);
+        assert_eq!(pad_triggers(&f, &fresh), [1.0, 0.0]);
+        assert_eq!(down(&f), bits(&[ACTION_L2]));
+    }
+
+    #[test]
+    fn the_keyboard_fallback_reads_one_while_the_action_is_held() {
+        let f = keys(&[KEY_ONE]);
+        let fallback = |held| {
+            resolve_triggers(
+                &f,
+                &AxisEdgeTracker::new(),
+                InputSource::Keyboard,
+                None,
+                held,
+            )
+        };
+        assert_eq!(fallback(down(&f)), [1.0, 0.0]);
+        assert_eq!(fallback(bits(&[ACTION_R2])), [0.0, 1.0], "touch bits too");
+        assert_eq!(fallback(bits(&[ACTION_L1, ACTION_R1])), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn triggers_read_the_most_recently_active_pad() {
+        let mut f = triggers_pulled(1.0, 0.0);
+        f.pads[1] = plugged(GamepadFamily::PlayStation);
+        f.pads[1].axes[GAMEPAD_AXIS_RIGHT_TRIGGER as usize] = 1.0;
+        let t = AxisEdgeTracker::new();
+        assert_eq!(
+            resolve_triggers(&f, &t, InputSource::Gamepad, Some(1), 0),
+            [0.0, 1.0]
+        );
+        f.focused = false;
+        assert_eq!(
+            resolve_triggers(&f, &t, InputSource::Gamepad, Some(0), 0),
+            [0.0, 0.0]
         );
     }
 
