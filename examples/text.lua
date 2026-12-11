@@ -1,7 +1,8 @@
 -- gfx.text_ex demo: scale (big title), rotation (wiggling
--- subtitle, static-tilted label) and letter spacing (breathing line). The plain gfx.text lines at the
--- bottom show extended-character coverage (accented Latin, Cyrillic,
--- Greek, punctuation) at native size.
+-- subtitle, static-tilted label) and letter spacing (breathing
+-- line). The plain gfx.text lines at the bottom show
+-- extended-character coverage (accented Latin, Cyrillic, Greek,
+-- punctuation) at native size.
 
 function _config()
   return { name = "Text" }
