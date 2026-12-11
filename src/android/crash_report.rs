@@ -77,11 +77,20 @@ impl ReportFile {
 }
 
 /// Room for any line [`signal_line`] writes.
-pub const SIGNAL_LINE_MAX: usize = 64;
+/// That is the prefix, a 10-digit signal number or a name, and both
+/// addresses at 16 hex digits.
+pub const SIGNAL_LINE_MAX: usize = 96;
 
-/// Writes `nekomata crash: signal <n> <NAME>\n` into `buf` and returns
-/// its length. Async-signal-safe: no formatting machinery, no allocation.
-pub fn signal_line(sig: c_int, buf: &mut [u8; SIGNAL_LINE_MAX]) -> usize {
+/// Writes `nekomata crash: signal <n> <NAME> pc=0x<pc> fault=0x<addr>\n`
+/// into `buf` and returns its length. `pc` and `fault` are left out when
+/// unknown (the handler couldn't read them). Async-signal-safe: no
+/// formatting machinery, no allocation.
+pub fn signal_line(
+    sig: c_int,
+    pc: Option<u64>,
+    fault: Option<u64>,
+    buf: &mut [u8; SIGNAL_LINE_MAX],
+) -> usize {
     let mut len = 0;
     let mut put = |bytes: &[u8]| {
         for &b in bytes {
@@ -108,8 +117,31 @@ pub fn signal_line(sig: c_int, buf: &mut [u8; SIGNAL_LINE_MAX]) -> usize {
         put(b" ");
         put(name);
     }
+    if let Some(pc) = pc {
+        put(b" pc=0x");
+        put_hex(pc, &mut put);
+    }
+    if let Some(fault) = fault {
+        put(b" fault=0x");
+        put_hex(fault, &mut put);
+    }
     put(b"\n");
     len
+}
+
+/// Writes `v` as lowercase hex without leading zeros. Async-signal-safe.
+fn put_hex(mut v: u64, put: &mut impl FnMut(&[u8])) {
+    let mut digits = [0u8; 16];
+    let mut start = digits.len();
+    loop {
+        start -= 1;
+        digits[start] = b"0123456789abcdef"[(v & 0xf) as usize];
+        v >>= 4;
+        if v == 0 {
+            break;
+        }
+    }
+    put(&digits[start..]);
 }
 
 /// Lays a boot error out for the on-screen report: ASCII only (the
@@ -215,9 +247,48 @@ mod tests {
     }
 
     fn line(sig: c_int) -> String {
+        line_at(sig, None, None)
+    }
+
+    fn line_at(sig: c_int, pc: Option<u64>, fault: Option<u64>) -> String {
         let mut buf = [0u8; SIGNAL_LINE_MAX];
-        let n = signal_line(sig, &mut buf);
+        let n = signal_line(sig, pc, fault, &mut buf);
         String::from_utf8_lossy(&buf[..n]).into_owned()
+    }
+
+    #[test]
+    fn a_signal_line_locates_the_crash_with_pc_and_fault() {
+        assert_eq!(
+            line_at(11, Some(0x7b2a1c3d40), Some(0x14)),
+            "nekomata crash: signal 11 SIGSEGV pc=0x7b2a1c3d40 fault=0x14\n"
+        );
+        assert_eq!(
+            line_at(11, Some(0), Some(0)),
+            "nekomata crash: signal 11 SIGSEGV pc=0x0 fault=0x0\n"
+        );
+    }
+
+    #[test]
+    fn a_signal_line_without_a_context_still_names_the_signal() {
+        assert_eq!(line_at(6, None, None), "nekomata crash: signal 6 SIGABRT\n");
+        assert_eq!(
+            line_at(6, Some(0xabc), None),
+            "nekomata crash: signal 6 SIGABRT pc=0xabc\n"
+        );
+    }
+
+    #[test]
+    fn the_longest_signal_lines_fit_the_buffer() {
+        assert_eq!(
+            line_at(c_int::MIN, Some(u64::MAX), Some(u64::MAX)),
+            "nekomata crash: signal 2147483648 \
+             pc=0xffffffffffffffff fault=0xffffffffffffffff\n"
+        );
+        assert_eq!(
+            line_at(11, Some(u64::MAX), Some(u64::MAX)),
+            "nekomata crash: signal 11 SIGSEGV \
+             pc=0xffffffffffffffff fault=0xffffffffffffffff\n"
+        );
     }
 
     #[test]
