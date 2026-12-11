@@ -5051,6 +5051,28 @@ mod tests {
         assert_eq!(hp, 3);
     }
 
+    /// The `nekomata init` template is the first game a new developer
+    /// runs; its comments change with the reload rules, its code must
+    /// keep working.
+    #[cfg(desktop)]
+    #[test]
+    fn init_template_builds_and_runs_a_frame() {
+        let files = crate::init::template_files();
+        let main = files
+            .iter()
+            .find(|f| f.rel == "main.lua")
+            .expect("init writes main.lua");
+        let vfs = project(&[("main.lua", &main.contents)]);
+        let game = build_game(&vfs, true, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        let has_state: bool = game
+            .lua
+            .load("_update(1/60) return type(State) == 'table'")
+            .eval()
+            .unwrap();
+        assert!(has_state, "_init should set up State");
+    }
+
     #[test]
     fn build_game_records_script_errors_instead_of_failing() {
         let vfs = project(&[("main.lua", r#"function _init() error("boom") end"#)]);
@@ -5359,6 +5381,82 @@ mod tests {
             crate::menu_items::snapshot_labels(&game.link.menu_items),
             vec!["Title"],
             "only the new _init's menu item is registered"
+        );
+    }
+
+    /// Calls the callback registered for the pause-menu row at `idx`,
+    /// the way picking the row does.
+    fn choose_menu_item(game: &GameLua, idx: usize) {
+        let items = game.link.menu_items.borrow();
+        let f: LuaFunction = game.lua.registry_value(&items[idx].callback).unwrap();
+        drop(items);
+        f.call::<()>(()).unwrap();
+    }
+
+    #[test]
+    fn menu_item_with_an_existing_label_replaces_its_callback() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init()
+              neko.menu_item("Mute", function() Picked = "old" end)
+              neko.menu_item("Mute", function() Picked = "new" end)
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        assert_eq!(
+            crate::menu_items::snapshot_labels(&game.link.menu_items),
+            vec!["Mute"]
+        );
+        choose_menu_item(&game, 0);
+        let picked: String = game.lua.load("return Picked").eval().unwrap();
+        assert_eq!(picked, "new");
+    }
+
+    #[test]
+    fn replaced_menu_item_keeps_its_position_and_new_labels_append() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init()
+              neko.menu_item("Title", function() end)
+              neko.menu_item("Mute", function() end)
+              neko.menu_item("Title", function() end)
+              neko.menu_item("Retry", function() end)
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        assert_eq!(
+            crate::menu_items::snapshot_labels(&game.link.menu_items),
+            vec!["Title", "Mute", "Retry"]
+        );
+    }
+
+    /// Live reload re-runs every registration, so a game already at the
+    /// cap must be able to register the same labels again.
+    #[test]
+    fn menu_item_replacement_is_allowed_at_the_cap() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init()
+              for _ = 1, 2 do
+                neko.menu_item("A", function() end)
+                neko.menu_item("B", function() end)
+                neko.menu_item("C", function() end)
+              end
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        assert_eq!(
+            crate::menu_items::snapshot_labels(&game.link.menu_items),
+            vec!["A", "B", "C"]
         );
     }
 
