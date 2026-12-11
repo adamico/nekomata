@@ -1,9 +1,9 @@
 -- Programmatic sound: a tiny 3-voice instrument, synthesized and mixed on
 -- the audio thread (no .wav files). Three rows, each an editable voice:
 --
---   arrows : move the cursor (up/down rows, left/right columns)
+--   WASD   : move the cursor (up/down rows, left/right columns)
 --   Q / E  : change the selected cell's value (down / up)
---   1/2/3  : play row 1/2/3 -- hold to sustain (ADSR), tap for one-shots
+--   J/K/L  : play row 1/2/3 -- hold to sustain (ADSR), tap for one-shots
 --            (AHD/DRUM). Press several at once for a chord.
 --
 -- Editing the NOTE of a sounding row glides its pitch live (synth.set_freq);
@@ -126,6 +126,6 @@ function _draw()
     y = y + 14
   end
 
-  gfx.text("arrows: move   Q/E: change", 8, y + 6, gfx.COLOR_LIGHT_GRAY)
+  gfx.text("WASD: move   Q/E: change", 8, y + 6, gfx.COLOR_LIGHT_GRAY)
   gfx.text("note glides live; wave/env next press", 8, y + 20, gfx.COLOR_DARK_GRAY)
 end

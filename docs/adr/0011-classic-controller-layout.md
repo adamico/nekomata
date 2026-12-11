@@ -40,11 +40,19 @@ amendment left it, belonging to the engine.
     actions fire past 0.5.
   - The left stick also keeps firing the direction actions.
   - On keyboard and touch, stick 1 reads the direction actions as ±1
-    (diagonals normalised), stick 2 reads `0, 0`, and a trigger reads 1
-    while its action is held.
+    (diagonals normalised), and a trigger reads 1 while its action is
+    held. Stick 2 reads the arrow keys the same way, so twin-stick games
+    move with WASD and aim with the arrows; touch has no arrows, so
+    there it reads `0, 0`. The arrows fire no action and aren't
+    remappable, a held arrow switches the source to the keyboard, and an
+    arrow the player binds to an action stops feeding stick 2. The
+    arrows also move through the pause menu.
   - There is no on-screen virtual stick.
-- **Keyboard defaults** add `BTN4` V/U, `L1` Q/I, `R1` E/O, `L2` 1/7,
-  `R2` 3/9 and `SELECT` Tab. `BTN1`–`BTN3` keep Z/J, X/K and C/L.
+- **Keyboard defaults: one key per action**, for the same reason one
+  button fires one action. The directions are WASD, `BTN1`–`BTN4` are
+  J, K, L and `;`, `L1` U, `L2` 7, `R1` O, `R2` 9 and `SELECT` Tab:
+  the right hand's home row is the face buttons and the keys above it
+  the shoulders. The arrows, Z/X/C/V, Q/E, I and 1/3 fire nothing.
 - **Remapping covers every action.** The gamepad buttons players can
   bind now include west, LB, RB, LT, RT and Select. Start, Guide and
   the stick clicks stay reserved; a stick click undoes the last Pad

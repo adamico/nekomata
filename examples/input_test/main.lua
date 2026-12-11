@@ -9,6 +9,8 @@
 -- reads 0.00, full tilt about 1.00), and both triggers as bars (L2/R2
 -- fire from 0.50).
 --
+-- On keyboard, stick 1 reads WASD and stick 2 the arrow keys.
+--
 -- Start opens the pause menu (remap screens, input tester).
 
 local ACTIONS = {

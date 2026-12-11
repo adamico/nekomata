@@ -597,23 +597,24 @@ function pattern.stop_all() end
 ---@return integer step  current 0-based step index
 function pattern.step(handle) end
 
----Abstract input actions. Each is a union over keyboard keys, gamepad
----buttons, and analog-stick directions. Each gamepad button fires exactly
----one action; Start opens the pause menu and is never an action, and
----Guide and the stick clicks fire nothing.
+---Abstract input actions. Each is a union over a keyboard key, gamepad
+---buttons, and analog-stick directions. Each key and each gamepad button
+---fires exactly one action; Start opens the pause menu and is never an
+---action, and Guide and the stick clicks fire nothing. The arrow keys
+---fire no action: on keyboard they are stick 2 (see `input.stick`).
 ---
----- LEFT:   arrow left, A, dpad left, left stick left
----- RIGHT:  arrow right, D, dpad right, left stick right
----- UP:     arrow up, W, dpad up, left stick up
----- DOWN:   arrow down, S, dpad down, left stick down
----- BTN1:   Z, J; confirm: south face (Xbox A, PS Cross), east on Switch (A)
----- BTN2:   X, K; cancel: east face (Xbox B, PS Circle), south on Switch (B)
----- BTN3:   C, L; north face (Xbox Y, PS Triangle, Switch X)
----- BTN4:   V, U; west face (Xbox X, PS Square, Switch Y)
----- L1:     Q, I; left bumper (Xbox LB, PS L1, Switch L)
----- L2:     1, 7; left trigger pulled halfway (Xbox LT, PS L2, Switch ZL)
----- R1:     E, O; right bumper (Xbox RB, PS R1, Switch R)
----- R2:     3, 9; right trigger pulled halfway (Xbox RT, PS R2, Switch ZR)
+---- LEFT:   A, dpad left, left stick left
+---- RIGHT:  D, dpad right, left stick right
+---- UP:     W, dpad up, left stick up
+---- DOWN:   S, dpad down, left stick down
+---- BTN1:   J; confirm: south face (Xbox A, PS Cross), east on Switch (A)
+---- BTN2:   K; cancel: east face (Xbox B, PS Circle), south on Switch (B)
+---- BTN3:   L; north face (Xbox Y, PS Triangle, Switch X)
+---- BTN4:   `;` (semicolon); west face (Xbox X, PS Square, Switch Y)
+---- L1:     U; left bumper (Xbox LB, PS L1, Switch L)
+---- L2:     7; left trigger pulled halfway (Xbox LT, PS L2, Switch ZL)
+---- R1:     O; right bumper (Xbox RB, PS R1, Switch R)
+---- R2:     9; right trigger pulled halfway (Xbox RT, PS R2, Switch ZR)
 ---- SELECT: Tab; Select (Xbox View, PS Share, Switch -)
 ---
 ---Mouse buttons (separate from the action constants above):
@@ -771,9 +772,12 @@ function input.last_source() end
 ---left stick also fires the direction actions as before.
 ---
 ---Keyboard and touch fallback: when the last source isn't a pad, stick 1
----reads the held direction actions as ±1 (diagonals normalised to
----length 1) and stick 2 reads `0, 0`. To tell a real analog pad from the
----fallback, check `input.last_source() == input.SOURCE_GAMEPAD`.
+---reads the held direction actions (WASD or the touch d-pad) and stick 2
+---the held arrow keys, each as ±1 per axis (diagonals normalised to
+---length 1). Touch has no arrows, so there stick 2 reads `0, 0`. An arrow
+---key the player binds to an action stops feeding stick 2. To tell a real
+---analog pad from the fallback, check
+---`input.last_source() == input.SOURCE_GAMEPAD`.
 ---
 ---Any `n` other than 1 or 2 raises an argument error.
 ---@param n integer  1 (left stick) or 2 (right stick)

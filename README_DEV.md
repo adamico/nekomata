@@ -309,7 +309,7 @@ input.SOURCE_KEYBOARD, input.SOURCE_GAMEPAD
 
 -- Input -- analog sticks and triggers
 
-input.stick(n)                -- x, y in -1..1; n = 1 (left) or 2 (right)
+input.stick(n)                -- x, y in -1..1; n = 1 (left) or 2 (right; arrows on keyboard)
 input.trigger(n)              -- 0..1; n = 1 (L2) or 2 (R2)
 
 -- Input -- mouse
@@ -945,26 +945,28 @@ transparent.
 - `input.released(action)` — true only the frame the action first went up. Use
   for charge-and-release mechanics (jump-on-release, slingshot pull-back).
 
-| Action   | Keyboard        | Gamepad                                        |
-| -------- | --------------- | ---------------------------------------------- |
-| `LEFT`   | arrow left / A  | dpad left / left stick left                    |
-| `RIGHT`  | arrow right / D | dpad right / left stick right                  |
-| `UP`     | arrow up / W    | dpad up / left stick up                        |
-| `DOWN`   | arrow down / S  | dpad down / left stick down                    |
-| `BTN1`   | Z / J           | south face (Xbox A, PS Cross)                  |
-| `BTN2`   | X / K           | east face (Xbox B, PS Circle)                  |
-| `BTN3`   | C / L           | north face (Xbox Y, PS Triangle, Switch X)     |
-| `BTN4`   | V / U           | west face (Xbox X, PS Square, Switch Y)        |
-| `L1`     | Q / I           | left bumper (Xbox LB, PS L1, Switch L)         |
-| `L2`     | 1 / 7           | left trigger (Xbox LT, PS L2, Switch ZL)       |
-| `R1`     | E / O           | right bumper (Xbox RB, PS R1, Switch R)        |
-| `R2`     | 3 / 9           | right trigger (Xbox RT, PS R2, Switch ZR)      |
-| `SELECT` | Tab             | Select (Xbox View, PS Share, Switch -)         |
+| Action   | Keyboard | Gamepad                                    |
+| -------- | -------- | ------------------------------------------ |
+| `LEFT`   | A        | dpad left / left stick left                |
+| `RIGHT`  | D        | dpad right / left stick right              |
+| `UP`     | W        | dpad up / left stick up                    |
+| `DOWN`   | S        | dpad down / left stick down                |
+| `BTN1`   | J        | south face (Xbox A, PS Cross)              |
+| `BTN2`   | K        | east face (Xbox B, PS Circle)              |
+| `BTN3`   | L        | north face (Xbox Y, PS Triangle, Switch X) |
+| `BTN4`   | ;        | west face (Xbox X, PS Square, Switch Y)    |
+| `L1`     | U        | left bumper (Xbox LB, PS L1, Switch L)     |
+| `L2`     | 7        | left trigger (Xbox LT, PS L2, Switch ZL)   |
+| `R1`     | O        | right bumper (Xbox RB, PS R1, Switch R)    |
+| `R2`     | 9        | right trigger (Xbox RT, PS R2, Switch ZR)  |
+| `SELECT` | Tab      | Select (Xbox View, PS Share, Switch -)     |
 
 `BTN1`–`BTN4` are abstract action buttons: `BTN1` confirms and `BTN2` cancels on
-every controller family. Each gamepad button fires exactly one action. Start
-opens the pause menu and is never an action; Guide and the stick clicks fire
-nothing.
+every controller family. Each key and each gamepad button fires exactly one
+action, and each action has one default key. Start opens the pause menu and is
+never an action; Guide and the stick clicks fire nothing. The arrow keys fire no
+action either: on keyboard they are stick 2 (see `input.stick` below), and they
+also move through the pause menu.
 
 **Nintendo Switch face-button swap.** When a Switch pad is connected, BTN1 fires
 from the A button (east face) and BTN2 from the B button (south face), matching
@@ -985,7 +987,7 @@ event), they fire at the platform's own press point instead.
 For UI prompts that adapt to the device the player is using:
 
 - `input.mapping_for(action)`: string label of the active source's primary
-  binding for `action` (e.g. `"Z"` on keyboard, `"A"` on Xbox, `"Cross"` on
+  binding for `action` (e.g. `"J"` on keyboard, `"A"` on Xbox, `"Cross"` on
   PlayStation, `"A"` on Switch since Nintendo swaps BTN1 to its A button).
   Gamepad family is auto-detected via `GetGamepadName`. Honors any keymap remap
   the player has set via the pause menu's Configure Keys flow. Returns `nil` if
@@ -993,7 +995,8 @@ For UI prompts that adapt to the device the player is using:
   after exotic remaps).
 - `input.last_source()`: string `"keyboard"` or `"gamepad"`, the source that
   most recently fired any bound action. Switches only when a _bound_ input
-  fires, so menu keys (Esc/Enter) and idle activity don't flip it.
+  fires, so menu keys (Esc/Enter) and idle activity don't flip it. Holding an
+  arrow key (stick 2 on keyboard) counts as keyboard input.
 - `input.SOURCE_KEYBOARD`, `input.SOURCE_GAMEPAD`: the corresponding string
   constants for comparing against `last_source()`.
 
@@ -1008,9 +1011,12 @@ gfx.text("Press " .. btn .. " to jump", 10, 10, gfx.COLOR_WHITE)
   right; y grows down). A radial deadzone makes a resting stick read exactly
   `0, 0`, and the range past it is rescaled so small tilts start from zero. It
   reads the most recently active pad, the one that drives the glyphs. When the
-  last source isn't a pad, stick 1 reads the held direction actions (keyboard or
-  touch) as ±1, diagonals normalised to length 1, and stick 2 reads `0, 0`;
-  check `input.last_source() == input.SOURCE_GAMEPAD` to tell a real pad apart.
+  last source isn't a pad, stick 1 reads the held direction actions (WASD or the
+  touch d-pad) and stick 2 the held arrow keys, each as ±1 per axis with
+  diagonals normalised to length 1. Touch has no arrows, so there stick 2 reads
+  `0, 0`. An arrow key the player binds to an action in the pause menu stops
+  feeding stick 2. Check `input.last_source() == input.SOURCE_GAMEPAD` to tell a
+  real pad apart.
   Any `n` other than 1 or 2 is an argument error.
 - `input.trigger(n)` — returns trigger `n` (1 = left/L2, 2 = right/R2) as a
   number in `0..1`, from released to fully pulled. A game that only wants

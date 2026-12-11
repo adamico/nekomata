@@ -333,7 +333,7 @@ function _draw(_dt)
   gfx.spr(p.sprite_index, p.x, p.y)
 
   gfx.text("score: " .. State.Score, 6, 6, gfx.COLOR_WHITE)
-  gfx.text("arrows: move   Z: jump", 6, neko.GAME_H - 12, gfx.COLOR_WHITE)
+  gfx.text("WASD: move   J: jump", 6, neko.GAME_H - 12, gfx.COLOR_WHITE)
 
   draw_meters()
 end
