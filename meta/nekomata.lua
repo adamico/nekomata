@@ -1192,6 +1192,60 @@ function util.midi_to_freq(midi) end
 ---@return number freq  frequency in Hz, or 0 for a rest
 function util.note(name) end
 
+---Easing curves. Each takes progress `t` in `[0, 1]` and returns the
+---eased progress, mapping 0 to 0 and 1 to 1 exactly, so a tween lands
+---on both ends: `util.lerp(a, b, util.ease.sine_in_out(t))`. `_in`
+---starts slow, `_out` ends slow, `_in_out` does both and passes 0.5 at
+---the halfway point. A plain table: add or override curves by
+---assigning to it.
+---@class Nekomata.Ease
+util.ease = {}
+
+---Sine ease-in: starts slow, ends fast.
+---@param t number  progress in `[0, 1]`
+---@return number
+function util.ease.sine_in(t) end
+
+---Sine ease-out: starts fast, ends slow.
+---@param t number  progress in `[0, 1]`
+---@return number
+function util.ease.sine_out(t) end
+
+---Sine ease-in-out: slow at both ends, 0.5 at `t = 0.5`.
+---@param t number  progress in `[0, 1]`
+---@return number
+function util.ease.sine_in_out(t) end
+
+---Circular ease-in: sharper than sine, starts very slow.
+---@param t number  progress in `[0, 1]`
+---@return number
+function util.ease.circ_in(t) end
+
+---Circular ease-out: sharper than sine, ends very slow.
+---@param t number  progress in `[0, 1]`
+---@return number
+function util.ease.circ_out(t) end
+
+---Circular ease-in-out: slow at both ends, 0.5 at `t = 0.5`.
+---@param t number  progress in `[0, 1]`
+---@return number
+function util.ease.circ_in_out(t) end
+
+---Exponential ease-in: barely moves, then rushes to the end.
+---@param t number  progress in `[0, 1]`
+---@return number
+function util.ease.expo_in(t) end
+
+---Exponential ease-out: rushes off the start, then settles.
+---@param t number  progress in `[0, 1]`
+---@return number
+function util.ease.expo_out(t) end
+
+---Exponential ease-in-out: the sharpest `_in_out`, 0.5 at `t = 0.5`.
+---@param t number  progress in `[0, 1]`
+---@return number
+function util.ease.expo_in_out(t) end
+
 ---Engine-level juice primitives: hitstop, screen shake, flash, and
 ---slow-motion. Each call sets per-session state that decays once per
 ---frame. Stacking rule across all four: longer duration wins; for
