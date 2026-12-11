@@ -195,6 +195,12 @@ jobs:
           pactl set-default-sink smoke
           pactl info
 
+      - name: Install Mesa for software WebGL
+        # The runner has no GPU. Chromium and WebKit bring their own software
+        # GL; headless Firefox needs Mesa's llvmpipe or WebGL creation fails
+        # and the wasm aborts before it reaches audio.
+        run: sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libegl1 libegl-mesa0
+
       - name: Smoke test
         env:
           WEB_SMOKE_RUNTIME: ${{ runner.temp }}/web-runtime
