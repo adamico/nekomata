@@ -52,9 +52,10 @@ pub use inputs::{Maps, PauseFrame};
 use key_config::{KeyConfigState, is_reserved_key};
 use sola_raylib::prelude::*;
 
-/// Number of abstract input actions (LEFT, RIGHT, UP, DOWN, BTN1,
-/// BTN2, BTN3). Used to size the Tester snapshot and the Key Config
-/// capture loop.
+/// Number of input actions the pause menu's input screens cover (LEFT,
+/// RIGHT, UP, DOWN, BTN1, BTN2, BTN3): the first ids of
+/// `input::ACTION_NAMES`. Used to size the Tester snapshot, its mapping
+/// table and the Key Config capture loop.
 pub(crate) const ACTION_COUNT: usize = 7;
 
 /// Transitions emitted by the menu and applied by the session.

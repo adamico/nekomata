@@ -598,15 +598,23 @@ function pattern.stop_all() end
 function pattern.step(handle) end
 
 ---Abstract input actions. Each is a union over keyboard keys, gamepad
----buttons, and analog-stick directions:
+---buttons, and analog-stick directions. Each gamepad button fires exactly
+---one action; Start opens the pause menu and is never an action, and
+---Guide and the stick clicks fire nothing.
 ---
----- LEFT:  arrow left, A, dpad left, left stick left
----- RIGHT: arrow right, D, dpad right, left stick right
----- UP:    arrow up, W, dpad up, left stick up
----- DOWN:  arrow down, S, dpad down, left stick down
----- BTN1:  Z, J; gamepad south face (Xbox A, PS Cross)
----- BTN2:  X, K; gamepad east face  (Xbox B, PS Circle)
----- BTN3:  C, L; gamepad north + west face (Xbox Y/X, PS Triangle/Square)
+---- LEFT:   arrow left, A, dpad left, left stick left
+---- RIGHT:  arrow right, D, dpad right, left stick right
+---- UP:     arrow up, W, dpad up, left stick up
+---- DOWN:   arrow down, S, dpad down, left stick down
+---- BTN1:   Z, J; confirm: south face (Xbox A, PS Cross), east on Switch (A)
+---- BTN2:   X, K; cancel: east face (Xbox B, PS Circle), south on Switch (B)
+---- BTN3:   C, L; north face (Xbox Y, PS Triangle, Switch X)
+---- BTN4:   V, U; west face (Xbox X, PS Square, Switch Y)
+---- L1:     Q, I; left bumper (Xbox LB, PS L1, Switch L)
+---- L2:     1, 7; left trigger (Xbox LT, PS L2, Switch ZL)
+---- R1:     E, O; right bumper (Xbox RB, PS R1, Switch R)
+---- R2:     3, 9; right trigger (Xbox RT, PS R2, Switch ZR)
+---- SELECT: Tab; Select (Xbox View, PS Share, Switch -)
 ---
 ---Mouse buttons (separate from the action constants above):
 ---
@@ -631,6 +639,12 @@ function pattern.step(handle) end
 ---@field BTN1             integer
 ---@field BTN2             integer
 ---@field BTN3             integer
+---@field BTN4             integer
+---@field L1               integer
+---@field L2               integer
+---@field R1               integer
+---@field R2               integer
+---@field SELECT           integer
 ---@field MOUSE_LEFT       integer
 ---@field MOUSE_RIGHT      integer
 ---@field MOUSE_MIDDLE     integer
@@ -715,28 +729,29 @@ function pattern.step(handle) end
 input = {}
 
 ---Returns true the frame any source bound to `action` first went down.
----@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3
+---@param action integer  an input action: input.LEFT / RIGHT / UP / DOWN / BTN1 … BTN4 / L1 / L2 / R1 / R2 / SELECT
 ---@return boolean
 function input.pressed(action) end
 
 ---Returns true while any source bound to `action` is held.
----@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3
+---@param action integer  an input action: input.LEFT / RIGHT / UP / DOWN / BTN1 … BTN4 / L1 / L2 / R1 / R2 / SELECT
 ---@return boolean
 function input.held(action) end
 
 ---Returns true the frame any source bound to `action` first went up
 ---(transitioned from held to released). Mirrors `input.pressed` for the
 ---release edge.
----@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3
+---@param action integer  an input action: input.LEFT / RIGHT / UP / DOWN / BTN1 … BTN4 / L1 / L2 / R1 / R2 / SELECT
 ---@return boolean
 function input.released(action) end
 
 ---Label of the active input source's primary binding for `action` (e.g.
----"Z" on keyboard, "Pad-A" on gamepad). Honors any keymap remap the
+---"Z" on keyboard; "A", "Cross" or "B" for BTN1 on an Xbox, PlayStation
+---or Switch pad, and "LB", "L1" or "L" for L1). Honors any keymap remap the
 ---player set via the pause menu's Configure Keys flow. Useful for
 ---rendering contextual control prompts. Returns `nil` for unknown
 ---actions or when the active source has no binding for `action`.
----@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3
+---@param action integer  an input action: input.LEFT / RIGHT / UP / DOWN / BTN1 … BTN4 / L1 / L2 / R1 / R2 / SELECT
 ---@return string?
 function input.mapping_for(action) end
 

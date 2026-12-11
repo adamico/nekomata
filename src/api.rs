@@ -4,8 +4,9 @@
 
 use crate::config::{DEFAULT_SPRITE_SIZE, Resolution};
 use crate::input::{
-    ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
-    KEY_TABLE, MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT,
+    ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_BTN4, ACTION_DOWN, ACTION_L1, ACTION_L2,
+    ACTION_LEFT, ACTION_R1, ACTION_R2, ACTION_RIGHT, ACTION_SELECT, ACTION_UP, KEY_TABLE,
+    MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT,
 };
 use crate::modulator::ModShape;
 use crate::shader::{ShaderManager, ShaderValue};
@@ -323,6 +324,12 @@ pub fn setup_api(lua: &Lua, dev: bool) -> LuaResult<()> {
     input.set("BTN1", ACTION_BTN1)?;
     input.set("BTN2", ACTION_BTN2)?;
     input.set("BTN3", ACTION_BTN3)?;
+    input.set("BTN4", ACTION_BTN4)?;
+    input.set("L1", ACTION_L1)?;
+    input.set("L2", ACTION_L2)?;
+    input.set("R1", ACTION_R1)?;
+    input.set("R2", ACTION_R2)?;
+    input.set("SELECT", ACTION_SELECT)?;
     input.set("MOUSE_LEFT", MOUSE_LEFT)?;
     input.set("MOUSE_RIGHT", MOUSE_RIGHT)?;
     input.set("MOUSE_MIDDLE", MOUSE_MIDDLE)?;
@@ -1153,10 +1160,7 @@ mod tests {
             );
             checked += 1;
         }
-        assert!(
-            checked >= 7,
-            "expected at least 7 input.* actions, got {checked}"
-        );
+        assert_eq!(checked, 13, "expected 13 input.* actions, got {checked}");
     }
 
     /// A minimal Lua script exercises the registered API surface without
@@ -1784,6 +1788,25 @@ mod tests {
         let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
         std::fs::read_to_string(std::path::Path::new(&manifest_dir).join("meta/nekomata.lua"))
             .unwrap()
+    }
+
+    /// Every input action constant is a field of `Nekomata.Input` in the
+    /// LSP stubs and listed with its bindings in the class comment.
+    #[test]
+    fn every_input_action_is_declared_in_meta_nekomata_lua() {
+        let meta = meta_nekomata_lua();
+        for name in crate::input::ACTION_NAMES {
+            let field = format!("---@field {name} ");
+            assert!(
+                meta.contains(&field),
+                "meta/nekomata.lua is missing `{field}`"
+            );
+            let doc = format!("---- {name}:");
+            assert!(
+                meta.contains(&doc),
+                "meta/nekomata.lua doesn't document `{name}` in the input actions list"
+            );
+        }
     }
 
     /// Every function the runtime puts on `util` is declared in the LSP

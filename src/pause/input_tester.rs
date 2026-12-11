@@ -5,9 +5,9 @@
 //! universal toggle key (Esc / P / gamepad Start), which climbs
 //! back to the Input sub-menu.
 
-use super::PauseAction;
 use super::PauseMenu;
 use super::inputs::{Maps, MenuInputs};
+use super::{ACTION_COUNT, PauseAction};
 use crate::input::{
     ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
     GamepadFamily, binding_columns,
@@ -144,7 +144,8 @@ impl PauseMenu {
         let name_x = (res.w * 0.15).round();
         let kb_x = (res.w * 0.29).round();
         let gp_x = (res.w * 0.52).round();
-        for (name, kb, gp) in binding_columns(maps.keymap, maps.pad_map, gamepad_family).iter() {
+        let columns = binding_columns(maps.keymap, maps.pad_map, gamepad_family);
+        for (name, kb, gp) in columns.iter().take(ACTION_COUNT) {
             d.draw_text_ex(font, name, Vector2::new(name_x, list_y), size, 0.0, white);
             d.draw_text_ex(font, kb, Vector2::new(kb_x, list_y), size, 0.0, white);
             d.draw_text_ex(font, gp, Vector2::new(gp_x, list_y), size, 0.0, white);

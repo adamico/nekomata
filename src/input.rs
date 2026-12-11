@@ -26,6 +26,12 @@ pub const ACTION_DOWN: u32 = 4;
 pub const ACTION_BTN1: u32 = 5;
 pub const ACTION_BTN2: u32 = 6;
 pub const ACTION_BTN3: u32 = 7;
+pub const ACTION_BTN4: u32 = 8;
+pub const ACTION_L1: u32 = 9;
+pub const ACTION_L2: u32 = 10;
+pub const ACTION_R1: u32 = 11;
+pub const ACTION_R2: u32 = 12;
+pub const ACTION_SELECT: u32 = 13;
 
 /// `action`'s bit in an action bitmask (bit `i` = action `i + 1`).
 pub const fn action_bit(action: u32) -> u32 {
@@ -171,11 +177,15 @@ pub struct Binding {
     pub axes: &'static [(GamepadAxis, i8)],
 }
 
+/// How many actions there are: ids `1..=ACTION_COUNT`.
+pub const ACTION_COUNT: usize = 13;
+
 /// Indexed by action_id - 1. The source of truth for the input map.
 /// Add a new row and a matching `ACTION_*` constant to introduce a new
 /// action; `is_valid_action` and `controller::resolve` will
-/// automatically include it.
-pub const BINDINGS: [Binding; 7] = [
+/// automatically include it. Each physical button fires exactly one
+/// action (ADR 0011). Start, Guide and the stick clicks fire none.
+pub const BINDINGS: [Binding; ACTION_COUNT] = [
     // LEFT
     Binding {
         keys: &[KeyboardKey::KEY_LEFT, KeyboardKey::KEY_A],
@@ -200,36 +210,63 @@ pub const BINDINGS: [Binding; 7] = [
         buttons: &[GamepadButton::GAMEPAD_BUTTON_LEFT_FACE_DOWN],
         axes: &[(GamepadAxis::GAMEPAD_AXIS_LEFT_Y, 1)],
     },
-    // BTN1: Z or J on keyboard; south face button (Xbox A, PS Cross).
-    Binding {
-        keys: &[KeyboardKey::KEY_Z, KeyboardKey::KEY_J],
-        buttons: &[
-            GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_DOWN,
-            GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_1,
-        ],
-        axes: &[],
-    },
-    // BTN2: X or K on keyboard; east face button (Xbox B, PS Circle).
-    Binding {
-        keys: &[KeyboardKey::KEY_X, KeyboardKey::KEY_K],
-        buttons: &[
-            GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT,
-            GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1,
-        ],
-        axes: &[],
-    },
-    // BTN3: C or L on keyboard; north + west face buttons on gamepad
-    // (Xbox Y/X, PS Triangle/Square). Both faces fire BTN3 because either
-    // is much easier to hit than reaching across the diamond from A.
-    Binding {
-        keys: &[KeyboardKey::KEY_C, KeyboardKey::KEY_L],
-        buttons: &[
-            GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_UP,
-            GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_LEFT,
-        ],
-        axes: &[],
-    },
+    // BTN1: Z or J; south face (Xbox A, PS Cross). East on Nintendo.
+    button(
+        &[KeyboardKey::KEY_Z, KeyboardKey::KEY_J],
+        &[GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_DOWN],
+    ),
+    // BTN2: X or K; east face (Xbox B, PS Circle). South on Nintendo.
+    button(
+        &[KeyboardKey::KEY_X, KeyboardKey::KEY_K],
+        &[GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT],
+    ),
+    // BTN3: C or L; north face (Xbox Y, PS Triangle, Switch X).
+    button(
+        &[KeyboardKey::KEY_C, KeyboardKey::KEY_L],
+        &[GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_UP],
+    ),
+    // BTN4: V or U; west face (Xbox X, PS Square, Switch Y).
+    button(
+        &[KeyboardKey::KEY_V, KeyboardKey::KEY_U],
+        &[GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_LEFT],
+    ),
+    // L1: Q or I; left bumper (Xbox LB, PS L1, Switch L).
+    button(
+        &[KeyboardKey::KEY_Q, KeyboardKey::KEY_I],
+        &[GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_1],
+    ),
+    // L2: 1 or 7; left trigger (Xbox LT, PS L2, Switch ZL), read as a
+    // digital press.
+    button(
+        &[KeyboardKey::KEY_ONE, KeyboardKey::KEY_SEVEN],
+        &[GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_2],
+    ),
+    // R1: E or O; right bumper (Xbox RB, PS R1, Switch R).
+    button(
+        &[KeyboardKey::KEY_E, KeyboardKey::KEY_O],
+        &[GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1],
+    ),
+    // R2: 3 or 9; right trigger (Xbox RT, PS R2, Switch ZR), read as a
+    // digital press.
+    button(
+        &[KeyboardKey::KEY_THREE, KeyboardKey::KEY_NINE],
+        &[GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_2],
+    ),
+    // SELECT: Tab; Select (Xbox View, PS Share, Switch -).
+    button(
+        &[KeyboardKey::KEY_TAB],
+        &[GamepadButton::GAMEPAD_BUTTON_MIDDLE_LEFT],
+    ),
 ];
+
+/// A binding with no analog-stick direction.
+const fn button(keys: &'static [KeyboardKey], buttons: &'static [GamepadButton]) -> Binding {
+    Binding {
+        keys,
+        buttons,
+        axes: &[],
+    }
+}
 
 fn binding(action: u32) -> Option<&'static Binding> {
     BINDINGS.get(action.checked_sub(1)? as usize)
@@ -238,15 +275,9 @@ fn binding(action: u32) -> Option<&'static Binding> {
 // Nintendo's UX swaps which face button is "primary": A is east, B is
 // south (vs Xbox/PS where the primary lands on south). To make
 // BTN1=primary and BTN2=cancel feel native on Switch, swap south/east
-// for those two actions. Triggers (LB/RB) and BTN3 stay put.
-const SWITCH_BTN1_BUTTONS: [GamepadButton; 2] = [
-    GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT,
-    GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_1,
-];
-const SWITCH_BTN2_BUTTONS: [GamepadButton; 2] = [
-    GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_DOWN,
-    GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1,
-];
+// for those two actions only. BTN3, BTN4 and the shoulders stay put.
+const SWITCH_BTN1_BUTTONS: [GamepadButton; 1] = [GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT];
+const SWITCH_BTN2_BUTTONS: [GamepadButton; 1] = [GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_DOWN];
 
 /// Gamepad face buttons that fire `action` for the given family. Same
 /// as the static `BINDINGS[i].buttons` for everyone except Switch on
@@ -266,7 +297,9 @@ pub fn effective_face_buttons(action: u32, family: GamepadFamily) -> &'static [G
 
 /// Display names for `ACTION_*`, indexed by `action - 1`. Used by the
 /// pause menu's Input views.
-pub const ACTION_NAMES: [&str; 7] = ["LEFT", "RIGHT", "UP", "DOWN", "BTN1", "BTN2", "BTN3"];
+pub const ACTION_NAMES: [&str; ACTION_COUNT] = [
+    "LEFT", "RIGHT", "UP", "DOWN", "BTN1", "BTN2", "BTN3", "BTN4", "L1", "L2", "R1", "R2", "SELECT",
+];
 
 fn key_label(k: KeyboardKey) -> &'static str {
     crate::keymap::key_label(k).unwrap_or("?")
@@ -467,6 +500,12 @@ pub fn button_label(b: GamepadButton, family: GamepadFamily) -> &'static str {
         (GAMEPAD_BUTTON_RIGHT_TRIGGER_2, Xbox) => "RT",
         (GAMEPAD_BUTTON_RIGHT_TRIGGER_2, PlayStation) => "R2",
         (GAMEPAD_BUTTON_RIGHT_TRIGGER_2, Nintendo) => "ZR",
+        // Select, left of the pad's centre: View on Xbox (Back on the
+        // 360), Share on PlayStation (Create on the DualSense), Minus
+        // on Switch.
+        (GAMEPAD_BUTTON_MIDDLE_LEFT, Xbox) => "View",
+        (GAMEPAD_BUTTON_MIDDLE_LEFT, PlayStation) => "Share",
+        (GAMEPAD_BUTTON_MIDDLE_LEFT, Nintendo) => "-",
         _ => "?",
     }
 }
@@ -489,8 +528,8 @@ pub fn binding_columns(
     keymap: &Keymap,
     pad_map: &PadMap,
     family: GamepadFamily,
-) -> [(&'static str, String, String); 7] {
-    let mut out: [(&'static str, String, String); 7] =
+) -> [(&'static str, String, String); ACTION_COUNT] {
+    let mut out: [(&'static str, String, String); ACTION_COUNT] =
         std::array::from_fn(|i| (ACTION_NAMES[i], String::new(), String::new()));
     for (i, b) in BINDINGS.iter().enumerate() {
         let action = (i + 1) as u32;
@@ -593,6 +632,16 @@ pub fn mapping_for(
             b.axes.first().map(|(axis, sign)| axis_label(*axis, *sign))
         }
     }
+}
+
+/// `mapping_for` for every action, indexed by `action - 1`.
+fn mapping_table(
+    keymap: &Keymap,
+    pad_map: &PadMap,
+    source: InputSource,
+    family: GamepadFamily,
+) -> [Option<&'static str>; ACTION_COUNT] {
+    std::array::from_fn(|i| mapping_for((i + 1) as u32, keymap, pad_map, source, family))
 }
 
 /// Gamepad slots to poll this frame. Empty while the window is
@@ -811,7 +860,7 @@ pub struct InputState {
     /// Per-action label for the currently-active source's primary
     /// binding. Indexed by `action - 1`. Pre-computed in `sample` so
     /// the `input.mapping_for` Lua closure stays cheap.
-    mapping: [Option<&'static str>; 7],
+    mapping: [Option<&'static str>; ACTION_COUNT],
     last_source: InputSource,
     /// Slot of the most recently active gamepad, carried forward across
     /// frames so glyphs stay stable when no input fires. `None` until
@@ -856,9 +905,7 @@ impl InputState {
             Some(pad) => frame.pad_family(pad),
             None => frame.active_family(),
         };
-        let mapping = std::array::from_fn(|i| {
-            mapping_for((i + 1) as u32, keymap, pad_map, last_source, gamepad_family)
-        });
+        let mapping = mapping_table(keymap, pad_map, last_source, gamepad_family);
         let mut keys_held = 0u128;
         let mut keys_pressed = 0u128;
         let mut keys_released = 0u128;
@@ -1088,6 +1135,28 @@ impl InputState {
         self.cursor_on_screen && point_in_rect(self.mouse_x, self.mouse_y, x, y, w, h)
     }
 
+    /// Test-only snapshot with these action bitmasks (bit `i` = action
+    /// `i + 1`) and `mapping_for` labels for `source` / `family` under
+    /// the default keymap and pad map.
+    #[cfg(test)]
+    pub fn for_test(
+        down: u32,
+        pressed: u32,
+        released: u32,
+        source: InputSource,
+        family: GamepadFamily,
+    ) -> Self {
+        Self {
+            actions_down: down,
+            actions_pressed: pressed,
+            actions_released: released,
+            mapping: mapping_table(&Keymap::default(), &PadMap::default(), source, family),
+            last_source: source,
+            gamepad_family: family,
+            ..Self::default()
+        }
+    }
+
     /// Test-only snapshot with the mouse at game-space `(x, y)`.
     #[cfg(test)]
     pub fn with_mouse_for_test(x: i32, y: i32, cursor_on_screen: bool) -> Self {
@@ -1223,6 +1292,12 @@ mod tests {
             ACTION_BTN1,
             ACTION_BTN2,
             ACTION_BTN3,
+            ACTION_BTN4,
+            ACTION_L1,
+            ACTION_L2,
+            ACTION_R1,
+            ACTION_R2,
+            ACTION_SELECT,
         ] {
             assert!(is_valid_action(a), "action {a} should be valid");
         }
@@ -1231,7 +1306,7 @@ mod tests {
     #[test]
     fn unknown_actions_are_not_valid() {
         assert!(!is_valid_action(0));
-        assert!(!is_valid_action(8));
+        assert!(!is_valid_action(14));
         assert!(!is_valid_action(99));
         assert!(!is_valid_action(u32::MAX));
     }
@@ -1459,8 +1534,8 @@ mod tests {
     #[test]
     fn pad_map_override_suppresses_default_when_used_elsewhere() {
         // BTN1 remapped to face-right (Xbox B / Nintendo A). BTN2's
-        // default still includes face-right; that default must be
-        // suppressed so the button only fires its current owner.
+        // only default is face-right; that default must be suppressed
+        // so the button only fires its current owner.
         let keymap = Keymap::default();
         let mut pad_map = PadMap::default();
         pad_map.overrides[0] = Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
@@ -1468,15 +1543,9 @@ mod tests {
         let (_, _, btn1_gp) = &cols[ACTION_BTN1 as usize - 1];
         let (_, _, btn2_gp) = &cols[ACTION_BTN2 as usize - 1];
         assert_eq!(btn1_gp, "B", "BTN1 column shows its single override");
-        let btn2_tokens: Vec<&str> = btn2_gp.split(", ").collect();
-        assert!(
-            !btn2_tokens.contains(&"B"),
+        assert_eq!(
+            btn2_gp, "",
             "BTN2 must not still list 'B' (face-right): {btn2_gp}",
-        );
-        // RB still appears for BTN2 since the trigger wasn't claimed.
-        assert!(
-            btn2_tokens.contains(&"RB"),
-            "BTN2 keeps its RB default: {btn2_gp}",
         );
     }
 
@@ -1497,12 +1566,14 @@ mod tests {
             n_btn2.first().copied(),
             Some(GAMEPAD_BUTTON_RIGHT_FACE_DOWN),
         );
-        // BTN3 untouched on Nintendo.
-        let n_btn3 = effective_face_buttons(ACTION_BTN3, GamepadFamily::Nintendo);
-        assert_eq!(n_btn3.first().copied(), Some(GAMEPAD_BUTTON_RIGHT_FACE_UP));
-        // Triggers (LB/RB) preserved across the swap.
-        assert!(n_btn1.contains(&GAMEPAD_BUTTON_LEFT_TRIGGER_1));
-        assert!(n_btn2.contains(&GAMEPAD_BUTTON_RIGHT_TRIGGER_1));
+        // Every other action is untouched on Nintendo.
+        for action in ACTION_BTN3..=ACTION_SELECT {
+            assert_eq!(
+                effective_face_buttons(action, GamepadFamily::Nintendo),
+                effective_face_buttons(action, GamepadFamily::Xbox),
+                "action {action}",
+            );
+        }
     }
 
     #[test]

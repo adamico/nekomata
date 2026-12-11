@@ -314,7 +314,9 @@ fn touch_buttons(tbl: &LuaTable, mut error_sink: Option<&mut Option<String>>) ->
             return 0;
         }
     };
-    let action_count = crate::input::ACTION_NAMES.len() as i64;
+    // The overlay places LEFT … BTN3 only; the newer actions join it
+    // with their layout (#123).
+    let action_count = crate::input::ACTION_BTN3 as i64;
     let mut buttons = 0;
     for (i, entry) in list.sequence_values::<LuaValue>().enumerate() {
         let action = match entry {

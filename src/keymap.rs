@@ -4,12 +4,11 @@
 //! defaults. Override "replaces" the keyboard portion (Pico-8 parity).
 
 use crate::game_id::GameId;
+use crate::input::ACTION_COUNT;
 use sola_raylib::prelude::*;
 
 #[cfg(not(web))]
 const KEYMAP_FILE: &str = "keymap.json";
-
-const ACTION_COUNT: usize = 7;
 
 /// Per-action keyboard override. `overrides[i]` corresponds to action
 /// id `i + 1` (matching the indexing scheme in `input::BINDINGS`).
@@ -331,6 +330,28 @@ mod tests {
         // Unknown action name PAUSE is dropped silently.
         // Action names compare case-insensitively, so "btn2" → BTN2.
         assert_eq!(k.overrides[5], Some(KeyboardKey::KEY_X));
+    }
+
+    #[test]
+    fn an_old_seven_action_keymap_loads_unchanged() {
+        // Saved before BTN4 … SELECT existed: every original action
+        // keeps its override and the new actions keep their defaults.
+        let body = r#"{
+            "overrides": {
+                "LEFT": "H", "RIGHT": "L", "UP": "K", "DOWN": "J",
+                "BTN1": "U", "BTN2": "I", "BTN3": "O"
+            }
+        }"#;
+        let value: serde_json::Value = serde_json::from_str(body).unwrap();
+        let k = parse(&value);
+        use KeyboardKey::*;
+        assert_eq!(
+            k.overrides[..7],
+            [KEY_H, KEY_L, KEY_K, KEY_J, KEY_U, KEY_I, KEY_O].map(Some)
+        );
+        for action in 8..=13 {
+            assert_eq!(k.override_for(action), None, "action {action}");
+        }
     }
 
     #[test]

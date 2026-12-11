@@ -399,8 +399,8 @@ pub fn detect_source(
 mod tests {
     use super::*;
     use crate::input::{
-        ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
-        action_bit,
+        ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_BTN4, ACTION_DOWN, ACTION_L1, ACTION_L2,
+        ACTION_LEFT, ACTION_R1, ACTION_R2, ACTION_RIGHT, ACTION_SELECT, ACTION_UP, action_bit,
     };
     use GamepadAxis::*;
     use GamepadButton::*;
@@ -458,6 +458,12 @@ mod tests {
             (ACTION_BTN1, KEY_Z, KEY_J),
             (ACTION_BTN2, KEY_X, KEY_K),
             (ACTION_BTN3, KEY_C, KEY_L),
+            (ACTION_BTN4, KEY_V, KEY_U),
+            (ACTION_L1, KEY_Q, KEY_I),
+            (ACTION_R1, KEY_E, KEY_O),
+            (ACTION_L2, KEY_ONE, KEY_SEVEN),
+            (ACTION_R2, KEY_THREE, KEY_NINE),
+            (ACTION_SELECT, KEY_TAB, KEY_TAB),
         ];
         for (action, a, b) in pairs {
             assert_eq!(down(&keys(&[a])), bits(&[action]), "{a:?}");
@@ -467,7 +473,7 @@ mod tests {
 
     #[test]
     fn unbound_keys_fire_nothing() {
-        assert_eq!(down(&keys(&[KEY_ESCAPE, KEY_Q, KEY_SPACE])), 0);
+        assert_eq!(down(&keys(&[KEY_ESCAPE, KEY_ENTER, KEY_SPACE, KEY_F1])), 0);
     }
 
     #[test]
@@ -523,14 +529,17 @@ mod tests {
     }
 
     #[test]
-    fn face_and_shoulder_buttons_share_actions() {
+    fn each_default_pad_button_fires_exactly_one_action() {
         let cases = [
             (GAMEPAD_BUTTON_RIGHT_FACE_DOWN, ACTION_BTN1),
-            (GAMEPAD_BUTTON_LEFT_TRIGGER_1, ACTION_BTN1),
             (GAMEPAD_BUTTON_RIGHT_FACE_RIGHT, ACTION_BTN2),
-            (GAMEPAD_BUTTON_RIGHT_TRIGGER_1, ACTION_BTN2),
             (GAMEPAD_BUTTON_RIGHT_FACE_UP, ACTION_BTN3),
-            (GAMEPAD_BUTTON_RIGHT_FACE_LEFT, ACTION_BTN3),
+            (GAMEPAD_BUTTON_RIGHT_FACE_LEFT, ACTION_BTN4),
+            (GAMEPAD_BUTTON_LEFT_TRIGGER_1, ACTION_L1),
+            (GAMEPAD_BUTTON_LEFT_TRIGGER_2, ACTION_L2),
+            (GAMEPAD_BUTTON_RIGHT_TRIGGER_1, ACTION_R1),
+            (GAMEPAD_BUTTON_RIGHT_TRIGGER_2, ACTION_R2),
+            (GAMEPAD_BUTTON_MIDDLE_LEFT, ACTION_SELECT),
         ];
         for family in [GamepadFamily::Xbox, GamepadFamily::PlayStation] {
             for (b, action) in cases {
@@ -541,30 +550,39 @@ mod tests {
     }
 
     #[test]
-    fn unbound_pad_buttons_fire_nothing() {
-        let f = hold(
-            pad(GamepadFamily::Xbox),
-            0,
-            &[
-                GAMEPAD_BUTTON_LEFT_TRIGGER_2,
-                GAMEPAD_BUTTON_RIGHT_TRIGGER_2,
-                GAMEPAD_BUTTON_MIDDLE_LEFT,
-                GAMEPAD_BUTTON_MIDDLE_RIGHT,
-                GAMEPAD_BUTTON_LEFT_THUMB,
-            ],
-        );
-        assert_eq!(down(&f), 0);
+    fn start_guide_and_stick_clicks_fire_nothing() {
+        for family in [
+            GamepadFamily::Xbox,
+            GamepadFamily::PlayStation,
+            GamepadFamily::Nintendo,
+        ] {
+            let f = hold(
+                pad(family),
+                0,
+                &[
+                    GAMEPAD_BUTTON_MIDDLE_RIGHT,
+                    GAMEPAD_BUTTON_MIDDLE,
+                    GAMEPAD_BUTTON_LEFT_THUMB,
+                    GAMEPAD_BUTTON_RIGHT_THUMB,
+                ],
+            );
+            assert_eq!(down(&f), 0, "{family:?}");
+        }
     }
 
     #[test]
-    fn nintendo_pads_swap_south_and_east_for_btn1_and_btn2() {
+    fn nintendo_pads_swap_south_and_east_for_btn1_and_btn2_only() {
         let cases = [
             (GAMEPAD_BUTTON_RIGHT_FACE_RIGHT, ACTION_BTN1),
             (GAMEPAD_BUTTON_RIGHT_FACE_DOWN, ACTION_BTN2),
-            (GAMEPAD_BUTTON_LEFT_TRIGGER_1, ACTION_BTN1),
-            (GAMEPAD_BUTTON_RIGHT_TRIGGER_1, ACTION_BTN2),
+            // Everything else stays where it is on other families.
             (GAMEPAD_BUTTON_RIGHT_FACE_UP, ACTION_BTN3),
-            (GAMEPAD_BUTTON_RIGHT_FACE_LEFT, ACTION_BTN3),
+            (GAMEPAD_BUTTON_RIGHT_FACE_LEFT, ACTION_BTN4),
+            (GAMEPAD_BUTTON_LEFT_TRIGGER_1, ACTION_L1),
+            (GAMEPAD_BUTTON_LEFT_TRIGGER_2, ACTION_L2),
+            (GAMEPAD_BUTTON_RIGHT_TRIGGER_1, ACTION_R1),
+            (GAMEPAD_BUTTON_RIGHT_TRIGGER_2, ACTION_R2),
+            (GAMEPAD_BUTTON_MIDDLE_LEFT, ACTION_SELECT),
         ];
         for (b, action) in cases {
             let f = hold(pad(GamepadFamily::Nintendo), 0, &[b]);
@@ -636,8 +654,7 @@ mod tests {
         };
         assert_eq!(held(GAMEPAD_BUTTON_RIGHT_FACE_UP), bits(&[ACTION_BTN1]));
         assert_eq!(held(GAMEPAD_BUTTON_RIGHT_FACE_DOWN), 0);
-        assert_eq!(held(GAMEPAD_BUTTON_LEFT_TRIGGER_1), 0);
-        assert_eq!(held(GAMEPAD_BUTTON_RIGHT_FACE_LEFT), bits(&[ACTION_BTN3]));
+        assert_eq!(held(GAMEPAD_BUTTON_RIGHT_FACE_LEFT), bits(&[ACTION_BTN4]));
         // The keyboard side keeps its defaults.
         assert_eq!(
             with_maps(&keys(&[KEY_Z]), &km, &pad_map).actions_down,

@@ -150,6 +150,7 @@ impl PauseMenu {
         // parking the column there.
         let entries: Vec<(usize, &'static str, &'static str)> = ACTION_NAMES
             .iter()
+            .take(ACTION_COUNT)
             .enumerate()
             .map(|(i, name)| {
                 let label = state

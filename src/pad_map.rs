@@ -5,8 +5,8 @@
 //! remappable here; they stay on dpad + left stick.
 //!
 //! Override "replaces" the gamepad portion of the binding entirely:
-//! when an override is set, the default face buttons + triggers for
-//! that action no longer fire, and the Nintendo south/east swap does
+//! when an override is set, the default button for that action no
+//! longer fires, and the Nintendo south/east swap does
 //! not apply (the player picked the specific physical button they
 //! want).
 
@@ -299,6 +299,33 @@ mod tests {
         );
         // BTN3 had an unknown button label.
         assert_eq!(m.overrides[2], None);
+    }
+
+    #[test]
+    fn an_old_pad_map_loads_unchanged() {
+        // Saved when only BTN1–BTN3 were remappable: each keeps its
+        // override, and the new actions keep their defaults.
+        let body = r#"{
+            "overrides": { "BTN1": "FaceRight", "BTN2": "FaceDown", "BTN3": "L1" }
+        }"#;
+        let value: serde_json::Value = serde_json::from_str(body).unwrap();
+        let m = parse(&value);
+        use GamepadButton::*;
+        assert_eq!(
+            m.override_for(ACTION_BTN1),
+            Some(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT)
+        );
+        assert_eq!(
+            m.override_for(ACTION_BTN2),
+            Some(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)
+        );
+        assert_eq!(
+            m.override_for(ACTION_BTN3),
+            Some(GAMEPAD_BUTTON_LEFT_TRIGGER_1)
+        );
+        for action in 8..=13 {
+            assert_eq!(m.override_for(action), None, "action {action}");
+        }
     }
 
     #[test]

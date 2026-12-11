@@ -936,24 +936,31 @@ transparent.
 - `input.released(action)` — true only the frame the action first went up. Use
   for charge-and-release mechanics (jump-on-release, slingshot pull-back).
 
-| Action  | Keyboard        | Gamepad                                          |
-| ------- | --------------- | ------------------------------------------------ |
-| `LEFT`  | arrow left / A  | dpad left / left stick left                      |
-| `RIGHT` | arrow right / D | dpad right / left stick right                    |
-| `UP`    | arrow up / W    | dpad up / left stick up                          |
-| `DOWN`  | arrow down / S  | dpad down / left stick down                      |
-| `BTN1`  | Z / J           | south face (Xbox A, PS Cross), LB                |
-| `BTN2`  | X / K           | east face (Xbox B, PS Circle), RB                |
-| `BTN3`  | C / L           | north + west face (Xbox Y/X, PS Triangle/Square) |
+| Action   | Keyboard        | Gamepad                                        |
+| -------- | --------------- | ---------------------------------------------- |
+| `LEFT`   | arrow left / A  | dpad left / left stick left                    |
+| `RIGHT`  | arrow right / D | dpad right / left stick right                  |
+| `UP`     | arrow up / W    | dpad up / left stick up                        |
+| `DOWN`   | arrow down / S  | dpad down / left stick down                    |
+| `BTN1`   | Z / J           | south face (Xbox A, PS Cross)                  |
+| `BTN2`   | X / K           | east face (Xbox B, PS Circle)                  |
+| `BTN3`   | C / L           | north face (Xbox Y, PS Triangle, Switch X)     |
+| `BTN4`   | V / U           | west face (Xbox X, PS Square, Switch Y)        |
+| `L1`     | Q / I           | left bumper (Xbox LB, PS L1, Switch L)         |
+| `L2`     | 1 / 7           | left trigger (Xbox LT, PS L2, Switch ZL)       |
+| `R1`     | E / O           | right bumper (Xbox RB, PS R1, Switch R)        |
+| `R2`     | 3 / 9           | right trigger (Xbox RT, PS R2, Switch ZR)      |
+| `SELECT` | Tab             | Select (Xbox View, PS Share, Switch -)         |
 
-`BTN1`/`BTN2`/`BTN3` are abstract action buttons. BTN3 binds both the north and
-west face buttons because either is easier to reach than crossing the diamond
-from BTN1's south position.
+`BTN1`–`BTN4` are abstract action buttons: `BTN1` confirms and `BTN2` cancels on
+every controller family. Each gamepad button fires exactly one action. Start
+opens the pause menu and is never an action; Guide and the stick clicks fire
+nothing.
 
 **Nintendo Switch face-button swap.** When a Switch pad is connected, BTN1 fires
 from the A button (east face) and BTN2 from the B button (south face), matching
-Nintendo's "A confirms, B cancels" convention. Triggers (L/R) and BTN3 are
-unchanged. The swap is automatic via `GetGamepadName`; from your game's
+Nintendo's "A confirms, B cancels" convention. BTN3, BTN4 and the shoulder
+buttons are unchanged. The swap is automatic via `GetGamepadName`; from your game's
 perspective `input.pressed(input.BTN1)` still means "primary action."
 
 `input.pressed` and `input.released` are edge-detected across keyboard, gamepad

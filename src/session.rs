@@ -4205,6 +4205,116 @@ mod tests {
         .unwrap();
     }
 
+    /// The 13 action constants keep ids 1–7 for the original actions and
+    /// put the new ones after them, in the glossary's order.
+    #[test]
+    fn input_exposes_the_thirteen_action_constants() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        lua.load(
+            r#"
+            local expected = {
+              LEFT = 1, RIGHT = 2, UP = 3, DOWN = 4, BTN1 = 5, BTN2 = 6, BTN3 = 7,
+              BTN4 = 8, L1 = 9, L2 = 10, R1 = 11, R2 = 12, SELECT = 13,
+            }
+            for name, id in pairs(expected) do
+              assert(input[name] == id, name .. " = " .. tostring(input[name]))
+            end
+            assert(input.START == nil, "Start is not an action")
+            "#,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    /// `pressed` / `held` / `released` read the new actions from the
+    /// snapshot like the original ones.
+    #[test]
+    fn input_edges_read_the_new_actions() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let bridge = InputBridge::new();
+        let bit = input::action_bit;
+        bridge.state.set(input::InputState::for_test(
+            bit(input::ACTION_BTN4) | bit(input::ACTION_R2),
+            bit(input::ACTION_L1),
+            bit(input::ACTION_SELECT),
+            input::InputSource::Keyboard,
+            input::GamepadFamily::Xbox,
+        ));
+        register_input_api(&lua, &bridge).unwrap();
+        lua.load(
+            r#"
+            assert(input.held(input.BTN4) and input.held(input.R2))
+            assert(not input.held(input.L1) and not input.held(input.BTN3))
+            assert(input.pressed(input.L1) and not input.pressed(input.BTN4))
+            assert(input.released(input.SELECT) and not input.released(input.L2))
+            assert(not input.held(14) and not input.pressed(14))
+            "#,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    /// `input.mapping_for` names every action's default binding on the
+    /// keyboard and in each controller family's own glyphs.
+    #[test]
+    fn input_mapping_for_labels_every_action_per_family() {
+        use input::{GamepadFamily, InputSource};
+        let cases = [
+            (
+                InputSource::Keyboard,
+                GamepadFamily::Xbox,
+                [
+                    "Left", "Right", "Up", "Down", "Z", "X", "C", "V", "Q", "1", "E", "3", "Tab",
+                ],
+            ),
+            (
+                InputSource::Gamepad,
+                GamepadFamily::Xbox,
+                [
+                    "Left", "Right", "Up", "Down", "A", "B", "Y", "X", "LB", "LT", "RB", "RT",
+                    "View",
+                ],
+            ),
+            (
+                InputSource::Gamepad,
+                GamepadFamily::PlayStation,
+                [
+                    "Left", "Right", "Up", "Down", "Cross", "Circle", "Triangle", "Square", "L1",
+                    "L2", "R1", "R2", "Share",
+                ],
+            ),
+            (
+                InputSource::Gamepad,
+                GamepadFamily::Nintendo,
+                [
+                    "Left", "Right", "Up", "Down", "A", "B", "X", "Y", "L", "ZL", "R", "ZR", "-",
+                ],
+            ),
+        ];
+        for (source, family, labels) in cases {
+            let lua = Lua::new();
+            setup_api(&lua, false).unwrap();
+            let bridge = InputBridge::new();
+            bridge
+                .state
+                .set(input::InputState::for_test(0, 0, 0, source, family));
+            register_input_api(&lua, &bridge).unwrap();
+            let names = [
+                "LEFT", "RIGHT", "UP", "DOWN", "BTN1", "BTN2", "BTN3", "BTN4", "L1", "L2", "R1",
+                "R2", "SELECT",
+            ];
+            for (name, label) in names.iter().zip(labels) {
+                let got: Option<String> = lua
+                    .load(format!("return input.mapping_for(input.{name})"))
+                    .eval()
+                    .unwrap();
+                assert_eq!(got.as_deref(), Some(label), "{source:?} {family:?} {name}");
+            }
+        }
+    }
+
     /// With the cursor outside the window raylib keeps reporting the
     /// last in-window position, so `mouse_over` must say false there.
     #[test]
