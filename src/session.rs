@@ -391,6 +391,27 @@ impl InputBridge {
 /// toggles) once at session startup. Closures read from / write to the
 /// shared cells in `InputBridge`, so they're callable from `_init`,
 /// `_update`, and `_draw` without per-frame `lua.scope` rewiring.
+/// Registers `input.<name>(n)` for a stick or trigger: `read` picks
+/// `n` = 1 (left) or 2 (right) from the snapshot, and any other `n`
+/// raises a bad-argument error.
+fn set_left_or_right<R: IntoLuaMulti + 'static>(
+    lua: &Lua,
+    input: &LuaTable,
+    bridge: &InputBridge,
+    name: &'static str,
+    read: fn(&input::InputState, f64) -> Option<R>,
+) -> LuaResult<()> {
+    let s = Rc::clone(&bridge.state);
+    let f = lua.create_function(move |_, n: f64| {
+        read(&s.get(), n).ok_or_else(|| {
+            LuaError::RuntimeError(format!(
+                "bad argument #1 to 'input.{name}' (1 or 2 expected, got {n})"
+            ))
+        })
+    })?;
+    input.set(name, wrap(lua, f, &format!("input.{name}"), &["number"])?)
+}
+
 fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
     let input: LuaTable = lua.globals().get("input")?;
 
@@ -423,25 +444,8 @@ fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
         wrap(lua, last_source, "input.last_source", &[])?,
     )?;
 
-    let s = Rc::clone(&bridge.state);
-    let stick = lua.create_function(move |_, n: f64| {
-        s.get().stick(n).ok_or_else(|| {
-            LuaError::RuntimeError(format!(
-                "bad argument #1 to 'input.stick' (1 or 2 expected, got {n})"
-            ))
-        })
-    })?;
-    input.set("stick", wrap(lua, stick, "input.stick", &["number"])?)?;
-
-    let s = Rc::clone(&bridge.state);
-    let trigger = lua.create_function(move |_, n: f64| {
-        s.get().trigger(n).ok_or_else(|| {
-            LuaError::RuntimeError(format!(
-                "bad argument #1 to 'input.trigger' (1 or 2 expected, got {n})"
-            ))
-        })
-    })?;
-    input.set("trigger", wrap(lua, trigger, "input.trigger", &["number"])?)?;
+    set_left_or_right(lua, &input, bridge, "stick", input::InputState::stick)?;
+    set_left_or_right(lua, &input, bridge, "trigger", input::InputState::trigger)?;
 
     let s = Rc::clone(&bridge.state);
     let mouse = lua.create_function(move |_, ()| Ok(s.get().mouse_position()))?;
@@ -1592,10 +1596,11 @@ struct Session {
     /// any of the Nintendo / PlayStation substrings gets the Xbox
     /// fallback layout.
     gamepad_probe: input::GamepadProbe,
-    /// Per-frame snapshot of analog-stick axis values, consumed by
-    /// `controller::resolve` so menus can be navigated
-    /// with the stick (edge-detected, just like the d-pad).
-    axis_edges: input::AxisEdgeTracker,
+    /// Last frame's sticks and triggers, consumed by
+    /// `controller::resolve` so menus can be navigated with the stick
+    /// (edge-detected, just like the d-pad) and L2/R2 edge at the
+    /// trigger threshold.
+    pad_history: crate::controller::AnalogHistory,
     /// Mask of inputs the player was holding while the pause menu was
     /// open or as it closed. Suppressed from the Lua-facing
     /// `InputState` until each release, so a BTN1/BTN2 press that
@@ -1726,7 +1731,7 @@ impl Session {
             fullscreen_preference,
             keymap,
             pad_map,
-            axis_edges,
+            pad_history,
             #[cfg(desktop)]
             capture_prefix,
             thread,
@@ -1797,7 +1802,7 @@ impl Session {
             pause: PauseMenu::new(),
             input_bridge,
             gamepad_probe: input::GamepadProbe::new(),
-            axis_edges,
+            pad_history,
             input_swallow: input::InputSwallow::new(),
             finger_tracker: crate::touch::FingerTracker::new(),
             #[cfg(desktop)]
@@ -1844,7 +1849,7 @@ struct Boot {
     fullscreen_preference: bool,
     keymap: crate::keymap::Keymap,
     pad_map: crate::pad_map::PadMap,
-    axis_edges: input::AxisEdgeTracker,
+    pad_history: crate::controller::AnalogHistory,
     #[cfg(desktop)]
     capture_prefix: String,
     thread: RaylibThread,
@@ -2047,9 +2052,10 @@ impl Boot {
         };
 
         let input_bridge = InputBridge::new();
-        let mut axis_edges = input::AxisEdgeTracker::new();
+        let mut pad_history = crate::controller::AnalogHistory::new();
         // Seed the snapshot once so `_init` reads real values (mouse
         // position over the live window, etc.) instead of zeroed defaults.
+        let controls = crate::controller::ControllerFrame::sample(&rl);
         input_bridge.state.set(input::InputState::sample(
             &rl,
             input::SampleConfig {
@@ -2057,9 +2063,10 @@ impl Boot {
                 pixel_perfect: config.pixel_perfect,
             },
             input::SampleContext {
+                controls: &controls,
                 keymap: &keymap,
                 pad_map: &pad_map,
-                axes: &axis_edges,
+                history: &pad_history,
                 prior_source: input::InputSource::default(),
                 prior_pad: None,
             },
@@ -2068,7 +2075,7 @@ impl Boot {
         // against frame 0's stick position rather than zeros (otherwise a
         // stick already past the deadzone at boot would fire a spurious
         // press on frame 1).
-        axis_edges.snapshot(&rl);
+        pad_history.record(&controls);
 
         // Save data, settings and captures all key off this one id
         // (e.g. `snake-...gif`).
@@ -2133,7 +2140,7 @@ impl Boot {
                 fullscreen_preference,
                 keymap,
                 pad_map,
-                axis_edges,
+                pad_history,
                 #[cfg(desktop)]
                 capture_prefix,
                 thread,
@@ -2193,6 +2200,9 @@ impl Session {
             self.rl.get_screen_height() as f32,
         );
         let overlay_presses = self.touch_overlay.update(&overlay_layout, &touches);
+        // Read the keys and pads from raylib once; the pause menu, the
+        // Lua snapshot and the analog history all derive from this.
+        let controls = crate::controller::ControllerFrame::sample(&self.rl);
 
         if self.config.pause_menu {
             // The labels are only read while the overlay is open (see
@@ -2215,7 +2225,8 @@ impl Session {
                     },
                     menu_items: &menu_labels,
                 },
-                &self.axis_edges,
+                &controls,
+                &self.pad_history,
                 &overlay_presses,
                 dt,
             );
@@ -2267,9 +2278,10 @@ impl Session {
                 pixel_perfect: self.config.pixel_perfect,
             },
             input::SampleContext {
+                controls: &controls,
                 keymap: &self.keymap,
                 pad_map: &self.pad_map,
-                axes: &self.axis_edges,
+                history: &self.pad_history,
                 prior_source: prior_state.last_source(),
                 prior_pad: prior_state.last_pad(),
             },
@@ -2298,7 +2310,7 @@ impl Session {
         self.input_bridge.state.set(sampled);
         // Snapshot after this frame's `action_pressed` reads, so next
         // frame compares the live stick against this frame's value.
-        self.axis_edges.snapshot(&self.rl);
+        self.pad_history.record(&controls);
 
         // Apply any cursor-visibility toggle that user Lua requested
         // last frame (or during `_init`). Done here while `&mut rl` is

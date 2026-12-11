@@ -3,11 +3,7 @@
 //! live in the game loop because they need to borrow frame-local state.
 
 use crate::config::{DEFAULT_SPRITE_SIZE, Resolution};
-use crate::input::{
-    ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_BTN4, ACTION_DOWN, ACTION_L1, ACTION_L2,
-    ACTION_LEFT, ACTION_R1, ACTION_R2, ACTION_RIGHT, ACTION_SELECT, ACTION_UP, KEY_TABLE,
-    MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT,
-};
+use crate::input::{ACTION_NAMES, KEY_TABLE, MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT};
 use crate::modulator::ModShape;
 use crate::shader::{ShaderManager, ShaderValue};
 use crate::synth::Waveform;
@@ -317,19 +313,10 @@ pub fn setup_api(lua: &Lua, dev: bool) -> LuaResult<()> {
     lua.globals().set("gfx", gfx)?;
 
     let input = lua.create_table()?;
-    input.set("LEFT", ACTION_LEFT)?;
-    input.set("RIGHT", ACTION_RIGHT)?;
-    input.set("UP", ACTION_UP)?;
-    input.set("DOWN", ACTION_DOWN)?;
-    input.set("BTN1", ACTION_BTN1)?;
-    input.set("BTN2", ACTION_BTN2)?;
-    input.set("BTN3", ACTION_BTN3)?;
-    input.set("BTN4", ACTION_BTN4)?;
-    input.set("L1", ACTION_L1)?;
-    input.set("L2", ACTION_L2)?;
-    input.set("R1", ACTION_R1)?;
-    input.set("R2", ACTION_R2)?;
-    input.set("SELECT", ACTION_SELECT)?;
+    // `ACTION_NAMES[i]` names action id `i + 1`.
+    for (id, name) in (1u32..).zip(ACTION_NAMES) {
+        input.set(name, id)?;
+    }
     input.set("MOUSE_LEFT", MOUSE_LEFT)?;
     input.set("MOUSE_RIGHT", MOUSE_RIGHT)?;
     input.set("MOUSE_MIDDLE", MOUSE_MIDDLE)?;
@@ -1814,6 +1801,33 @@ mod tests {
                 meta.contains(&doc),
                 "meta/nekomata.lua doesn't document `{name}` in the input actions list"
             );
+        }
+    }
+
+    /// The action constants keep their ids: saved keymaps, touch
+    /// layouts and games compare against these numbers.
+    #[test]
+    fn input_action_constants_keep_their_ids() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let input: LuaTable = lua.globals().get("input").unwrap();
+        let expected = [
+            ("LEFT", 1),
+            ("RIGHT", 2),
+            ("UP", 3),
+            ("DOWN", 4),
+            ("BTN1", 5),
+            ("BTN2", 6),
+            ("BTN3", 7),
+            ("BTN4", 8),
+            ("L1", 9),
+            ("L2", 10),
+            ("R1", 11),
+            ("R2", 12),
+            ("SELECT", 13),
+        ];
+        for (name, id) in expected {
+            assert_eq!(input.get::<u32>(name).unwrap(), id, "input.{name}");
         }
     }
 

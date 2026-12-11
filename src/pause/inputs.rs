@@ -10,10 +10,10 @@
 //! the integration tests in `pause.rs` cheap to write — they
 //! construct these structs directly without any raylib handle.
 
-use crate::controller::{self, ControllerFrame};
+use crate::controller::{self, AnalogHistory, ControllerFrame};
 use crate::input::{
     ACTION_BTN1, ACTION_BTN2, ACTION_COUNT, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
-    AxisEdgeTracker, action_bit, polled_gamepad_slots,
+    action_bit, polled_gamepad_slots,
 };
 use crate::keymap::Keymap;
 use crate::pad_map::{self, PadMap};
@@ -116,7 +116,7 @@ const PAD_UNDO_BUTTONS: [GamepadButton; 2] = [
 /// are this frame's keyboard presses.
 pub(super) fn pad_config_inputs(
     frame: &ControllerFrame,
-    history: &AxisEdgeTracker,
+    history: &AnalogHistory,
     delete: bool,
     backspace: bool,
 ) -> PadConfigInputs {
@@ -167,7 +167,7 @@ pub struct PauseFrame<'a> {
 /// Reads the navigation inputs once per frame. Face buttons are
 /// per-pad family-aware inside `controller::resolve`, so this works
 /// correctly when multiple controllers of different families are
-/// connected. Analog stick edge detection comes from `axes`.
+/// connected. Stick and trigger edges compare against `history`.
 ///
 /// `pause_open` routes Enter asymmetrically: when closed, Enter is a
 /// toggle (opens the menu); when open, Enter folds into `btn1`
@@ -176,10 +176,10 @@ pub struct PauseFrame<'a> {
 /// in either state.
 pub(super) fn read_inputs(
     rl: &RaylibHandle,
-    pads: &ControllerFrame,
+    controls: &ControllerFrame,
     keymap: &Keymap,
     pad_map: &PadMap,
-    axes: &AxisEdgeTracker,
+    history: &AnalogHistory,
     pause_open: bool,
 ) -> MenuInputs {
     let alt_held =
@@ -190,7 +190,7 @@ pub(super) fn read_inputs(
         || rl.is_key_pressed(KeyboardKey::KEY_P)
         || start_press
         || (enter && !pause_open);
-    let actions = controller::resolve(pads, keymap, pad_map, axes);
+    let actions = controller::resolve(controls, keymap, pad_map, history);
     MenuInputs {
         up: actions.pressed(ACTION_UP),
         down: actions.pressed(ACTION_DOWN),
@@ -209,15 +209,15 @@ pub(super) fn read_inputs(
 /// without a raylib handle. `overlay_held` (action bits) adds the touch
 /// overlay's held buttons.
 pub(super) fn snapshot_tester(
-    pads: &ControllerFrame,
+    controls: &ControllerFrame,
     keymap: &Keymap,
     pad_map: &PadMap,
-    history: &AxisEdgeTracker,
+    history: &AnalogHistory,
     overlay_held: u32,
 ) -> [bool; ACTION_COUNT] {
     // `history` keeps the triggers' liveness, so L2/R2 light up exactly
     // when they fire.
-    let actions = controller::resolve(pads, keymap, pad_map, history);
+    let actions = controller::resolve(controls, keymap, pad_map, history);
     let mut out = [false; ACTION_COUNT];
     for (i, slot) in out.iter_mut().enumerate() {
         *slot = actions.down((i + 1) as u32) || overlay_held & (1 << i) != 0;
@@ -260,7 +260,7 @@ mod tests {
     }
 
     fn pad_config(f: &ControllerFrame, backspace: bool) -> PadConfigInputs {
-        pad_config_inputs(f, &AxisEdgeTracker::new(), false, backspace)
+        pad_config_inputs(f, &AnalogHistory::new(), false, backspace)
     }
 
     #[test]

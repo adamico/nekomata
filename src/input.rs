@@ -295,8 +295,9 @@ pub fn effective_face_buttons(action: u32, family: GamepadFamily) -> &'static [G
     }
 }
 
-/// Display names for `ACTION_*`, indexed by `action - 1`. Used by the
-/// pause menu's Input views.
+/// Names for `ACTION_*`, indexed by `action - 1`: the Lua constant
+/// names (`input.BTN1`, ...), registered from this table, and the labels
+/// in the pause menu's Input views.
 pub const ACTION_NAMES: [&str; ACTION_COUNT] = [
     "LEFT", "RIGHT", "UP", "DOWN", "BTN1", "BTN2", "BTN3", "BTN4", "L1", "L2", "R1", "R2", "SELECT",
 ];
@@ -393,27 +394,6 @@ impl Default for GamepadProbe {
     }
 }
 
-/// Snapshot of the previous frame's analog-stick axis values, indexed
-/// `[pad][0] = LEFT_X`, `[pad][1] = LEFT_Y`. `controller::resolve`
-/// consults this to edge-detect stick directions
-/// against this frame's reading, which makes menus navigable with
-/// the stick the same way they are with the d-pad. `snapshot` is
-/// called once per frame, *after* that frame's input is
-/// resolved, so the values rolled forward represent
-/// "what was true at frame end."
-///
-/// It also keeps each pad's trigger values (`0..1`, left then right) for
-/// the `L2`/`R2` edges, and whether each trigger axis is live: raylib
-/// leaves an axis the platform never reports at exactly `0.0` (every
-/// pad on the web, Android before its first motion event), which would
-/// read as a half-pulled trigger. A trigger axis turns live once it
-/// reads anything else; an analog one rests at `-1` from its first frame.
-pub struct AxisEdgeTracker {
-    prev: [[f32; 2]; MAX_GAMEPADS as usize],
-    triggers: [[f32; 2]; MAX_GAMEPADS as usize],
-    trigger_live: [[bool; 2]; MAX_GAMEPADS as usize],
-}
-
 /// raylib's trigger axes, left then right, as `input.trigger(1)` and
 /// `input.trigger(2)` number them.
 pub const TRIGGER_AXES: [GamepadAxis; 2] = [
@@ -426,91 +406,6 @@ pub const TRIGGER_BUTTONS: [GamepadButton; 2] = [
     GamepadButton::GAMEPAD_BUTTON_LEFT_TRIGGER_2,
     GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_2,
 ];
-
-impl AxisEdgeTracker {
-    pub fn new() -> Self {
-        Self {
-            prev: [[0.0; 2]; MAX_GAMEPADS as usize],
-            triggers: [[0.0; 2]; MAX_GAMEPADS as usize],
-            trigger_live: [[false; 2]; MAX_GAMEPADS as usize],
-        }
-    }
-
-    /// Test-only tracker whose last-frame left stick on `pad` read
-    /// `(x, y)`.
-    #[cfg(test)]
-    pub fn with_left_stick(pad: i32, x: f32, y: f32) -> Self {
-        let mut t = Self::new();
-        t.prev[pad as usize] = [x, y];
-        t
-    }
-
-    /// Test-only tracker whose triggers on `pad` are live and read
-    /// `values` (`0..1`) last frame.
-    #[cfg(test)]
-    pub fn with_triggers(pad: i32, values: [f32; 2]) -> Self {
-        let mut t = Self::new();
-        t.triggers[pad as usize] = values;
-        t.trigger_live[pad as usize] = [true; 2];
-        t
-    }
-
-    /// Trigger `side` (0 = left, 1 = right) on `pad` has reported an
-    /// axis value, so its axis is trusted over its button.
-    pub fn trigger_live(&self, pad: i32, side: usize) -> bool {
-        self.trigger_live[pad as usize][side]
-    }
-
-    /// Trigger `side` on `pad` last frame, `0..1`.
-    pub fn trigger_was(&self, pad: i32, side: usize) -> f32 {
-        self.triggers[pad as usize][side]
-    }
-
-    fn axis_idx(axis: GamepadAxis) -> Option<usize> {
-        match axis {
-            GamepadAxis::GAMEPAD_AXIS_LEFT_X => Some(0),
-            GamepadAxis::GAMEPAD_AXIS_LEFT_Y => Some(1),
-            _ => None,
-        }
-    }
-
-    pub fn was_past(&self, pad: i32, axis: GamepadAxis, sign: i8) -> bool {
-        let Some(i) = Self::axis_idx(axis) else {
-            return false;
-        };
-        let v = self.prev[pad as usize][i];
-        crate::controller::axis_past(v, sign)
-    }
-
-    pub fn snapshot(&mut self, rl: &RaylibHandle) {
-        for pad in 0..MAX_GAMEPADS {
-            let idx = pad as usize;
-            if rl.is_gamepad_available(pad) {
-                self.prev[idx][0] =
-                    rl.get_gamepad_axis_movement(pad, GamepadAxis::GAMEPAD_AXIS_LEFT_X);
-                self.prev[idx][1] =
-                    rl.get_gamepad_axis_movement(pad, GamepadAxis::GAMEPAD_AXIS_LEFT_Y);
-                for side in 0..2 {
-                    let raw = rl.get_gamepad_axis_movement(pad, TRIGGER_AXES[side]);
-                    let live = self.trigger_live[idx][side] || raw != 0.0;
-                    let button = rl.is_gamepad_button_down(pad, TRIGGER_BUTTONS[side]);
-                    self.trigger_live[idx][side] = live;
-                    self.triggers[idx][side] = crate::controller::trigger_value(raw, button, live);
-                }
-            } else {
-                self.prev[idx] = [0.0; 2];
-                self.triggers[idx] = [0.0; 2];
-                self.trigger_live[idx] = [false; 2];
-            }
-        }
-    }
-}
-
-impl Default for AxisEdgeTracker {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 
 /// Family-aware label for a gamepad button. Used by the input tester
 /// and Pad Config so the same physical button renders as "A" on Xbox,
@@ -866,14 +761,16 @@ pub struct SampleConfig {
     pub pixel_perfect: bool,
 }
 
-/// State-side context for `InputState::sample`: the per-game override
-/// maps, the previous frame's axis snapshot, and the previous frame's
-/// source/pad so glyphs stay stable across idle frames.
+/// State-side context for `InputState::sample`: this frame's keys and
+/// pads as sampled once from raylib, the per-game override maps, last
+/// frame's analog history, and the previous frame's source/pad so glyphs
+/// stay stable across idle frames.
 #[derive(Copy, Clone)]
 pub struct SampleContext<'a> {
+    pub controls: &'a ControllerFrame,
     pub keymap: &'a Keymap,
     pub pad_map: &'a PadMap,
-    pub axes: &'a AxisEdgeTracker,
+    pub history: &'a controller::AnalogHistory,
     pub prior_source: InputSource,
     pub prior_pad: Option<i32>,
 }
@@ -922,39 +819,38 @@ pub struct InputState {
     /// the precomputed `mapping` so multi-pad setups label correctly.
     last_pad: Option<i32>,
     gamepad_family: GamepadFamily,
-    /// Left and right stick, `x, y` in `-1..1`, from
-    /// `controller::resolve_sticks`. Read by `input.stick(n)`.
-    sticks: [controller::Stick; 2],
-    /// Left and right trigger in `0..1`, from
-    /// `controller::resolve_triggers`. Read by `input.trigger(n)`.
-    triggers: [f32; 2],
+    /// Sticks and triggers from `controller::resolve_analog`, with the
+    /// touch overlay's fallback applied. Read by `input.stick(n)` and
+    /// `input.trigger(n)`.
+    analog: controller::Analog,
     /// Touch points by index, positions in game pixels. Filled by
     /// `set_touches` after `sample`.
     touches: TouchFrame<(i32, i32)>,
 }
 
 impl InputState {
-    /// Polls raylib once and rolls the result into a snapshot. Called
-    /// at the top of each frame, before user Lua runs. `prior_source`
-    /// and `prior_pad` carry forward when no bound input fired this
-    /// frame, so glyphs stay stable across idle moments.
+    /// Rolls this frame's keys and pads (`ctx.controls`, sampled once
+    /// by the session) and raylib's mouse into a snapshot. Called at the
+    /// top of each frame, before user Lua runs. `prior_source` and
+    /// `prior_pad` carry forward when no bound input fired this frame,
+    /// so glyphs stay stable across idle moments.
     pub fn sample(rl: &RaylibHandle, cfg: SampleConfig, ctx: SampleContext<'_>) -> Self {
         let SampleConfig { res, pixel_perfect } = cfg;
         let SampleContext {
+            controls,
             keymap,
             pad_map,
-            axes,
+            history,
             prior_source,
             prior_pad,
         } = ctx;
-        let frame = ControllerFrame::sample(rl);
-        let actions = controller::resolve(&frame, keymap, pad_map, axes);
+        let actions = controller::resolve(controls, keymap, pad_map, history);
         let m = rl.get_mouse_position();
         let sw = rl.get_screen_width();
         let sh = rl.get_screen_height();
         let (mx, my) = screen_to_game(m.x, m.y, sw, sh, res, pixel_perfect);
         let (last_source, fired_pad) =
-            controller::detect_source(&frame, keymap, pad_map, axes, prior_source);
+            controller::detect_source(controls, keymap, pad_map, history, prior_source);
         // Carry the slot forward when nothing fired so a stretch of
         // idle frames doesn't wipe the glyph identity.
         let last_pad = fired_pad.or(prior_pad);
@@ -962,26 +858,29 @@ impl InputState {
         // back to the active family before any pad has fired so glyphs
         // render reasonably on first frame.
         let gamepad_family = match last_pad {
-            Some(pad) => frame.pad_family(pad),
-            None => frame.active_family(),
+            Some(pad) => controls.pad_family(pad),
+            None => controls.active_family(),
         };
-        let sticks =
-            controller::resolve_sticks(&frame, last_source, last_pad, actions.actions_down);
-        let triggers =
-            controller::resolve_triggers(&frame, axes, last_source, last_pad, actions.actions_down);
+        let analog = controller::resolve_analog(
+            controls,
+            history,
+            last_source,
+            last_pad,
+            actions.actions_down,
+        );
         let mapping = mapping_table(keymap, pad_map, last_source, gamepad_family);
         let mut keys_held = 0u128;
         let mut keys_pressed = 0u128;
         let mut keys_released = 0u128;
         for (i, (_, key)) in KEY_TABLE.iter().enumerate() {
             let bit = 1u128 << i;
-            if frame.keys_down.contains(*key) {
+            if controls.keys_down.contains(*key) {
                 keys_held |= bit;
             }
-            if frame.keys_pressed.contains(*key) {
+            if controls.keys_pressed.contains(*key) {
                 keys_pressed |= bit;
             }
-            if frame.keys_released.contains(*key) {
+            if controls.keys_released.contains(*key) {
                 keys_released |= bit;
             }
         }
@@ -1009,8 +908,7 @@ impl InputState {
             last_source,
             last_pad,
             gamepad_family,
-            sticks,
-            triggers,
+            analog,
             touches: [None; MAX_TOUCHES],
         }
     }
@@ -1049,9 +947,8 @@ impl InputState {
         self.actions_down |= presses.held;
         self.actions_pressed |= presses.pressed;
         self.actions_released |= presses.released;
-        if self.last_source != InputSource::Gamepad {
-            self.sticks[0] = controller::direction_stick(self.actions_down);
-            self.triggers = controller::action_triggers(self.actions_down);
+        if let Some(fallback) = controller::action_analog(self.last_source, self.actions_down) {
+            self.analog = fallback;
         }
         self.clear_touches(presses.owned);
         if presses.owns_mouse {
@@ -1209,8 +1106,8 @@ impl InputState {
     /// for any other `n`.
     pub fn stick(&self, n: f64) -> Option<controller::Stick> {
         match n {
-            1.0 => Some(self.sticks[0]),
-            2.0 => Some(self.sticks[1]),
+            1.0 => Some(self.analog.sticks[0]),
+            2.0 => Some(self.analog.sticks[1]),
             _ => None,
         }
     }
@@ -1219,8 +1116,8 @@ impl InputState {
     /// other `n`.
     pub fn trigger(&self, n: f64) -> Option<f32> {
         match n {
-            1.0 => Some(self.triggers[0]),
-            2.0 => Some(self.triggers[1]),
+            1.0 => Some(self.analog.triggers[0]),
+            2.0 => Some(self.analog.triggers[1]),
             _ => None,
         }
     }
@@ -1229,7 +1126,10 @@ impl InputState {
     #[cfg(test)]
     pub fn with_triggers_for_test(triggers: [f32; 2]) -> Self {
         Self {
-            triggers,
+            analog: controller::Analog {
+                triggers,
+                ..controller::Analog::default()
+            },
             ..Self::default()
         }
     }
@@ -1238,7 +1138,10 @@ impl InputState {
     #[cfg(test)]
     pub fn with_sticks_for_test(sticks: [controller::Stick; 2]) -> Self {
         Self {
-            sticks,
+            analog: controller::Analog {
+                sticks,
+                ..controller::Analog::default()
+            },
             ..Self::default()
         }
     }

@@ -37,8 +37,8 @@ mod settings_menu;
 mod top;
 mod volume;
 
-use crate::controller::ControllerFrame;
-use crate::input::{ACTION_COUNT, AxisEdgeTracker, GamepadFamily};
+use crate::controller::{AnalogHistory, ControllerFrame};
+use crate::input::{ACTION_COUNT, GamepadFamily};
 use crate::keymap::{self, Keymap};
 use crate::pad_map::PadMap;
 use crate::palette;
@@ -162,18 +162,17 @@ impl PauseMenu {
         &mut self,
         rl: &mut RaylibHandle,
         frame: PauseFrame<'_>,
-        axes: &AxisEdgeTracker,
+        controls: &ControllerFrame,
+        history: &AnalogHistory,
         overlay: &OverlayPresses,
         dt: f32,
     ) -> Option<PauseAction> {
-        // One raylib read of the pads for every pause-menu input.
-        let pads = ControllerFrame::sample(rl);
         let device_inputs = read_inputs(
             rl,
-            &pads,
+            controls,
             frame.maps.keymap,
             frame.maps.pad_map,
-            axes,
+            history,
             self.open,
         );
         self.touch_last = touch_pressed_last(self.touch_last, &device_inputs, overlay);
@@ -181,10 +180,10 @@ impl PauseMenu {
 
         // Snapshot the held actions so `draw` doesn't need `rl`.
         self.tester_input = snapshot_tester(
-            &pads,
+            controls,
             frame.maps.keymap,
             frame.maps.pad_map,
-            axes,
+            history,
             overlay.held,
         );
 
@@ -214,8 +213,8 @@ impl PauseMenu {
         // undo is Backspace or a stick click (both reserved).
         let pc = if self.view == View::PadConfig {
             pad_config_inputs(
-                &pads,
-                axes,
+                controls,
+                history,
                 rl.is_key_pressed(KeyboardKey::KEY_DELETE),
                 rl.is_key_pressed(KeyboardKey::KEY_BACKSPACE),
             )
