@@ -4498,6 +4498,24 @@ mod tests {
     }
 
     #[test]
+    fn config_touch_buttons_accepts_the_new_actions() {
+        let (buttons, err) = touch_buttons_of(
+            "function _config() return { touch_buttons = { input.BTN4, input.L1, input.L2, \
+             input.R1, input.R2, input.SELECT } } end",
+        );
+        assert_eq!(
+            buttons,
+            input::action_bit(input::ACTION_BTN4)
+                | input::action_bit(input::ACTION_L1)
+                | input::action_bit(input::ACTION_L2)
+                | input::action_bit(input::ACTION_R1)
+                | input::action_bit(input::ACTION_R2)
+                | input::action_bit(input::ACTION_SELECT)
+        );
+        assert!(err.is_none(), "{err:?}");
+    }
+
+    #[test]
     fn config_touch_buttons_missing_or_empty_means_no_overlay() {
         let (missing, err) = touch_buttons_of("function _config() return {} end");
         assert_eq!(missing, 0);
@@ -4521,7 +4539,7 @@ mod tests {
 
     #[test]
     fn config_touch_buttons_reports_and_skips_a_bad_entry() {
-        for bad in ["0", "8", "1.5", "'BTN1'", "input.MOUSE_LEFT + 100"] {
+        for bad in ["0", "14", "1.5", "'BTN1'", "input.MOUSE_LEFT + 100"] {
             let (buttons, err) = touch_buttons_of(&format!(
                 "function _config() return {{ touch_buttons = {{ input.BTN1, {bad}, input.DOWN }} }} end"
             ));

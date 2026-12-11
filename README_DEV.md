@@ -492,8 +492,10 @@ Supported fields:
   browser slower than the cap runs at its own rate. Optional.
 - `touch_buttons` (default none): a list of input actions, e.g.
   `{ input.LEFT, input.RIGHT, input.BTN1 }`, to show as on-screen buttons for
-  touch players. Any of `LEFT`, `RIGHT`, `UP`, `DOWN`, `BTN1`, `BTN2` and `BTN3`;
-  the d-pad sits bottom-left and BTN1–3 bottom-right, sized from the window's
+  touch players. Any of the 13 input actions: the d-pad sits bottom-left, the
+  `BTN1`–`BTN4` face diamond bottom-right (`BTN1` south, `BTN2` east, `BTN3`
+  north, `BTN4` west), `L1`/`R1` in the top corners with `L2`/`R2` just inside
+  them, and `SELECT` left of the pause button, all sized from the window's
   short side. The overlay stays hidden until the first touch, then stays for
   the run (native desktop never shows it). A button press reads through
   `input.held` / `pressed` / `released` like a gamepad press. A finger that lands
