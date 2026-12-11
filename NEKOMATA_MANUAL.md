@@ -1677,8 +1677,10 @@ In dev mode, saving a `.lua` file (or anything under `data/`) triggers a live
 reload: the engine clears your modules, re-runs the main script and every
 `require`, and swaps in the new `_update` and `_draw`. `State` is kept and
 `_init` does not run again, so you can tweak code mid-play without losing your
-progress. Because every file re-runs from the top on each save, a few rules
-decide whether an edit lands cleanly.
+progress. A save that doesn't compile is ignored until you fix it: the game
+keeps running the previous code and the error shows on screen. Because every
+file re-runs from the top on each save, a few rules decide whether an edit
+lands cleanly.
 
 #### Mutable state goes in `State`
 
