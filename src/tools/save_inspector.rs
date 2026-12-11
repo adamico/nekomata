@@ -14,7 +14,7 @@
 //! reachable via DevTools, not from a native binary.
 //!
 //! No live polling: the file is re-read on first frame and whenever
-//! the user hits Refresh. We could mtime-poll like the sfx hot-reload
+//! the user hits Refresh. We could mtime-poll like the sfx live-reload
 //! path, but inspection is cheap and explicit feels better here.
 
 use super::{HINT_Y, PANEL_H, PANEL_W, PANEL_X, PANEL_Y};

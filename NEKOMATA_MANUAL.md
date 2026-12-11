@@ -1190,23 +1190,41 @@ bus (the pause-menu Music slider). Compile once, then play the returned handle.
 `examples/jumper.lua` is the worked example.
 
 ```lua
+local SONG = {
+  bass = "A2, -, A2, &, C3, -, E3, -",
+  lead = "A4, &, &, -, G4, &, E4, -",
+}
+local SONG_OPTS = {
+  bpm = 120,
+  loop = true,
+  patches = {
+    bass = { wave = synth.SQUARE, volume = 0.3, decay = 120 },
+    lead = { wave = synth.TRIANGLE, shape = synth.ADSR, volume = 0.2 },
+  },
+}
+
+-- A live reload or reset re-runs this file and stops every pattern, which
+-- leaves the old handle dead. This flag asks `_update` to start the song
+-- again, with any edits to the notes.
+SongStale = true
+
 function _init()
-  pattern.stop_all() -- drop the old pattern on live reload
-  State = {}
-  State.Song = pattern.compile({
-    bass = "A2, -, A2, &, C3, -, E3, -",
-    lead = "A4, &, &, -, G4, &, E4, -",
-  }, {
-    bpm = 120,
-    loop = true,
-    patches = {
-      bass = { wave = synth.SQUARE, volume = 0.3, decay = 120 },
-      lead = { wave = synth.TRIANGLE, shape = synth.ADSR, volume = 0.2 },
-    },
-  })
-  pattern.play(State.Song)
+  State = { music_on = true }
+end
+
+function _update(dt)
+  if SongStale and State.music_on then
+    if Song then pattern.stop(Song) end -- a no-op if the handle is dead
+    Song = pattern.compile(SONG, SONG_OPTS)
+    pattern.play(Song)
+    SongStale = false
+  end
 end
 ```
+
+The handle lives in a global outside `State` because it is only valid until the
+next live reload; `State` holds what the game decides (`music_on`), and the
+pattern is rebuilt from it when needed.
 
 - `pattern.compile(tracks, opts)` — compiles a pattern and returns an integer
   handle. Raises on a malformed step, so mistakes surface while developing
@@ -1224,8 +1242,8 @@ end
     `4`); `opts.loop` repeats forever (default `true`).
 - `pattern.play(handle)` — starts or resumes playback from the current step.
 - `pattern.stop(handle)` — stops one pattern and releases its voices.
-- `pattern.stop_all()` — stops every pattern. Call it at the top of `_init` so
-  a live reload doesn't leave the old pattern playing under the new one.
+- `pattern.stop_all()` — stops every pattern. Live reload and reset already
+  call it, so a pattern never plays on under its edited copy.
 - `pattern.step(handle)` — the current 0-based step, shared by every track.
   Safe to poll each frame to sync visuals to the beat; `0` when stopped.
 
@@ -1717,7 +1735,8 @@ file-scope `local Foo = require("foo")`, or a capitalized global
 When a module returns a table, a live reload keeps that same table and
 updates it in place: edited fields are copied in, removed ones are cleared, and
 its metatable is replaced. Objects already in `State` that were made with
-`setmetatable(obj, Enemy)` call the edited methods on the next frame.
+`setmetatable(obj, Enemy)` call the edited methods on the next frame, including
+objects spawned after an earlier reload.
 
 ```lua
 -- enemy.lua
@@ -1817,41 +1836,37 @@ for some examples.
 
 ### Reset
 
-Nekomata watches the running script file and re-executes it when you save. The new
-`_update` and `_draw` take effect on the next frame. Your current game state can
-be **preserved** across the reload so you can tweak logic mid-play without
-losing progress.
-
-- `_init()` is **not** called on a save-triggered live reload.
-
-Press **F5** (or **Ctrl+R** / **Cmd+R**) for a hard reset. The pause menu's
-**Reset Game** item does the same thing. Reset re-runs `_init()` so anything you
-build there starts from scratch, while leaving the rest of the session alone.
+Press **F5** (or **Ctrl+R** / **Cmd+R**) to reset the game; the pause menu's
+**Reset Game** item does the same. Where a live reload keeps your game state, a
+reset throws it all away without restarting the session: the engine builds a
+fresh Lua state, runs your main script and its `require`s from scratch, calls
+`_config`, and then calls `_init`.
 
 What a reset clears:
 
-- `State` and any other globals you assign in `_init`, since `_init` re-runs.
-- In-flight engine effects: `effect.flash`, `effect.screen_shake`,
-  `effect.hitstop`, `effect.slow_mo`. Cleared before `_init` runs so a fresh
-  game can register new ones.
-- `neko.menu_item` registrations from Lua. Re-register them inside `_init` if
-  you use them.
+- All Lua state: `State`, every other global, loaded modules and file-scope
+  locals. Nothing from the previous run survives, including the tables
+  [live reload keeps](#classes-live-in-their-own-module).
+- `neko.menu_item` registrations. Registrations at the top level of a file or in
+  `_init` run again and put them back.
+- In-flight engine effects (`effect.flash`, `effect.screen_shake`,
+  `effect.hitstop`, `effect.slow_mo`) and `neko.debug` rows.
+- Playing patterns and held synth voices.
+- The pause menu, which closes so the fresh run isn't paused behind it.
 
 What a reset leaves alone:
 
-- `neko.elapsed` keeps counting from session start. Track your own counter from
-  `_init` for a per-run timer.
-- Music and sfx currently playing. Stop them in `_init` if you want silence on
+- `neko.elapsed` keeps counting from session start. Track your own counter in
+  `State` for a per-run timer.
+- Music and sfx already playing. Stop them in `_init` if you want silence on
   reset.
-- On-disk state: save data, pause-menu volumes, fullscreen setting, and keyboard
-  / gamepad remaps.
-- Loaded assets (`sprites.png`, sfx, music).
-- Any Lua state outside `_init`. The VM itself is not torn down, so file-scope
-  locals and globals you assign elsewhere persist across reset unless `_init`
-  overwrites them.
+- On-disk state: save data, pause-menu volumes, the fullscreen setting, and
+  keyboard / gamepad remaps.
+- Loaded assets (`sprites.png`, images, sfx, music).
+- The window. Changes to the game size in `_config` apply on the next restart.
 
-You can also make use of `neko.IS_DEV` to set up your `State` on a reset to
-keep you within a given scene or setup you want to refine quickly.
+Use `neko.IS_DEV` in `_init` to set up `State` in the scene or situation you are
+refining, so each reset drops you straight back into it.
 
 ## Examples
 

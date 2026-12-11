@@ -584,9 +584,8 @@ function pattern.play(handle) end
 ---@param handle integer  a handle from `pattern.compile`
 function pattern.stop(handle) end
 
----Stops every sequence and releases all their voices. Call before
----recompiling in `_init` so a hot reload doesn't leave the old
----sequence doubling under the new one.
+---Stops every sequence and releases all their voices. Live reload and
+---reset already call it, and every handle is invalid afterwards.
 function pattern.stop_all() end
 
 ---Returns the current shared step index of a playing sequence (0-based,
@@ -962,7 +961,7 @@ function neko.load() end
 ---Reads a JSON file from the project's `data/` dir and returns it
 ---as a Lua table. `path` is forward-slash-separated and relative to
 ---`data/` (e.g. `"levels/01.json"`). Bundled by `nekomata export`, so
----the same call works in dev and shipped builds. Hot-reload-aware:
+---the same call works in dev and shipped builds. Live-reload-aware:
 ---editing any file under `data/` triggers a script reload, so
 ---top-level `local levels = neko.read_json("levels.json")` picks
 ---up new bytes without F5.

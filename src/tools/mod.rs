@@ -157,7 +157,7 @@ pub fn run(project_path: Option<&str>) -> crate::Result<()> {
         toast: None,
     };
 
-    // Track palette.png mtime so the ColorPalette tool hot-reloads
+    // Track palette.png mtime so the ColorPalette tool live-reloads
     // when the user edits / drops in / removes the file mid-session.
     let mut palette_mtime = vfs.as_ref().and_then(|v| v.palette_mtime());
 

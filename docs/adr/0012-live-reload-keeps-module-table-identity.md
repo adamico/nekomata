@@ -28,7 +28,17 @@ again during a live reload, the engine keeps the old table:
 - it removes the keys the new table no longer has;
 - it gives the old table the new table's metatable;
 - the old table stays the cached result of `require`, so every file that
-  requires the module gets the same table.
+  requires the module gets the same table;
+- it does the same merge into every table an earlier reload of the module
+  built (its retired incarnations), and remembers the new table as one.
+
+The last point matters because code inside a module refers to the table
+that run of the module built. After a reload, `Enemy.__index = Enemy` and
+`setmetatable({}, Enemy)` inside `Enemy.new` point at the new table, so an
+enemy spawned after the reload has that table as its metatable. Merging
+into every incarnation means that enemy, too, picks up the next edit. The
+incarnations are held in a weak-keyed set, so one that no object uses any
+more is collected.
 
 The merge is shallow: a nested table is replaced, not merged. A module
 that returns a non-table, or that switches from a table to something
@@ -36,8 +46,8 @@ else, is replaced as before. Built-in libraries and `package.preload`
 modules never go through the project searcher, so they are never
 touched. A **reset** builds a new Lua state and starts from scratch.
 
-The engine remembers the last table each module returned in the Lua
-registry. It wraps the module's loader in a small Lua function that does
+The engine remembers the last table each module returned, and the
+module's incarnations, in the Lua registry. It wraps the module's loader in a small Lua function that does
 the merge. The loader stays pure Lua, so errors never unwind through Rust
 frames (see `install_require` in `src/assets.rs`).
 
@@ -63,11 +73,18 @@ frames (see `install_require` in `src/assets.rs`).
 ## Consequences
 
 - Objects whose metatable is a module, or whose `__index` leads to one,
-  pick up edited methods on the next frame. A field removed from a
+  pick up edited methods on the next frame, whichever reload built that
+  metatable. A field removed from a
   module really disappears.
 - Identity is kept only for tables a module returns. Tables defined in
   the main script, or built inside a module but not returned, are new on
   each reload. The manual's rule is "classes live in their own module".
+- An object spawned after a reload has an incarnation, not the table
+  `require` returns, as its metatable, so `getmetatable(e) == Enemy`
+  is false for it until a reset. Its fields and methods are the same.
+- Each reload merges into every live incarnation, so its cost grows with
+  the number of reloads whose objects are still alive. Dev sessions are
+  short and classes are small.
 - Closures stored in `State` still go stale; the manual's "store a key"
   rule still applies.
 - Exported games have no live reload, so nothing changes for them.

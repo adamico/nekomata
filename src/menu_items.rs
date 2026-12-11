@@ -69,7 +69,7 @@ pub fn register_api(lua: &Lua, store: &MenuItemStore) -> LuaResult<()> {
         let label = label.to_string_lossy();
         if let Some(item) = items.iter_mut().find(|i| i.label == label) {
             let old = std::mem::replace(&mut item.callback, lua.create_registry_value(cb)?);
-            let _ = lua.remove_registry_value(old);
+            lua.remove_registry_value(old)?;
             return Ok(());
         }
         if items.len() >= MENU_ITEM_LIMIT {

@@ -15,6 +15,14 @@ use std::{
     rc::Rc,
 };
 
+/// A project `.lua` file's contents, with the chunk name `require` and
+/// the main script load would give it, so a compile error names the same
+/// chunk and line as a normal load.
+pub struct LuaSource {
+    pub bytes: Vec<u8>,
+    pub chunk_name: String,
+}
+
 pub trait VirtualFs {
     /// A name for the script used in Lua stack traces and error messages.
     fn script_name(&self) -> String;
@@ -114,16 +122,15 @@ pub trait VirtualFs {
     }
 
     /// Every executable `.lua` file under the project root whose mtime
-    /// is at or after `since` (all of them when `since` is None), as
-    /// `(bytes, chunk_name)` with the chunk name `require` and the main
-    /// script load would give it. **Live reload** compiles these before
-    /// running anything. Empty on backends without mtimes (bundles).
-    fn lua_files_changed_since(&self, _since: Option<SystemTime>) -> Vec<(Vec<u8>, String)> {
+    /// is at or after `since` (all of them when `since` is None).
+    /// **Live reload** compiles these before running anything. Empty on
+    /// backends without mtimes (bundles).
+    fn lua_files_changed_since(&self, _since: Option<SystemTime>) -> Vec<LuaSource> {
         Vec::new()
     }
 
     /// Newest mtime across every file under the project's `data/` dir.
-    /// Backs hot reload for `neko.read_json` / `neko.read_text`:
+    /// Backs live reload for `neko.read_json` / `neko.read_text`:
     /// editing any data file pokes the same script-reload path as
     /// editing a `.lua` file, so top-level `read_*` calls re-execute
     /// with the new bytes. `BundleBacked` returns None.
@@ -342,19 +349,25 @@ pub(crate) fn for_each_data_file<F: FnMut(&std::fs::DirEntry, &str)>(dir: &Path,
     }
 }
 
-/// Newest mtime across reload-relevant `.lua` files under `root`. The
-/// `meta/nekomata.lua` LSP stub `nekomata init` ships is excluded so editing
-/// it doesn't trigger a no-op reload (it's never executable per
-/// `is_meta_chunk`). Skip is name-specific, not directory-wide.
+/// Whether `rel` (relative to the project root) is the
+/// `meta/nekomata.lua` LSP stub `nekomata init` ships. **Live reload**
+/// ignores it, so editing it doesn't trigger a no-op reload (it's never
+/// executable per `is_meta_chunk`). Name-specific, not directory-wide.
+#[cfg(not(android))]
+fn is_nekomata_meta_stub(rel: &Path) -> bool {
+    rel == Path::new("meta").join("nekomata.lua")
+}
+
+/// Newest mtime across reload-relevant `.lua` files under `root`,
+/// skipping the meta stub (`is_nekomata_meta_stub`).
 #[cfg(not(android))]
 fn freshest_lua_mtime_under(root: &Path) -> Option<SystemTime> {
-    let nekomata_meta_stub = Path::new("meta").join("nekomata.lua");
     let mut newest: Option<SystemTime> = None;
     for_each_lua_file(root, |entry| {
-        let p = entry.path();
-        if p.strip_prefix(root)
-            .map(|rel| rel == nekomata_meta_stub)
-            .unwrap_or(false)
+        if entry
+            .path()
+            .strip_prefix(root)
+            .is_ok_and(is_nekomata_meta_stub)
         {
             return;
         }
@@ -695,15 +708,14 @@ impl VirtualFs for FsBacked {
         freshest_lua_mtime_under(&self.root)
     }
 
-    fn lua_files_changed_since(&self, since: Option<SystemTime>) -> Vec<(Vec<u8>, String)> {
-        let nekomata_meta_stub = Path::new("meta").join("nekomata.lua");
+    fn lua_files_changed_since(&self, since: Option<SystemTime>) -> Vec<LuaSource> {
         let mut changed = Vec::new();
         for_each_lua_file(&self.root, |entry| {
             let path = entry.path();
             let Ok(rel) = path.strip_prefix(&self.root) else {
                 return;
             };
-            if rel == nekomata_meta_stub {
+            if is_nekomata_meta_stub(rel) {
                 return;
             }
             let Ok(t) = entry.metadata().and_then(|m| m.modified()) else {
@@ -725,7 +737,10 @@ impl VirtualFs for FsBacked {
                 .map(|c| c.as_os_str().to_string_lossy())
                 .collect();
             let chunk_name = self.root.join(rel.join("/"));
-            changed.push((bytes, chunk_name.to_string_lossy().into_owned()));
+            changed.push(LuaSource {
+                bytes,
+                chunk_name: chunk_name.to_string_lossy().into_owned(),
+            });
         });
         changed
     }
@@ -1403,7 +1418,7 @@ mod tests {
             .expect("data/ files present, baseline mtime should exist");
 
         // Bump the nested level's mtime; the freshest mtime must move
-        // forward, otherwise hot reload of a nested data file silently
+        // forward, otherwise live reload of a nested data file silently
         // no-ops.
         let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
         std::fs::OpenOptions::new()
@@ -1445,7 +1460,7 @@ mod tests {
             vfs.read_file("data/levels/01.json").as_deref(),
             Some(b"[1,2,3]".as_slice())
         );
-        // BundleBacked has no mtimes, so hot reload no-ops in shipped builds.
+        // BundleBacked has no mtimes, so live reload no-ops in shipped builds.
         assert!(vfs.freshest_data_mtime().is_none());
     }
 

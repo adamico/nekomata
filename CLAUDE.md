@@ -92,7 +92,7 @@ is no crate-wide allow; check the web and Android builds for warnings).
 
 ## Lua conventions (for engine API, examples, and templates)
 
-- 2-space indent. `snake_case` locals/functions/fields.
+- 2-space indent. `snake_case` locals/functions/fields, except module/class tables, which are `Capitalized` even as locals (`local Enemy = {}`, `local Player = require("player")`).
 - `SCREAMING_SNAKE_CASE` for file-scope constants and the engine's `gfx.COLOR_*` table.
 - Engine API tables are lowercase (`gfx`, `input`, `sfx`, `music`, `neko`) — declared in `meta/nekomata.lua` so the LSP treats them as predefined.
 - **Cross-frame globals are `Capitalized`.** The canonical game-state container is `State = { ... }` set **only inside `_init`** — because live reload re-execs the chunk every save, a `local State` at module scope would be obliterated on each edit. Module imports kept across reloads (`Player = require("player")`) are likewise capitalized.
