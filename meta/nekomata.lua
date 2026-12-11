@@ -584,9 +584,8 @@ function pattern.play(handle) end
 ---@param handle integer  a handle from `pattern.compile`
 function pattern.stop(handle) end
 
----Stops every sequence and releases all their voices. Call before
----recompiling in `_init` so a hot reload doesn't leave the old
----sequence doubling under the new one.
+---Stops every sequence and releases all their voices. Live reload and
+---reset already call it, and every handle is invalid afterwards.
 function pattern.stop_all() end
 
 ---Returns the current shared step index of a playing sequence (0-based,

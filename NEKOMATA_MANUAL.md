@@ -1190,23 +1190,41 @@ bus (the pause-menu Music slider). Compile once, then play the returned handle.
 `examples/jumper.lua` is the worked example.
 
 ```lua
+local SONG = {
+  bass = "A2, -, A2, &, C3, -, E3, -",
+  lead = "A4, &, &, -, G4, &, E4, -",
+}
+local SONG_OPTS = {
+  bpm = 120,
+  loop = true,
+  patches = {
+    bass = { wave = synth.SQUARE, volume = 0.3, decay = 120 },
+    lead = { wave = synth.TRIANGLE, shape = synth.ADSR, volume = 0.2 },
+  },
+}
+
+-- A live reload or reset re-runs this file and stops every pattern, which
+-- leaves the old handle dead. This flag asks `_update` to start the song
+-- again, with any edits to the notes.
+SongStale = true
+
 function _init()
-  pattern.stop_all() -- drop the old pattern on live reload
-  State = {}
-  State.Song = pattern.compile({
-    bass = "A2, -, A2, &, C3, -, E3, -",
-    lead = "A4, &, &, -, G4, &, E4, -",
-  }, {
-    bpm = 120,
-    loop = true,
-    patches = {
-      bass = { wave = synth.SQUARE, volume = 0.3, decay = 120 },
-      lead = { wave = synth.TRIANGLE, shape = synth.ADSR, volume = 0.2 },
-    },
-  })
-  pattern.play(State.Song)
+  State = { music_on = true }
+end
+
+function _update(dt)
+  if SongStale and State.music_on then
+    if Song then pattern.stop(Song) end -- a no-op if the handle is dead
+    Song = pattern.compile(SONG, SONG_OPTS)
+    pattern.play(Song)
+    SongStale = false
+  end
 end
 ```
+
+The handle lives in a global outside `State` because it is only valid until the
+next live reload; `State` holds what the game decides (`music_on`), and the
+pattern is rebuilt from it when needed.
 
 - `pattern.compile(tracks, opts)` — compiles a pattern and returns an integer
   handle. Raises on a malformed step, so mistakes surface while developing
@@ -1224,8 +1242,8 @@ end
     `4`); `opts.loop` repeats forever (default `true`).
 - `pattern.play(handle)` — starts or resumes playback from the current step.
 - `pattern.stop(handle)` — stops one pattern and releases its voices.
-- `pattern.stop_all()` — stops every pattern. Call it at the top of `_init` so
-  a live reload doesn't leave the old pattern playing under the new one.
+- `pattern.stop_all()` — stops every pattern. Live reload and reset already
+  call it, so a pattern never plays on under its edited copy.
 - `pattern.step(handle)` — the current 0-based step, shared by every track.
   Safe to poll each frame to sync visuals to the beat; `0` when stopped.
 
