@@ -117,6 +117,17 @@ build-web-release:
     cargo run --release --quiet -- export examples/snake --target bundle -o target/web/game.neko
 
 [doc("""
+Web smoke test: build the release wasm runtime, then load it in headless
+Chromium, Firefox and WebKit with a game that plays a sound on its first
+frame. Fails if the wasm aborts, the AudioContext doesn't reach `running`,
+or no audio signal arrives. Needs node; installs Playwright and its
+browsers under tests/web-smoke/ on first run. Extra args go to Playwright.
+Example: `just web-smoke --project firefox`. See DEVELOPING.md.
+""")]
+web-smoke *args: build-web-release
+    scripts/web_smoke_test.sh {{ args }}
+
+[doc("""
 Build the web runtime (via build-web) and bundle the named example into
 target/web/game.neko. The runtime is rebuilt first so a Rust change can't
 leave a stale wasm running an old API; the cargo build no-ops when nothing
