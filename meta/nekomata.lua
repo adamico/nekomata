@@ -42,8 +42,9 @@ function gfx.clear(color) end
 ---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
 function gfx.text(text, x, y, color, alpha) end
 
----Extended `text`: scale, rotation, and alpha. Rotation pivots around
----the center of the text's unrotated bounding box; (x, y) stays the
+---Extended `text`: scale, rotation, alpha and letter spacing. Rotation
+---pivots around the center of the text's unrotated, spaced bounding
+---box; (x, y) stays the
 ---top-left at `rotation = 0`. Integer scale values render crisp
 ---(monogram is a bitmap font with POINT filter); fractional values
 ---blur, so use integers unless you specifically want a smooth tween.
@@ -54,7 +55,8 @@ function gfx.text(text, x, y, color, alpha) end
 ---@param rotation number   rotation in radians; use `math.rad(deg)` for literal-degree values, `0` for none
 ---@param color    integer  a gfx.COLOR_* constant
 ---@param alpha    number   opacity in `0..1`; `1.0` is opaque
-function gfx.text_ex(text, x, y, scale, rotation, color, alpha) end
+---@param spacing  number   letter spacing in font pixels, added after each glyph and multiplied by `scale`; `0` for none, negative tightens. Integers stay crisp
+function gfx.text_ex(text, x, y, scale, rotation, color, alpha, spacing) end
 
 
 ---Draws a rectangle outline.
@@ -869,14 +871,17 @@ function input.mouse_visible() end
 ---@field elapsed     number   wall-clock seconds since session start; updated once per frame before _update
 neko = {}
 
----Measures `text` in the bundled font and returns its rendered size
----in pixels. Returns two values: `width, height`. Available from any
+---Measures `text` in the game's font and returns its rendered size
+---in pixels, exactly as `gfx.text_ex` draws it at `scale` and
+---`spacing`. Returns two values: `width, height`. Available from any
 ---callback (`_init`, `_update`, `_draw`) — useful for pre-computing
 ---layout once in `_init` and reusing the result every frame.
----@param text string  string to measure
+---@param text     string   string to measure
+---@param scale?   number   font-size multiplier, as in `gfx.text_ex`; defaults to `1`
+---@param spacing? number   letter spacing in font pixels, as in `gfx.text_ex`; defaults to `0`
 ---@return integer width   pixel width
----@return integer height  pixel height (equals the font's line height)
-function neko.measure_text(text) end
+---@return integer height  pixel height (the font's line height times `scale`)
+function neko.measure_text(text, scale, spacing) end
 
 ---Pretty-prints any Lua value to a string. Tables are recursed with
 ---sorted keys; arrays render in order; cycles render as `<cycle>`;
@@ -1003,6 +1008,7 @@ function neko.debug.get(key) end
 ---@field pause_menu? boolean  true (default) = engine handles Esc/P/Enter/Start to open the built-in pause overlay; false = those keys flow through to user code so games can roll their own menu. With it off you also give up keyboard remap UI, the Input Tester, and gamepad-driven menu nav. `neko.menu_item` registrations no longer render. Suitable for keyboard-driven prototypes.
 ---@field initial_fullscreen? boolean  false (default) = launch windowed; true = launch fullscreen on a player's first run. Only the default: once the player toggles fullscreen, their saved choice wins.
 ---@field pause_on_focus_lost? boolean  true (default) = `_update` stops while the window is unfocused, resuming on refocus; `_draw` keeps running and audio keeps playing. false = keep updating in the background (e.g. idle games). Either way the gamepad is ignored while unfocused.
+---@field max_fps? integer  the frame cap: the most frames per second the game runs, a positive whole number (default 60). No uncapped value. `dt` stays the real frame time, so game speed doesn't depend on it. Applied on desktop and Android; web runs at the browser's refresh rate until a later release
 ---@field touch_buttons? integer[]  input actions (`input.LEFT` … `input.BTN3`) to show as on-screen touch buttons: a d-pad bottom-left and BTN1–3 bottom-right, appearing on the first touch and pressing actions like a gamepad. A finger that lands on a button is absent from `input.touch` and the mouse. An image named `touch_<ACTION>` (e.g. `touch_BTN1`) replaces that button's default look, stretched to fit. With the pause menu on, a pause button sits top-centre and opens it like Esc (skin: `touch_PAUSE`); the overlay d-pad and BTN1/BTN2 navigate the menu. Missing or empty = no overlay
 ---@field android_version_code? integer  Android only: the APK's version code, a whole number from 1 to 2100000000 that must go up with every release so Android installs it as an update (default 1)
 ---@field android_version_name? string  Android only: the version players see, e.g. "1.2.0" (default "1.0")
@@ -1191,6 +1197,60 @@ function util.midi_to_freq(midi) end
 ---@param name string  a note name like `"A3"`, or `"-"` for a rest
 ---@return number freq  frequency in Hz, or 0 for a rest
 function util.note(name) end
+
+---Easing curves. Each takes progress `t` in `[0, 1]` and returns the
+---eased progress, mapping 0 to 0 and 1 to 1 exactly, so a tween lands
+---on both ends: `util.lerp(a, b, util.ease.sine_in_out(t))`. `_in`
+---starts slow, `_out` ends slow, `_in_out` does both and passes 0.5 at
+---the halfway point. A plain table: add or override curves by
+---assigning to it.
+---@class Nekomata.Ease
+util.ease = {}
+
+---Sine ease-in: starts slow, ends fast.
+---@param t number  progress in `[0, 1]`
+---@return number
+function util.ease.sine_in(t) end
+
+---Sine ease-out: starts fast, ends slow.
+---@param t number  progress in `[0, 1]`
+---@return number
+function util.ease.sine_out(t) end
+
+---Sine ease-in-out: slow at both ends, 0.5 at `t = 0.5`.
+---@param t number  progress in `[0, 1]`
+---@return number
+function util.ease.sine_in_out(t) end
+
+---Circular ease-in: sharper than sine, starts very slow.
+---@param t number  progress in `[0, 1]`
+---@return number
+function util.ease.circ_in(t) end
+
+---Circular ease-out: sharper than sine, ends very slow.
+---@param t number  progress in `[0, 1]`
+---@return number
+function util.ease.circ_out(t) end
+
+---Circular ease-in-out: slow at both ends, 0.5 at `t = 0.5`.
+---@param t number  progress in `[0, 1]`
+---@return number
+function util.ease.circ_in_out(t) end
+
+---Exponential ease-in: barely moves, then rushes to the end.
+---@param t number  progress in `[0, 1]`
+---@return number
+function util.ease.expo_in(t) end
+
+---Exponential ease-out: rushes off the start, then settles.
+---@param t number  progress in `[0, 1]`
+---@return number
+function util.ease.expo_out(t) end
+
+---Exponential ease-in-out: the sharpest `_in_out`, 0.5 at `t = 0.5`.
+---@param t number  progress in `[0, 1]`
+---@return number
+function util.ease.expo_in_out(t) end
 
 ---Engine-level juice primitives: hitstop, screen shake, flash, and
 ---slow-motion. Each call sets per-session state that decays once per

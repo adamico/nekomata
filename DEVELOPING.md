@@ -785,7 +785,9 @@ can be read after the fact:
 
 - a Rust panic writes `panic: <message and location>`;
 - a native crash (SIGSEGV, SIGABRT, SIGBUS, SIGFPE, SIGILL) appends
-  `nekomata crash: signal <n> <NAME>`, then passes the signal on to the
+  `nekomata crash: signal <n> <NAME> pc=0x… fault=0x…`, with the program
+  counter and, for a memory or instruction fault, the faulting address
+  (an abort has no `fault=`). It then passes the signal on to the
   handler that was there before (debuggerd's), so the tombstone, the crash
   dump in logcat and the system's "keeps stopping" dialog still happen. A
   panic is followed by its abort line;

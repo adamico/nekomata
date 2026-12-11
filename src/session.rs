@@ -315,28 +315,42 @@ pub(crate) fn load_palette_from_vfs(vfs: &dyn VirtualFs) {
     }
 }
 
-/// Installs `neko.measure_text(text)` once at session creation. The
+/// Installs `neko.measure_text(text, scale?, spacing?)` once at
+/// session creation. `scale` defaults to 1 and `spacing` (the **letter
+/// spacing**) to 0; it measures exactly what `gfx.text_ex` draws. The
 /// closure captures a `&'static Font` so it's not tied to a per-frame
 /// `lua.scope`; user Lua can call it from `_init` for layout-time
 /// pre-measurement, or from `_update` / `_draw` for dynamic strings.
 /// Returns two values: width and height in pixels.
 fn register_nekomata_measure_text(lua: &Lua, font: &'static Font) -> LuaResult<()> {
     let neko: LuaTable = lua.globals().get("neko")?;
-    let measure = lua.create_function(move |_, s: LuaString| {
-        // `LuaString` + `to_string_lossy` instead of `s: String`: a
-        // Lua string containing non-UTF-8 bytes (e.g. `string.char(200)`)
-        // would otherwise fail mlua's FromLua conversion at the FFI
-        // boundary, and that Err path crashes on Windows MSVC
-        // (longjmp through Rust frames) like the wrap helper guards
-        // against. Replacement chars render visibly so the issue is
-        // discoverable rather than silent.
-        let s = s.to_string_lossy();
-        let m = font.measure_text(&s, font.base_size() as f32, 0.0);
-        Ok((m.x as i32, m.y as i32))
-    })?;
+    let measure = lua.create_function(
+        move |_, (s, scale, spacing): (LuaString, Option<f32>, Option<f32>)| {
+            // `LuaString` + `to_string_lossy` instead of `s: String`: a
+            // Lua string containing non-UTF-8 bytes (e.g. `string.char(200)`)
+            // would otherwise fail mlua's FromLua conversion at the FFI
+            // boundary, and that Err path crashes on Windows MSVC
+            // (longjmp through Rust frames) like the wrap helper guards
+            // against. Replacement chars render visibly so the issue is
+            // discoverable rather than silent.
+            let s = s.to_string_lossy();
+            let size = crate::font::text_size(
+                font.base_size(),
+                scale.unwrap_or(1.0),
+                spacing.unwrap_or(0.0),
+            );
+            let m = font.measure_text(&s, size.font_size, size.spacing);
+            Ok((m.x as i32, m.y as i32))
+        },
+    )?;
     neko.set(
         "measure_text",
-        wrap(lua, measure, "neko.measure_text", &["string"])?,
+        wrap(
+            lua,
+            measure,
+            "neko.measure_text",
+            &["string", "number?", "number?"],
+        )?,
     )?;
     Ok(())
 }
@@ -1964,16 +1978,21 @@ impl Boot {
             }
         }
 
+        // The **frame cap** (`_config().max_fps`). Desktop and Android
+        // pace through raylib's target FPS, so a 120 Hz phone panel runs
+        // at the cap rather than at the panel's rate. `dt` stays the
+        // real frame time, so game speed doesn't depend on the cap.
+        //
         // On web, the browser drives the frame rate through
         // `emscripten_set_main_loop_arg` at requestAnimationFrame rate
-        // (60 Hz on most monitors). Don't call `set_target_fps`: raylib's
-        // implementation uses `emscripten_sleep` for the pacing wait,
-        // which would park the wasm inside the frame callback (the same
-        // trap as `WindowShouldClose`; see `frame`). ASYNCIFY is linked
-        // only for miniaudio's one-time WebAudio init, not for per-frame
-        // pacing.
-        #[cfg(desktop)]
-        rl.set_target_fps(60);
+        // and the cap isn't applied yet. Don't call `set_target_fps`:
+        // raylib's implementation uses `emscripten_sleep` for the pacing
+        // wait, which would park the wasm inside the frame callback (the
+        // same trap as `WindowShouldClose`; see `frame`). ASYNCIFY is
+        // linked only for miniaudio's one-time WebAudio init, not for
+        // per-frame pacing.
+        #[cfg(not(web))]
+        rl.set_target_fps(config.max_fps);
         // Don't let resizing shrink the window below the game's native
         // resolution: smaller than that and `pixel_perfect` falls below 1×.
         #[cfg(desktop)]
@@ -2958,7 +2977,7 @@ impl Session {
                     )?;
                     let text_ex = scope.create_function(
                         |_,
-                         (s, x, y, scale, rotation, c, alpha): (
+                         (s, x, y, scale, rotation, c, alpha, spacing): (
                             LuaValue,
                             f32,
                             f32,
@@ -2966,16 +2985,18 @@ impl Session {
                             f32,
                             i32,
                             f32,
+                            f32,
                         )| {
                             let s = crate::api::text_arg(&s);
-                            let base = font_ref.base_size() as f32;
-                            let font_size = base * scale;
+                            let size =
+                                crate::font::text_size(font_ref.base_size(), scale, spacing);
                             // Bounds drive the pivot. We center rotation
-                            // on the text's unrotated bounding box, so
+                            // on the text's unrotated, spaced bounding box, so
                             // shift `position` by half-bounds and pass
                             // `origin = half-bounds`. At rotation = 0
                             // this lands the text's top-left at (x, y).
-                            let bounds = font_ref.measure_text(&s, font_size, 0.0);
+                            let bounds =
+                                font_ref.measure_text(&s, size.font_size, size.spacing);
                             let half = Vector2::new(bounds.x / 2.0, bounds.y / 2.0);
                             let position = Vector2::new(x.round() + half.x, y.round() + half.y);
                             d_rt_cell.borrow_mut().draw_text_pro(
@@ -2984,8 +3005,8 @@ impl Session {
                                 position,
                                 half,
                                 rotation.to_degrees(),
-                                font_size,
-                                0.0,
+                                size.font_size,
+                                size.spacing,
                                 tinted(c, alpha),
                             );
                             Ok(())
@@ -4490,6 +4511,68 @@ mod tests {
             None,
             None,
         )))
+    }
+
+    /// A game measuring "hello" in the engine font (monogram: 6 px
+    /// advance per glyph, 12 px line height), from `_init`.
+    fn measure_hello(call: &str) -> (i32, i32) {
+        let vfs = project(&[("main.lua", &format!("function _init() W, H = {call} end"))]);
+        let game = build_game(&vfs, false, |c: &Config| {
+            let mut link = headless_link(c)?;
+            link.user_font = Some(crate::font::bundled_for_measuring());
+            Ok(link)
+        })
+        .unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        game.lua.load("return W, H").eval().unwrap()
+    }
+
+    #[test]
+    fn measure_text_without_scale_or_spacing_measures_the_plain_text() {
+        assert_eq!(measure_hello(r#"neko.measure_text("hello")"#), (30, 12));
+        assert_eq!(
+            measure_hello(r#"neko.measure_text("hello", 1, 0)"#),
+            (30, 12)
+        );
+    }
+
+    #[test]
+    fn measure_text_measures_scaled_and_spaced_text_as_drawn() {
+        // 5 glyphs, 4 gaps: the spacing (in font pixels) scales with the text.
+        assert_eq!(measure_hello(r#"neko.measure_text("hello", 2)"#), (60, 24));
+        assert_eq!(
+            measure_hello(r#"neko.measure_text("hello", 1, 2)"#),
+            (38, 12)
+        );
+        assert_eq!(
+            measure_hello(r#"neko.measure_text("hello", 2, 2)"#),
+            (76, 24)
+        );
+        assert_eq!(
+            measure_hello(r#"neko.measure_text("hello", 1, -1)"#),
+            (26, 12)
+        );
+    }
+
+    #[test]
+    fn measure_text_rejects_a_non_number_scale() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"function _init() neko.measure_text("hello", "big") end"#,
+        )]);
+        let game = build_game(&vfs, false, |c: &Config| {
+            let mut link = headless_link(c)?;
+            link.user_font = Some(crate::font::bundled_for_measuring());
+            Ok(link)
+        });
+        let err = match game {
+            Ok(g) => g.last_error.expect("a string scale must error"),
+            Err(e) => e.to_string(),
+        };
+        assert!(
+            err.contains("neko.measure_text") && err.contains("argument #2"),
+            "{err}"
+        );
     }
 
     #[test]
