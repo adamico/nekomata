@@ -1256,6 +1256,9 @@ struct GameLua {
 /// calls for, registers every remaining engine API against them, and
 /// calls `_init`.
 ///
+/// `neko.menu_item` and the data readers are registered before the
+/// script loads, so the chunk's top level can call them.
+///
 /// `link` runs between `_config` and `_init`. The session uses it to open
 /// the window sized from the config; it must also have seeded anything
 /// `_init` reads (input snapshot, loaded music).
@@ -1298,6 +1301,13 @@ fn build_game(
     register_data_api(&lua, vfs.clone()).map_err(|e| {
         crate::Error::Cli(format!("registering neko.read_json / neko.read_text: {e}"))
     })?;
+    // `neko.menu_item` must work at the chunk's top level too, where a
+    // live reload re-runs it, but the link's store only exists once
+    // `_config` is read. Register against a staging store until then,
+    // and move what it holds into the link's store once the link is up.
+    let staged_menu_items = crate::menu_items::new_store();
+    crate::menu_items::register_api(&lua, &staged_menu_items)
+        .map_err(|e| crate::Error::Cli(format!("registering neko.menu_item: {e}")))?;
 
     let mut last_error: Option<String> = None;
     record_err(
@@ -1309,6 +1319,9 @@ fn build_game(
 
     let link = link(&config)?;
     link.images.borrow_mut().rescan(vfs);
+    link.menu_items
+        .borrow_mut()
+        .append(&mut staged_menu_items.borrow_mut());
     register_engine_apis(&lua, &link, &config)?;
 
     if let Ok(init) = lua.globals().get::<LuaFunction>("_init") {
@@ -5809,6 +5822,30 @@ mod tests {
                     .unwrap();
                 assert!(speeds.iter().all(|&s| s == n), "reload {n}: {speeds:?}");
             }
+        }
+
+        #[test]
+        fn a_top_level_menu_item_registers_on_first_load_and_once_after_a_reload() {
+            let main = r#"neko.menu_item("Mute", function() Picked = "old" end)"#;
+            let (dir, vfs) = disk_project(&[("main.lua", main)]);
+            let (game, mut callbacks) = start(&vfs);
+            assert_eq!(
+                crate::menu_items::snapshot_labels(&game.link.menu_items),
+                vec!["Mute"]
+            );
+            let since = vfs.freshest_lua_mtime();
+
+            save(&dir, "main.lua", &main.replace("old", "new"));
+            let outcome = reload_script(&game.lua, vfs.as_ref(), since, &mut callbacks);
+
+            assert_eq!(outcome, ScriptReload::Reloaded);
+            assert_eq!(
+                crate::menu_items::snapshot_labels(&game.link.menu_items),
+                vec!["Mute"]
+            );
+            choose_menu_item(&game, 0);
+            let picked: String = game.lua.load("return Picked").eval().unwrap();
+            assert_eq!(picked, "new");
         }
 
         #[test]
