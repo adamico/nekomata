@@ -90,6 +90,13 @@ fn parse(value: &serde_json::Value) -> Keymap {
 /// web routes through the shared localStorage shim under
 /// `neko.keymap.<game_id>`.
 pub fn write(game_id: &GameId, keymap: &Keymap) -> std::io::Result<()> {
+    let body = serde_json::to_string_pretty(&to_json(keymap))
+        .map_err(|e| std::io::Error::other(format!("serialize keymap: {e}")))?;
+    write_blob(game_id, &body)
+}
+
+/// The saved form: `{ "overrides": { "<ACTION>": "<key label>" } }`.
+fn to_json(keymap: &Keymap) -> serde_json::Value {
     let mut overrides = serde_json::Map::new();
     for (i, slot) in keymap.overrides.iter().enumerate() {
         if let Some(key) = slot
@@ -101,10 +108,7 @@ pub fn write(game_id: &GameId, keymap: &Keymap) -> std::io::Result<()> {
             );
         }
     }
-    let json = serde_json::json!({ "overrides": overrides });
-    let body = serde_json::to_string_pretty(&json)
-        .map_err(|e| std::io::Error::other(format!("serialize keymap: {e}")))?;
-    write_blob(game_id, &body)
+    serde_json::json!({ "overrides": overrides })
 }
 
 #[cfg(not(web))]
@@ -351,6 +355,27 @@ mod tests {
         );
         for action in 8..=13 {
             assert_eq!(k.override_for(action), None, "action {action}");
+        }
+    }
+
+    #[test]
+    fn every_action_round_trips_through_the_saved_file() {
+        use KeyboardKey::*;
+        let keys = [
+            KEY_H, KEY_L, KEY_K, KEY_J, KEY_U, KEY_I, KEY_O, KEY_P, KEY_Q, KEY_ONE, KEY_E,
+            KEY_THREE, KEY_SPACE,
+        ];
+        let mut k = Keymap::default();
+        for (i, key) in keys.iter().enumerate() {
+            k.overrides[i] = Some(*key);
+        }
+        let json = to_json(&k);
+        assert_eq!(json["overrides"]["SELECT"], "Space");
+        assert_eq!(json["overrides"]["L2"], "1");
+        let back = parse(&json);
+        assert_eq!(back, k);
+        for (action, key) in (1..=13u32).zip(keys) {
+            assert_eq!(back.override_for(action), Some(key), "action {action}");
         }
     }
 

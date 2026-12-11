@@ -10,11 +10,10 @@
 //! the integration tests in `pause.rs` cheap to write — they
 //! construct these structs directly without any raylib handle.
 
-use super::ACTION_COUNT;
 use crate::controller::{self, ControllerFrame};
 use crate::input::{
-    ACTION_BTN1, ACTION_BTN2, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP, AxisEdgeTracker,
-    action_bit, polled_gamepad_slots,
+    ACTION_BTN1, ACTION_BTN2, ACTION_COUNT, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
+    AxisEdgeTracker, action_bit, polled_gamepad_slots,
 };
 use crate::keymap::Keymap;
 use crate::pad_map::{self, PadMap};
@@ -94,9 +93,8 @@ pub(super) struct KeyConfigInputs {
 
 /// Raw gamepad state for the Pad Config capture/undo gestures. Mirror
 /// of `KeyConfigInputs`. `delete` / `backspace` are read off the
-/// keyboard for parity with Key Config so a player who already has
-/// hands on the keyboard doesn't need to look up a gamepad combo, and
-/// gamepad-only players can use Select for undo.
+/// keyboard: every bindable pad button is a capture, and gamepad
+/// Start resets (see `PauseMenu::update_with`).
 #[derive(Default, Clone, Copy)]
 pub(super) struct PadConfigInputs {
     pub captured_button: Option<GamepadButton>,
@@ -201,11 +199,9 @@ pub(super) fn snapshot_tester(
 }
 
 /// Returns the first bindable gamepad button pressed this frame on any
-/// connected pad, or `None`. "Bindable" = the set listed in
-/// `pad_map::BINDABLE_BUTTONS`: 4 right-side face buttons + 4
-/// shoulder/trigger positions. Dpad / Select / Start / Home / stick
-/// clicks are deliberately not bindable so capture can't trap the
-/// player in a menu they can't navigate out of.
+/// connected pad, or `None`. "Bindable" = `pad_map::BINDABLE_BUTTONS`:
+/// everything but Start, Guide and the stick clicks. Start stays the
+/// way out of the menu, so capture can't trap the player.
 pub(super) fn first_bindable_button_pressed(rl: &RaylibHandle) -> Option<GamepadButton> {
     for pad in polled_gamepad_slots(rl.is_window_focused()) {
         if !rl.is_gamepad_available(pad) {
@@ -218,20 +214,6 @@ pub(super) fn first_bindable_button_pressed(rl: &RaylibHandle) -> Option<Gamepad
         }
     }
     None
-}
-
-/// True when any connected pad's Select / Back (MIDDLE_LEFT) was
-/// pressed this frame. Used by Pad Config as the gamepad-side undo
-/// gesture (keyboard equivalent: Backspace).
-pub(super) fn gamepad_select_pressed(rl: &RaylibHandle) -> bool {
-    for pad in polled_gamepad_slots(rl.is_window_focused()) {
-        if rl.is_gamepad_available(pad)
-            && rl.is_gamepad_button_pressed(pad, GamepadButton::GAMEPAD_BUTTON_MIDDLE_LEFT)
-        {
-            return true;
-        }
-    }
-    false
 }
 
 fn gamepad_start_pressed(rl: &RaylibHandle) -> bool {

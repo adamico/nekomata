@@ -11,8 +11,8 @@
 //! - **KeyConfig** — Pico-8-style sequential key capture. See
 //!   `pause/key_config.rs`.
 //! - **PadConfig** — Pico-8-style sequential gamepad button capture
-//!   (BTN1/BTN2/BTN3 only; directionals stay on dpad + stick). See
-//!   `pause/pad_config.rs`.
+//!   for every action (the left stick keeps firing the directions).
+//!   See `pause/pad_config.rs`.
 //! - **ConfirmClearSave** — yes/no dialog. See `pause/confirm_clear.rs`.
 //!
 //! This file owns the public surface (`PauseMenu`, `PauseAction`),
@@ -27,6 +27,7 @@
 //! raylib window.
 
 mod confirm_clear;
+mod grid;
 mod input_menu;
 mod input_tester;
 mod inputs;
@@ -36,7 +37,7 @@ mod settings_menu;
 mod top;
 mod volume;
 
-use crate::input::{AxisEdgeTracker, GamepadFamily};
+use crate::input::{ACTION_COUNT, AxisEdgeTracker, GamepadFamily};
 use crate::keymap::{self, Keymap};
 use crate::pad_map::PadMap;
 use crate::palette;
@@ -46,17 +47,11 @@ use crate::settings::Settings;
 use crate::touch_overlay::OverlayPresses;
 use inputs::{
     CaptureInputs, KeyConfigInputs, MenuInputs, PadConfigInputs, first_bindable_button_pressed,
-    gamepad_select_pressed, read_inputs, snapshot_tester,
+    read_inputs, snapshot_tester,
 };
 pub use inputs::{Maps, PauseFrame};
 use key_config::{KeyConfigState, is_reserved_key};
 use sola_raylib::prelude::*;
-
-/// Number of input actions the pause menu's input screens cover (LEFT,
-/// RIGHT, UP, DOWN, BTN1, BTN2, BTN3): the first ids of
-/// `input::ACTION_NAMES`. Used to size the Tester snapshot, its mapping
-/// table and the Key Config capture loop.
-pub(crate) const ACTION_COUNT: usize = 7;
 
 /// Transitions emitted by the menu and applied by the session.
 /// Anything touching the session, audio, or disk goes through here.
@@ -109,8 +104,8 @@ enum View {
 #[derive(Debug, Clone)]
 pub(crate) struct PadConfigState {
     pub staging: PadMap,
-    /// Index into `pad_map::PAD_ACTIONS` (0..PAD_OVERRIDE_COUNT) of the
-    /// action currently awaiting a button press.
+    /// Index (0..ACTION_COUNT) of the action currently awaiting a
+    /// button press.
     pub action_index: usize,
 }
 
@@ -200,19 +195,17 @@ impl PauseMenu {
         };
 
         // Only scan gamepad buttons while in PadConfig so presses on
-        // other views aren't silently consumed. Select on the pad
-        // acts as a Backspace-equivalent so a gamepad-only player can
-        // undo without reaching for the keyboard.
-        let mut captured_button: Option<GamepadButton> = None;
-        let mut pad_select = false;
-        if self.view == View::PadConfig {
-            captured_button = first_bindable_button_pressed(rl);
-            pad_select = gamepad_select_pressed(rl);
-        }
+        // other views aren't silently consumed. Select is bindable, so
+        // undo is keyboard-only (Backspace).
+        let captured_button = if self.view == View::PadConfig {
+            first_bindable_button_pressed(rl)
+        } else {
+            None
+        };
         let pc = PadConfigInputs {
             captured_button,
             delete: rl.is_key_pressed(KeyboardKey::KEY_DELETE),
-            backspace: rl.is_key_pressed(KeyboardKey::KEY_BACKSPACE) || pad_select,
+            backspace: rl.is_key_pressed(KeyboardKey::KEY_BACKSPACE),
         };
 
         self.update_with(menu_inputs, frame, CaptureInputs { kc, pc }, dt)
@@ -503,7 +496,7 @@ fn draw_indicator<D: RaylibDraw>(d: &mut D, time: f32, item_x: f32, center_y: f3
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::input::ACTION_LEFT;
+    use crate::input::{ACTION_BTN1, ACTION_BTN2, ACTION_LEFT};
     use input_menu::INPUT_ITEM_TEST;
     use settings_menu::{SETTINGS_ITEM_FULLSCREEN, SETTINGS_ITEM_INPUT, SETTINGS_ITEM_MUSIC};
     use top::{item_clear, item_quit, item_reset, item_settings, top_count};
@@ -991,26 +984,23 @@ mod tests {
     }
 
     #[test]
-    fn capturing_seven_keys_emits_set_keymap_and_returns_to_tester() {
+    fn capturing_a_key_for_every_action_emits_set_keymap_and_returns_to_tester() {
         let mut m = PauseMenu::new();
         let s = Settings::default();
         let k = Keymap::default();
         open_to_key_config(&mut m, &s, &k);
 
+        use KeyboardKey::*;
+        // LEFT RIGHT UP DOWN, BTN1–BTN4, L1 L2 R1 R2, SELECT.
         let captures = [
-            KeyboardKey::KEY_A,
-            KeyboardKey::KEY_D,
-            KeyboardKey::KEY_W,
-            KeyboardKey::KEY_S,
-            KeyboardKey::KEY_J,
-            KeyboardKey::KEY_K,
-            KeyboardKey::KEY_L,
+            KEY_A, KEY_D, KEY_W, KEY_S, KEY_J, KEY_K, KEY_L, KEY_H, KEY_Q, KEY_ONE, KEY_E,
+            KEY_THREE, KEY_SPACE,
         ];
-
-        for key in &captures[..6] {
+        let (last, rest) = captures.split_last().unwrap();
+        for key in rest {
             assert_eq!(capture(&mut m, &s, &k, *key), None);
         }
-        let final_action = capture(&mut m, &s, &k, captures[6]);
+        let final_action = capture(&mut m, &s, &k, *last);
         match final_action {
             Some(PauseAction::SetKeymap(km)) => {
                 for (i, key) in captures.iter().enumerate() {
@@ -1134,35 +1124,48 @@ mod tests {
         let s = Settings::default();
         let k = Keymap::default();
         let mut p = PadMap::default();
-        p.overrides[0] = Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1);
+        p.overrides[ACTION_BTN1 as usize - 1] = Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1);
         open_to_pad_config(&mut m, &s, &k, &p);
         assert_eq!(m.view, View::PadConfig);
         let state = m.pad_config.as_ref().expect("pad_config initialized");
         assert_eq!(state.action_index, 0);
         assert_eq!(
-            state.staging.overrides[0],
+            state.staging.overrides[ACTION_BTN1 as usize - 1],
             Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1)
         );
     }
 
     #[test]
-    fn capturing_three_buttons_emits_set_gamepad_map_and_returns_to_tester() {
+    fn capturing_a_button_for_every_action_emits_set_gamepad_map_and_returns_to_tester() {
         let mut m = PauseMenu::new();
         let s = Settings::default();
         let k = Keymap::default();
         let p = PadMap::default();
         open_to_pad_config(&mut m, &s, &k, &p);
 
+        use GamepadButton::*;
+        // LEFT RIGHT UP DOWN, BTN1–BTN4, L1 L2 R1 R2, SELECT. Select is
+        // a binding here, not the undo gesture.
         let captures = [
-            GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_DOWN,
-            GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT,
-            GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1,
+            GAMEPAD_BUTTON_LEFT_FACE_LEFT,
+            GAMEPAD_BUTTON_LEFT_FACE_RIGHT,
+            GAMEPAD_BUTTON_LEFT_FACE_UP,
+            GAMEPAD_BUTTON_LEFT_FACE_DOWN,
+            GAMEPAD_BUTTON_RIGHT_FACE_DOWN,
+            GAMEPAD_BUTTON_RIGHT_FACE_RIGHT,
+            GAMEPAD_BUTTON_RIGHT_TRIGGER_1,
+            GAMEPAD_BUTTON_RIGHT_FACE_UP,
+            GAMEPAD_BUTTON_LEFT_TRIGGER_1,
+            GAMEPAD_BUTTON_RIGHT_FACE_LEFT,
+            GAMEPAD_BUTTON_LEFT_TRIGGER_2,
+            GAMEPAD_BUTTON_MIDDLE_LEFT,
+            GAMEPAD_BUTTON_RIGHT_TRIGGER_2,
         ];
-
-        for btn in &captures[..2] {
+        let (last, rest) = captures.split_last().unwrap();
+        for btn in rest {
             assert_eq!(capture_button(&mut m, &s, &k, &p, *btn), None);
         }
-        let final_action = capture_button(&mut m, &s, &k, &p, captures[2]);
+        let final_action = capture_button(&mut m, &s, &k, &p, *last);
         match final_action {
             Some(PauseAction::SetGamepadMap(pm)) => {
                 for (i, btn) in captures.iter().enumerate() {
@@ -1249,7 +1252,8 @@ mod tests {
         let s = Settings::default();
         let k = Keymap::default();
         let mut p = PadMap::default();
-        p.overrides[0] = Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
+        p.overrides[ACTION_BTN1 as usize - 1] =
+            Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
         open_to_pad_config(&mut m, &s, &k, &p);
         capture_button(
             &mut m,
@@ -1321,7 +1325,8 @@ mod tests {
         let s = Settings::default();
         let k = Keymap::default();
         let mut p = PadMap::default();
-        p.overrides[0] = Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
+        p.overrides[ACTION_BTN1 as usize - 1] =
+            Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
         open_to_pad_config(&mut m, &s, &k, &p);
         // Stage a partial capture, then gamepad Start: result is full
         // reset (the gamepad-side counterpart to keyboard DEL).
@@ -1352,7 +1357,8 @@ mod tests {
         let s = Settings::default();
         let k = Keymap::default();
         let mut p = PadMap::default();
-        p.overrides[0] = Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
+        p.overrides[ACTION_BTN1 as usize - 1] =
+            Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
         open_to_pad_config(&mut m, &s, &k, &p);
         let action = step_with_pad(&mut m, &s, &k, &p, toggle());
         assert_eq!(action, None, "Esc must not emit a destructive reset");
@@ -1504,8 +1510,8 @@ mod tests {
 
         k.overrides[crate::input::ACTION_BTN1 as usize - 1] = Some(KeyboardKey::KEY_U);
         k.overrides[crate::input::ACTION_BTN2 as usize - 1] = Some(KeyboardKey::KEY_I);
-        p.overrides[0] = Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_UP);
-        p.overrides[1] = Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_LEFT);
+        p.overrides[ACTION_BTN1 as usize - 1] = Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_UP);
+        p.overrides[ACTION_BTN2 as usize - 1] = Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_LEFT);
         let maps = Maps {
             keymap: &k,
             pad_map: &p,

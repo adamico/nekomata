@@ -1,20 +1,20 @@
-//! Input Tester scene under Input. Lights up the D-pad / button rects
-//! while their actions are held, then lists each action's keyboard
-//! and gamepad bindings. Action buttons here are *not* consumed —
-//! they're the thing being tested — so the only way out is the
-//! universal toggle key (Esc / P / gamepad Start), which climbs
-//! back to the Input sub-menu.
+//! Input Tester scene under Input. Lists each action's keyboard and
+//! gamepad bindings and lights up an action's row while it is held.
+//! Action buttons here are *not* consumed — they're the thing being
+//! tested — so the only way out is the universal toggle key (Esc / P /
+//! gamepad Start), which climbs back to the Input sub-menu.
 
+use super::PauseAction;
 use super::PauseMenu;
+use super::grid::{COL_GAP, ListGrid, list_width, rows_between};
 use super::inputs::{Maps, MenuInputs};
-use super::{ACTION_COUNT, PauseAction};
-use crate::input::{
-    ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
-    GamepadFamily, binding_columns,
-};
+use crate::input::{GamepadFamily, binding_columns};
 use crate::palette;
 use crate::palette::Pal;
 use sola_raylib::prelude::*;
+
+/// Space between the name, keyboard and gamepad columns of one row.
+const CELL_GAP: f32 = 6.0;
 
 impl PauseMenu {
     pub(super) fn handle_input_tester(&mut self, _inputs: MenuInputs) -> Option<PauseAction> {
@@ -36,122 +36,6 @@ impl PauseMenu {
         let white = palette::engine_color(Pal::White);
         let black = palette::engine_color(Pal::Black);
 
-        // BTN cells are larger than D-pad cells so a centered "1"/"2"/
-        // "3" digit fits without clipping. Cluster centers above the
-        // mapping list.
-        let dpad_cell = 10.0_f32;
-        let btn_cell = 12.0_f32;
-        let gap = 2.0_f32;
-        let dpad_w = dpad_cell * 3.0 + gap * 2.0;
-        let btn_w = btn_cell * 3.0 + gap * 2.0;
-        let cluster_gap = 16.0_f32;
-        let cluster_total = dpad_w + cluster_gap + btn_w;
-        let dpad_x = ((res.w - cluster_total) * 0.5).round();
-        let dpad_y = body_y;
-
-        let draw_box = |d: &mut D, x: f32, y: f32, w: f32, on: bool| {
-            if on {
-                d.draw_rectangle(x as i32, y as i32, w as i32, w as i32, white);
-            } else {
-                d.draw_rectangle_lines_ex(
-                    Rectangle {
-                        x: x.round(),
-                        y: y.round(),
-                        width: w.round(),
-                        height: w.round(),
-                    },
-                    1.0,
-                    white,
-                );
-            }
-        };
-
-        // D-pad layout:
-        //   . U .
-        //   L . R
-        //   . D .
-        let dpad_mid_x = dpad_x + dpad_cell + gap;
-        let dpad_mid_y = dpad_y + dpad_cell + gap;
-        draw_box(
-            d,
-            dpad_mid_x,
-            dpad_y,
-            dpad_cell,
-            self.tester_input[ACTION_UP as usize - 1],
-        );
-        draw_box(
-            d,
-            dpad_x,
-            dpad_mid_y,
-            dpad_cell,
-            self.tester_input[ACTION_LEFT as usize - 1],
-        );
-        draw_box(
-            d,
-            dpad_x + (dpad_cell + gap) * 2.0,
-            dpad_mid_y,
-            dpad_cell,
-            self.tester_input[ACTION_RIGHT as usize - 1],
-        );
-        draw_box(
-            d,
-            dpad_mid_x,
-            dpad_y + (dpad_cell + gap) * 2.0,
-            dpad_cell,
-            self.tester_input[ACTION_DOWN as usize - 1],
-        );
-
-        // Buttons: row vertically centered against the D-pad so the
-        // cluster reads like a gamepad face. Numbered for clarity.
-        let btn_x = dpad_x + dpad_w + cluster_gap;
-        let dpad_h = dpad_cell * 3.0 + gap * 2.0;
-        let btn_y = dpad_y + (dpad_h - btn_cell) * 0.5;
-        let btn_cells = [
-            (btn_x, ACTION_BTN1, "1"),
-            (btn_x + btn_cell + gap, ACTION_BTN2, "2"),
-            (btn_x + (btn_cell + gap) * 2.0, ACTION_BTN3, "3"),
-        ];
-        for (cx, action, label) in btn_cells {
-            let on = self.tester_input[action as usize - 1];
-            draw_box(d, cx, btn_y, btn_cell, on);
-            // Centered digit; black on filled, white on outlined so
-            // it always contrasts.
-            let label_m = font.measure_text(label, size, 0.0);
-            let tx = cx + (btn_cell - label_m.x) * 0.5;
-            let ty = btn_y + (btn_cell - size) * 0.5;
-            d.draw_text_ex(
-                font,
-                label,
-                Vector2::new(tx.round(), ty.round()),
-                size,
-                0.0,
-                if on { black } else { white },
-            );
-        }
-
-        // 3-column mapping table (action / keyboard / gamepad) so
-        // "where's BTN1 on my keyboard?" reads at a glance.
-        let cluster_bottom = dpad_y + dpad_h;
-        let list_line_h = size;
-        let mut list_y = cluster_bottom + 6.0;
-        // Proportional columns so the table reads at non-default
-        // resolutions. At 320 wide these are 48 / 93 / 166; at 128 wide
-        // they shrink to 19 / 37 / 67. Hard pixel positions used to push
-        // the gamepad column past the right edge at <144 wide. The
-        // gamepad column sits further right than a strict equal-thirds
-        // split so the keyboard column has room for longer labels like
-        // "Backslash" without crowding the gamepad glyph.
-        let name_x = (res.w * 0.15).round();
-        let kb_x = (res.w * 0.29).round();
-        let gp_x = (res.w * 0.52).round();
-        let columns = binding_columns(maps.keymap, maps.pad_map, gamepad_family);
-        for (name, kb, gp) in columns.iter().take(ACTION_COUNT) {
-            d.draw_text_ex(font, name, Vector2::new(name_x, list_y), size, 0.0, white);
-            d.draw_text_ex(font, kb, Vector2::new(kb_x, list_y), size, 0.0, white);
-            d.draw_text_ex(font, gp, Vector2::new(gp_x, list_y), size, 0.0, white);
-            list_y += list_line_h;
-        }
-
         // Action buttons aren't consumed by the Tester, so the only
         // way back is toggle. Mention both Esc and Start so gamepad-
         // only players see a path out.
@@ -167,5 +51,80 @@ impl PauseMenu {
             0.0,
             white,
         );
+
+        // Action / keyboard / gamepad, so "where's BTN1 on my
+        // keyboard?" reads at a glance. The rows wrap into side by side
+        // blocks when the game is wide enough (two blocks of seven at
+        // the default 320x180); each block's three columns are as wide
+        // as that block's widest entries.
+        let columns = binding_columns(maps.keymap, maps.pad_map, gamepad_family);
+        let line_h = size;
+        let rows_fit = rows_between(body_y, footer_y - 2.0, line_h);
+        let block_widths = |rows: &[(&'static str, String, String)]| {
+            let widest = |pick: for<'r> fn(&'r (&'static str, String, String)) -> &'r str| {
+                rows.iter()
+                    .map(|row| font.measure_text(pick(row), size, 0.0).x)
+                    .fold(0.0_f32, f32::max)
+            };
+            [widest(|r| r.0), widest(|r| &r.1), widest(|r| &r.2)]
+        };
+        let block_w = |w: &[f32; 3]| w[0] + CELL_GAP + w[1] + CELL_GAP + w[2];
+        // Fewest blocks that show every row, if they fit across;
+        // otherwise one block (rows past the bottom are cut).
+        let wanted = ListGrid::new(columns.len(), rows_fit, usize::MAX, 0);
+        let widths: Vec<[f32; 3]> = columns.chunks(wanted.rows).map(block_widths).collect();
+        let total_w =
+            widths.iter().map(block_w).sum::<f32>() + COL_GAP * (widths.len() as f32 - 1.0);
+        let (grid, widths, total_w) = if total_w <= list_width(res) {
+            (wanted, widths, total_w)
+        } else {
+            let one = block_widths(&columns);
+            (
+                ListGrid::new(columns.len(), rows_fit, 1, 0),
+                vec![one],
+                block_w(&one),
+            )
+        };
+        let left = ((res.w - total_w) * 0.5).round();
+        let block_x: Vec<f32> = widths
+            .iter()
+            .scan(left, |x, w| {
+                let this = *x;
+                *x += block_w(w) + COL_GAP;
+                Some(this)
+            })
+            .collect();
+
+        for (i, (name, kb, gp)) in columns.iter().enumerate() {
+            let Some((col, row)) = grid.cell(i) else {
+                continue;
+            };
+            let [name_w, kb_w, _] = widths[col];
+            let block_w = block_w(&widths[col]);
+            let x = block_x[col];
+            let y = body_y + row as f32 * line_h;
+            // A held action's row lights up: white bar, black text.
+            let held = self.tester_input.get(i).copied().unwrap_or(false);
+            let ink = if held {
+                d.draw_rectangle(
+                    x as i32 - 2,
+                    y as i32,
+                    block_w as i32 + 4,
+                    line_h as i32,
+                    white,
+                );
+                black
+            } else {
+                white
+            };
+            let cells = [
+                (x, *name),
+                (x + name_w + CELL_GAP, kb.as_str()),
+                (x + name_w + kb_w + CELL_GAP * 2.0, gp.as_str()),
+            ];
+            for (cx, text) in cells {
+                d.draw_text_ex(font, text, Vector2::new(cx, y), size, 0.0, ink);
+            }
+        }
     }
 }

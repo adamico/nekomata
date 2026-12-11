@@ -1631,7 +1631,7 @@ struct Session {
     /// Per-game keyboard overrides. Read by `input::action_*`; the
     /// pause menu's Configure Keys flow writes through here.
     keymap: crate::keymap::Keymap,
-    /// Per-game gamepad overrides for BTN1/BTN2/BTN3. Sibling to
+    /// Per-game gamepad overrides for every action. Sibling to
     /// `keymap`; the pause menu's Configure Gamepad flow writes
     /// through here.
     pad_map: crate::pad_map::PadMap,

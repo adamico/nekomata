@@ -1536,7 +1536,8 @@ mod tests {
         // swap would otherwise reassign BTN1 to face-right.
         let keymap = Keymap::default();
         let mut pad_map = PadMap::default();
-        pad_map.overrides[0] = Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1);
+        pad_map.overrides[ACTION_BTN1 as usize - 1] =
+            Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_TRIGGER_1);
         assert_eq!(
             mapping_for(
                 ACTION_BTN1,
@@ -1566,7 +1567,8 @@ mod tests {
         // so the button only fires its current owner.
         let keymap = Keymap::default();
         let mut pad_map = PadMap::default();
-        pad_map.overrides[0] = Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
+        pad_map.overrides[ACTION_BTN1 as usize - 1] =
+            Some(GamepadButton::GAMEPAD_BUTTON_RIGHT_FACE_RIGHT);
         let cols = binding_columns(&keymap, &pad_map, GamepadFamily::Xbox);
         let (_, _, btn1_gp) = &cols[ACTION_BTN1 as usize - 1];
         let (_, _, btn2_gp) = &cols[ACTION_BTN2 as usize - 1];

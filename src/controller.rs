@@ -282,7 +282,8 @@ pub(crate) fn axis_past(v: f32, sign: i8) -> bool {
 /// so a Switch Pro at slot 2 fires BTN1 from its A button even with an
 /// Xbox pad in slot 0. A pad-map override stops the Nintendo south/east
 /// swap: the player picked a physical button and that is what fires.
-/// `prev` holds last frame's stick readings for the stick edges.
+/// Overrides only move buttons: the left stick always fires the
+/// directions. `prev` holds last frame's stick readings for the stick edges.
 pub fn resolve(
     frame: &ControllerFrame,
     keymap: &Keymap,
@@ -328,20 +329,21 @@ fn action_fires(
     }
     frame.polled_pads().any(|(slot, pad)| {
         let buttons = edge.buttons(pad);
-        match pad_map.override_for(action) {
+        let button_fires = match pad_map.override_for(action) {
             Some(btn) => buttons.contains(btn),
-            None => {
-                effective_face_buttons(action, pad.family.unwrap_or_default())
-                    .iter()
-                    .any(|btn| !pad_map.is_used_as_override(*btn) && buttons.contains(*btn))
-                    || b.axes.iter().any(|(axis, sign)| {
-                        edge.axis(
-                            axis_past(pad.axis(*axis), *sign),
-                            prev.was_past(slot, *axis, *sign),
-                        )
-                    })
-            }
-        }
+            None => effective_face_buttons(action, pad.family.unwrap_or_default())
+                .iter()
+                .any(|btn| !pad_map.is_used_as_override(*btn) && buttons.contains(*btn)),
+        };
+        // An override moves the action's button; the left stick keeps
+        // firing the directions either way.
+        button_fires
+            || b.axes.iter().any(|(axis, sign)| {
+                edge.axis(
+                    axis_past(pad.axis(*axis), *sign),
+                    prev.was_past(slot, *axis, *sign),
+                )
+            })
     })
 }
 
@@ -431,17 +433,16 @@ pub fn detect_source(
     for (i, b) in BINDINGS.iter().enumerate() {
         let action = (i + 1) as u32;
         for (slot, pad) in frame.polled_pads() {
-            let held = match pad_map.override_for(action) {
+            let button_held = match pad_map.override_for(action) {
                 Some(btn) => pad.buttons_down.contains(btn),
-                None => {
-                    b.buttons.iter().any(|btn| {
-                        !pad_map.is_used_as_override(*btn) && pad.buttons_down.contains(*btn)
-                    }) || b
-                        .axes
-                        .iter()
-                        .any(|(axis, sign)| axis_past(pad.axis(*axis), *sign))
-                }
+                None => b.buttons.iter().any(|btn| {
+                    !pad_map.is_used_as_override(*btn) && pad.buttons_down.contains(*btn)
+                }),
             };
+            let held = button_held
+                || b.axes
+                    .iter()
+                    .any(|(axis, sign)| axis_past(pad.axis(*axis), *sign));
             if held {
                 return (InputSource::Gamepad, Some(slot));
             }
@@ -714,7 +715,7 @@ mod tests {
     #[test]
     fn pad_map_override_replaces_the_gamepad_defaults() {
         let mut pad_map = PadMap::default();
-        pad_map.overrides[0] = Some(GAMEPAD_BUTTON_RIGHT_FACE_UP); // BTN1 -> north
+        pad_map.overrides[ACTION_BTN1 as usize - 1] = Some(GAMEPAD_BUTTON_RIGHT_FACE_UP); // BTN1 -> north
         let km = Keymap::default();
         let held = |b| {
             let f = hold(pad(GamepadFamily::Xbox), 0, &[b]);
@@ -733,7 +734,7 @@ mod tests {
     #[test]
     fn pad_map_override_stops_the_nintendo_swap() {
         let mut pad_map = PadMap::default();
-        pad_map.overrides[0] = Some(GAMEPAD_BUTTON_RIGHT_FACE_DOWN); // BTN1 -> south
+        pad_map.overrides[ACTION_BTN1 as usize - 1] = Some(GAMEPAD_BUTTON_RIGHT_FACE_DOWN); // BTN1 -> south
         let km = Keymap::default();
         let held = |b| {
             let f = hold(pad(GamepadFamily::Nintendo), 0, &[b]);
@@ -741,6 +742,53 @@ mod tests {
         };
         assert_eq!(held(GAMEPAD_BUTTON_RIGHT_FACE_DOWN), bits(&[ACTION_BTN1]));
         assert_eq!(held(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT), 0);
+    }
+
+    #[test]
+    fn remapped_new_actions_fire_from_their_new_key_and_button() {
+        let mut keymap = Keymap::default();
+        keymap.overrides[ACTION_L2 as usize - 1] = Some(KEY_SPACE);
+        let mut pad_map = PadMap::default();
+        pad_map.overrides[ACTION_SELECT as usize - 1] = Some(GAMEPAD_BUTTON_RIGHT_TRIGGER_2);
+        let r = with_maps(&keys(&[KEY_SPACE]), &keymap, &pad_map);
+        assert_eq!(r.actions_down, bits(&[ACTION_L2]));
+        let f = hold(
+            pad(GamepadFamily::Xbox),
+            0,
+            &[GAMEPAD_BUTTON_RIGHT_TRIGGER_2],
+        );
+        assert_eq!(
+            with_maps(&f, &keymap, &pad_map).actions_down,
+            bits(&[ACTION_SELECT]),
+            "RT now fires SELECT only: R2 lost it to the override"
+        );
+    }
+
+    #[test]
+    fn a_pad_override_on_a_direction_moves_its_button_but_keeps_the_stick() {
+        // LEFT and BTN4 swap places on the pad: west fires LEFT, the
+        // d-pad's left fires BTN4, and the stick still steers.
+        let mut pad_map = PadMap::default();
+        pad_map.overrides[ACTION_LEFT as usize - 1] = Some(GAMEPAD_BUTTON_RIGHT_FACE_LEFT);
+        pad_map.overrides[ACTION_BTN4 as usize - 1] = Some(GAMEPAD_BUTTON_LEFT_FACE_LEFT);
+        let km = Keymap::default();
+        let held = |b| {
+            let f = hold(pad(GamepadFamily::Xbox), 0, &[b]);
+            with_maps(&f, &km, &pad_map).actions_down
+        };
+        assert_eq!(held(GAMEPAD_BUTTON_RIGHT_FACE_LEFT), bits(&[ACTION_LEFT]));
+        assert_eq!(held(GAMEPAD_BUTTON_LEFT_FACE_LEFT), bits(&[ACTION_BTN4]));
+
+        let mut f = pad(GamepadFamily::Xbox);
+        f.pads[0].axes[GAMEPAD_AXIS_LEFT_X as usize] = -0.9;
+        assert_eq!(
+            with_maps(&f, &km, &pad_map).actions_down,
+            bits(&[ACTION_LEFT])
+        );
+        assert_eq!(
+            detect_source(&f, &km, &pad_map, InputSource::Keyboard),
+            (InputSource::Gamepad, Some(0))
+        );
     }
 
     #[test]
