@@ -5769,6 +5769,48 @@ mod tests {
             assert_eq!(speed, 2);
         }
 
+        /// Objects spawned after a reload get the reloaded module's own
+        /// table as their metatable, so they must pick up later edits too.
+        #[test]
+        fn an_object_spawned_between_reloads_calls_later_edits() {
+            let main = r#"
+                Enemy = require("enemy")
+                function _init() State = { e = Enemy.new() } end
+            "#;
+            let (dir, vfs) = disk_project(&[("main.lua", main), ("enemy.lua", ENEMY)]);
+            let (game, mut callbacks) = start(&vfs);
+            let mut since = vfs.freshest_lua_mtime();
+            let mut spawned = Vec::new();
+            for n in 2..5 {
+                save(
+                    &dir,
+                    "enemy.lua",
+                    &ENEMY.replace("return 1", &format!("return {n}")),
+                );
+                let outcome = reload_script(&game.lua, vfs.as_ref(), since, &mut callbacks);
+                assert_eq!(outcome, ScriptReload::Reloaded);
+                since = vfs.freshest_lua_mtime();
+                game.lua
+                    .load(format!("Spawned{n} = Enemy.new()"))
+                    .exec()
+                    .unwrap();
+                spawned.push(n);
+                let speeds: Vec<i32> = game
+                    .lua
+                    .load(format!(
+                        "return {{ State.e:speed(), {} }}",
+                        spawned
+                            .iter()
+                            .map(|s| format!("Spawned{s}:speed()"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ))
+                    .eval()
+                    .unwrap();
+                assert!(speeds.iter().all(|&s| s == n), "reload {n}: {speeds:?}");
+            }
+        }
+
         #[test]
         fn a_field_removed_from_a_module_is_nil_after_a_reload() {
             let (dir, vfs) = disk_project(&[

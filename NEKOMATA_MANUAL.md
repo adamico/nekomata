@@ -1717,7 +1717,8 @@ file-scope `local Foo = require("foo")`, or a capitalized global
 When a module returns a table, a live reload keeps that same table and
 updates it in place: edited fields are copied in, removed ones are cleared, and
 its metatable is replaced. Objects already in `State` that were made with
-`setmetatable(obj, Enemy)` call the edited methods on the next frame.
+`setmetatable(obj, Enemy)` call the edited methods on the next frame, including
+objects spawned after an earlier reload.
 
 ```lua
 -- enemy.lua

@@ -130,26 +130,45 @@ pub fn install_require(lua: &Lua, vfs: Rc<dyn VirtualFs>) -> LuaResult<()> {
 /// state, so the slot starts empty again.
 const PREVIOUS_MODULES: &str = "nekomata.previous_modules";
 
-/// Merges a reloaded module's new table into `old`, so code holding
-/// `old` (objects whose metatable is the module, `local Foo` upvalues in
-/// other files) sees the edit. Shallow on purpose: nested tables are
-/// replaced. Removing keys is done before copying, because assigning a
-/// new key during a `next` traversal is undefined in Lua. Pure Lua: see
-/// the loader-via-thunk note in `install_require`.
+/// Named registry slot holding, per **module** name, a weak-keyed set of
+/// the module's retired incarnations: every table a reload of it built
+/// and then merged away. Code inside a module refers to the table it
+/// just built (`Enemy.__index = Enemy`, `setmetatable({}, Enemy)` in
+/// `Enemy.new`), so objects spawned after a reload have that incarnation
+/// as their metatable. Each reload merges into all of them, so those
+/// objects see later edits too. Weak keys let an incarnation nothing
+/// uses any more be collected.
+const MODULE_INCARNATIONS: &str = "nekomata.module_incarnations";
+
+/// Merges a reloaded module's new table into `old` and into every
+/// retired incarnation, so code holding any of them (objects whose
+/// metatable is the module, `local Foo` upvalues in other files) sees
+/// the edit, then records the new table as an incarnation. Shallow on
+/// purpose: nested tables are replaced. Removing keys is done before
+/// copying, because assigning a new key during a `next` traversal is
+/// undefined in Lua. Pure Lua: see the loader-via-thunk note in
+/// `install_require`.
 const KEEP_IDENTITY_WRAPPER: &str = r#"
-local loader, old = ...
+local loader, old, incarnations = ...
+local function merge(into, new)
+  for k in next, into do
+    if rawget(new, k) == nil then rawset(into, k, nil) end
+  end
+  for k, v in next, new do
+    rawset(into, k, v)
+  end
+  setmetatable(into, getmetatable(new))
+end
 return function(...)
   local new = loader(...)
   if type(new) ~= "table" or rawequal(new, old) then
     return new
   end
-  for k in next, old do
-    if rawget(new, k) == nil then rawset(old, k, nil) end
+  merge(old, new)
+  for t in next, incarnations do
+    merge(t, new)
   end
-  for k, v in next, new do
-    rawset(old, k, v)
-  end
-  setmetatable(old, getmetatable(new))
+  incarnations[new] = true
   return old
 end
 "#;
@@ -163,9 +182,32 @@ fn keep_identity(lua: &Lua, name: &str, loader: LuaFunction) -> LuaResult<LuaFun
     let Some(LuaValue::Table(old)) = previous.map(|p| p.raw_get(name)).transpose()? else {
         return Ok(loader);
     };
+    let incarnations = registry_table(lua, MODULE_INCARNATIONS)?;
+    let set = match incarnations.raw_get::<Option<LuaTable>>(name)? {
+        Some(set) => set,
+        None => {
+            let set = lua.create_table()?;
+            let weak_keys = lua.create_table()?;
+            weak_keys.raw_set("__mode", "k")?;
+            set.set_metatable(Some(weak_keys))?;
+            incarnations.raw_set(name, &set)?;
+            set
+        }
+    };
     lua.load(KEEP_IDENTITY_WRAPPER)
         .set_name("=nekomata module reload")
-        .call((loader, old))
+        .call((loader, old, set))
+}
+
+/// The table in the named registry slot `key`, created empty if the
+/// slot is unset.
+fn registry_table(lua: &Lua, key: &str) -> LuaResult<LuaTable> {
+    if let Some(t) = lua.named_registry_value::<Option<LuaTable>>(key)? {
+        return Ok(t);
+    }
+    let t = lua.create_table()?;
+    lua.set_named_registry_value(key, &t)?;
+    Ok(t)
 }
 
 /// Drops every `package.loaded` entry that resolves through the VFS. Built-
@@ -184,14 +226,8 @@ fn keep_identity(lua: &Lua, name: &str, loader: LuaFunction) -> LuaResult<LuaFun
 pub fn clear_user_modules(lua: &Lua, vfs: &dyn VirtualFs) -> LuaResult<()> {
     let package: LuaTable = lua.globals().get("package")?;
     let loaded: LuaTable = package.get("loaded")?;
-    let previous = match lua.named_registry_value::<Option<LuaTable>>(PREVIOUS_MODULES)? {
-        Some(t) => t,
-        None => {
-            let t = lua.create_table()?;
-            lua.set_named_registry_value(PREVIOUS_MODULES, &t)?;
-            t
-        }
-    };
+    let previous = registry_table(lua, PREVIOUS_MODULES)?;
+    let incarnations = registry_table(lua, MODULE_INCARNATIONS)?;
     let mut to_remove: Vec<(String, LuaValue)> = Vec::new();
     for pair in loaded.pairs::<String, LuaValue>() {
         let (key, value) = pair?;
@@ -200,9 +236,13 @@ pub fn clear_user_modules(lua: &Lua, vfs: &dyn VirtualFs) -> LuaResult<()> {
         }
     }
     for (key, value) in to_remove {
-        // A non-table result forgets the old table: a module that went
-        // from a table to a function and back starts a new identity.
+        // A non-table result forgets the old table and its incarnations:
+        // a module that went from a table to a function and back starts
+        // a new identity.
         let keep = matches!(value, LuaValue::Table(_)).then_some(value);
+        if keep.is_none() {
+            incarnations.raw_set(key.as_str(), LuaValue::Nil)?;
+        }
         previous.raw_set(key.as_str(), keep)?;
         loaded.set(key, LuaValue::Nil)?;
     }
