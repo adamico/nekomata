@@ -856,3 +856,7 @@ To see what is already in: `git log --grep "Ported-from"`.
 A commit that re-implements a rlyrvra design without copying its code
 carries a `Based-on: rlyrvra/usagi <sha>` trailer instead, still with zeafy
 as co-author. `Ported-from:` stays reserved for code that came across.
+
+An upstream usagi feature re-implemented with a different signature from
+upstream carries a `Based-on: usagi <sha>` trailer, crediting the original
+author as co-author. Its commit body says how the nekomata API differs.
