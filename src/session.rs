@@ -1964,16 +1964,21 @@ impl Boot {
             }
         }
 
+        // The **frame cap** (`_config().max_fps`). Desktop and Android
+        // pace through raylib's target FPS, so a 120 Hz phone panel runs
+        // at the cap rather than at the panel's rate. `dt` stays the
+        // real frame time, so game speed doesn't depend on the cap.
+        //
         // On web, the browser drives the frame rate through
         // `emscripten_set_main_loop_arg` at requestAnimationFrame rate
-        // (60 Hz on most monitors). Don't call `set_target_fps`: raylib's
-        // implementation uses `emscripten_sleep` for the pacing wait,
-        // which would park the wasm inside the frame callback (the same
-        // trap as `WindowShouldClose`; see `frame`). ASYNCIFY is linked
-        // only for miniaudio's one-time WebAudio init, not for per-frame
-        // pacing.
-        #[cfg(desktop)]
-        rl.set_target_fps(60);
+        // and the cap isn't applied yet. Don't call `set_target_fps`:
+        // raylib's implementation uses `emscripten_sleep` for the pacing
+        // wait, which would park the wasm inside the frame callback (the
+        // same trap as `WindowShouldClose`; see `frame`). ASYNCIFY is
+        // linked only for miniaudio's one-time WebAudio init, not for
+        // per-frame pacing.
+        #[cfg(not(web))]
+        rl.set_target_fps(config.max_fps);
         // Don't let resizing shrink the window below the game's native
         // resolution: smaller than that and `pixel_perfect` falls below 1×.
         #[cfg(desktop)]
