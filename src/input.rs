@@ -954,7 +954,7 @@ impl InputState {
         let sh = rl.get_screen_height();
         let (mx, my) = screen_to_game(m.x, m.y, sw, sh, res, pixel_perfect);
         let (last_source, fired_pad) =
-            controller::detect_source(&frame, keymap, pad_map, prior_source);
+            controller::detect_source(&frame, keymap, pad_map, axes, prior_source);
         // Carry the slot forward when nothing fired so a stretch of
         // idle frames doesn't wipe the glyph identity.
         let last_pad = fired_pad.or(prior_pad);

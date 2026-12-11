@@ -367,6 +367,22 @@ fn pad_button_fires(
     }
 }
 
+/// The first of `buttons` pressed this frame on any polled pad, in
+/// `buttons` order, for the pad capture. Triggers press when they cross
+/// [`TRIGGER_THRESHOLD`], the same point at which they fire `L2`/`R2`.
+pub fn first_pressed_button(
+    frame: &ControllerFrame,
+    prev: &AxisEdgeTracker,
+    buttons: &[GamepadButton],
+) -> Option<GamepadButton> {
+    frame.polled_pads().find_map(|(slot, pad)| {
+        buttons
+            .iter()
+            .copied()
+            .find(|b| pad_button_fires(pad, slot, prev, *b, Edge::Pressed))
+    })
+}
+
 /// How far a trigger must be pulled (`0..1`) to fire `L2`/`R2`.
 pub const TRIGGER_THRESHOLD: f32 = 0.5;
 
@@ -499,21 +515,28 @@ pub fn direction_stick(actions_down: u32) -> Stick {
 /// The pad slot is what lets `mapping_for` pick the right family for
 /// glyphs when controllers of different families are connected:
 /// pressing X on a DualShock at slot 1 should label as "Cross"
-/// regardless of what's at slot 0.
+/// regardless of what's at slot 0. `prev` carries the trigger history
+/// [`resolve`] reads, so `L2`/`R2` count as held exactly when they fire.
 pub fn detect_source(
     frame: &ControllerFrame,
     keymap: &Keymap,
     pad_map: &PadMap,
+    prev: &AxisEdgeTracker,
     prior: InputSource,
 ) -> (InputSource, Option<i32>) {
     for (i, b) in BINDINGS.iter().enumerate() {
         let action = (i + 1) as u32;
         for (slot, pad) in frame.polled_pads() {
+            // Buttons read through the same trigger rule as `resolve`,
+            // so a trigger pull that fires no action can't flip the
+            // source.
+            let held_btn = |btn| pad_button_fires(pad, slot, prev, btn, Edge::Down);
             let button_held = match pad_map.override_for(action) {
-                Some(btn) => pad.buttons_down.contains(btn),
-                None => b.buttons.iter().any(|btn| {
-                    !pad_map.is_used_as_override(*btn) && pad.buttons_down.contains(*btn)
-                }),
+                Some(btn) => held_btn(btn),
+                None => b
+                    .buttons
+                    .iter()
+                    .any(|btn| !pad_map.is_used_as_override(*btn) && held_btn(*btn)),
             };
             let held = button_held
                 || b.axes
@@ -862,7 +885,13 @@ mod tests {
             bits(&[ACTION_LEFT])
         );
         assert_eq!(
-            detect_source(&f, &km, &pad_map, InputSource::Keyboard),
+            detect_source(
+                &f,
+                &km,
+                &pad_map,
+                &AxisEdgeTracker::new(),
+                InputSource::Keyboard
+            ),
             (InputSource::Gamepad, Some(0))
         );
     }
@@ -913,11 +942,17 @@ mod tests {
         let mut f = hold(f, 2, &[GAMEPAD_BUTTON_RIGHT_FACE_DOWN]);
         f.keys_down.insert(KEY_Z);
         assert_eq!(
-            detect_source(&f, &km, &pm, InputSource::Keyboard),
+            detect_source(&f, &km, &pm, &AxisEdgeTracker::new(), InputSource::Keyboard),
             (InputSource::Gamepad, Some(2))
         );
         assert_eq!(
-            detect_source(&keys(&[KEY_Z]), &km, &pm, InputSource::Gamepad),
+            detect_source(
+                &keys(&[KEY_Z]),
+                &km,
+                &pm,
+                &AxisEdgeTracker::new(),
+                InputSource::Gamepad
+            ),
             (InputSource::Keyboard, None)
         );
     }
@@ -927,8 +962,80 @@ mod tests {
         let (km, pm) = (Keymap::default(), PadMap::default());
         let f = keys(&[KEY_ESCAPE, KEY_F1]);
         assert_eq!(
-            detect_source(&f, &km, &pm, InputSource::Gamepad),
+            detect_source(&f, &km, &pm, &AxisEdgeTracker::new(), InputSource::Gamepad),
             (InputSource::Gamepad, None)
+        );
+    }
+
+    #[test]
+    fn a_trigger_flips_the_source_exactly_when_it_fires_its_action() {
+        let (km, pm) = (Keymap::default(), PadMap::default());
+        let live = AxisEdgeTracker::with_triggers(0, [0.0; 2]);
+        let fresh = AxisEdgeTracker::new();
+        // (left pull, button held, history, fires L2)
+        let cases = [
+            (0.0, false, &live, false),
+            (0.3, false, &live, false),
+            (0.49, false, &live, false),
+            // Past the engine's threshold but short of raylib's own
+            // button point (0.55 on desktop): fires, so it's a pad.
+            (0.52, false, &live, true),
+            (0.8, true, &live, true),
+            // An unreported axis reads its button.
+            (0.5, false, &fresh, false),
+            (0.5, true, &fresh, true),
+        ];
+        for (pull, button, prev, fires) in cases {
+            let mut f = triggers_pulled(pull, 0.0);
+            if !prev.trigger_live(0, 0) {
+                f.pads[0].axes[GAMEPAD_AXIS_LEFT_TRIGGER as usize] = 0.0;
+            }
+            if button {
+                f = hold(f, 0, &[GAMEPAD_BUTTON_LEFT_TRIGGER_2]);
+            }
+            let resolved = resolve(&f, &km, &pm, prev);
+            assert_eq!(resolved.down(ACTION_L2), fires, "{pull} {button}");
+            let expected = if fires {
+                (InputSource::Gamepad, Some(0))
+            } else {
+                (InputSource::Keyboard, None)
+            };
+            assert_eq!(
+                detect_source(&f, &km, &pm, prev, InputSource::Keyboard),
+                expected,
+                "{pull} {button}"
+            );
+        }
+    }
+
+    #[test]
+    fn capture_takes_a_trigger_the_frame_it_fires() {
+        let any = [
+            GAMEPAD_BUTTON_RIGHT_FACE_DOWN,
+            GAMEPAD_BUTTON_LEFT_TRIGGER_2,
+        ];
+        let capture = |pull, was| {
+            first_pressed_button(
+                &triggers_pulled(pull, 0.0),
+                &AxisEdgeTracker::with_triggers(0, [was, 0.0]),
+                &any,
+            )
+        };
+        assert_eq!(capture(0.52, 0.0), Some(GAMEPAD_BUTTON_LEFT_TRIGGER_2));
+        assert_eq!(capture(0.3, 0.0), None, "a light pull binds nothing");
+        assert_eq!(capture(0.9, 0.7), None, "already held last frame");
+        let mut f = pad(GamepadFamily::Xbox);
+        f.pads[0]
+            .buttons_pressed
+            .insert(GAMEPAD_BUTTON_RIGHT_FACE_DOWN);
+        assert_eq!(
+            first_pressed_button(&f, &AxisEdgeTracker::new(), &any),
+            Some(GAMEPAD_BUTTON_RIGHT_FACE_DOWN)
+        );
+        f.focused = false;
+        assert_eq!(
+            first_pressed_button(&f, &AxisEdgeTracker::new(), &any),
+            None
         );
     }
 

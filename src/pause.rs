@@ -37,6 +37,7 @@ mod settings_menu;
 mod top;
 mod volume;
 
+use crate::controller::ControllerFrame;
 use crate::input::{ACTION_COUNT, AxisEdgeTracker, GamepadFamily};
 use crate::keymap::{self, Keymap};
 use crate::pad_map::PadMap;
@@ -46,8 +47,8 @@ use crate::palette::Pal;
 use crate::settings::Settings;
 use crate::touch_overlay::OverlayPresses;
 use inputs::{
-    CaptureInputs, KeyConfigInputs, MenuInputs, PadConfigInputs, first_bindable_button_pressed,
-    read_inputs, snapshot_tester,
+    CaptureInputs, KeyConfigInputs, MenuInputs, PadConfigInputs, pad_config_inputs, read_inputs,
+    snapshot_tester,
 };
 pub use inputs::{Maps, PauseFrame};
 use key_config::{KeyConfigState, is_reserved_key};
@@ -165,13 +166,27 @@ impl PauseMenu {
         overlay: &OverlayPresses,
         dt: f32,
     ) -> Option<PauseAction> {
-        let device_inputs = read_inputs(rl, frame.maps.keymap, frame.maps.pad_map, axes, self.open);
+        // One raylib read of the pads for every pause-menu input.
+        let pads = ControllerFrame::sample(rl);
+        let device_inputs = read_inputs(
+            rl,
+            &pads,
+            frame.maps.keymap,
+            frame.maps.pad_map,
+            axes,
+            self.open,
+        );
         self.touch_last = touch_pressed_last(self.touch_last, &device_inputs, overlay);
         let menu_inputs = device_inputs.with_overlay(overlay);
 
         // Snapshot the held actions so `draw` doesn't need `rl`.
-        self.tester_input =
-            snapshot_tester(rl, frame.maps.keymap, frame.maps.pad_map, overlay.held);
+        self.tester_input = snapshot_tester(
+            &pads,
+            frame.maps.keymap,
+            frame.maps.pad_map,
+            axes,
+            overlay.held,
+        );
 
         // Only drain raylib's key queue while capturing, so presses
         // on other views aren't silently consumed.
@@ -197,15 +212,15 @@ impl PauseMenu {
         // Only scan gamepad buttons while in PadConfig so presses on
         // other views aren't silently consumed. Select is bindable, so
         // undo is keyboard-only (Backspace).
-        let captured_button = if self.view == View::PadConfig {
-            first_bindable_button_pressed(rl)
+        let pc = if self.view == View::PadConfig {
+            pad_config_inputs(
+                &pads,
+                axes,
+                rl.is_key_pressed(KeyboardKey::KEY_DELETE),
+                rl.is_key_pressed(KeyboardKey::KEY_BACKSPACE),
+            )
         } else {
-            None
-        };
-        let pc = PadConfigInputs {
-            captured_button,
-            delete: rl.is_key_pressed(KeyboardKey::KEY_DELETE),
-            backspace: rl.is_key_pressed(KeyboardKey::KEY_BACKSPACE),
+            PadConfigInputs::default()
         };
 
         self.update_with(menu_inputs, frame, CaptureInputs { kc, pc }, dt)

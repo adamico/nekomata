@@ -102,6 +102,28 @@ pub(super) struct PadConfigInputs {
     pub backspace: bool,
 }
 
+/// Pad Config's inputs for one frame: the first bindable button pressed
+/// on any polled pad, triggers at the threshold that fires `L2`/`R2`.
+/// "Bindable" = `pad_map::BINDABLE_BUTTONS`: everything but Start,
+/// Guide and the stick clicks. `delete` and `backspace` are this
+/// frame's keyboard presses.
+pub(super) fn pad_config_inputs(
+    frame: &ControllerFrame,
+    history: &AxisEdgeTracker,
+    delete: bool,
+    backspace: bool,
+) -> PadConfigInputs {
+    PadConfigInputs {
+        captured_button: controller::first_pressed_button(
+            frame,
+            history,
+            pad_map::BINDABLE_BUTTONS,
+        ),
+        delete,
+        backspace,
+    }
+}
+
 /// Capture-mode raw inputs grouped together. Both Key Config and Pad
 /// Config feed their state in alongside the navigation inputs, so the
 /// pure `update_with` transition takes one bundle instead of a tail of
@@ -146,6 +168,7 @@ pub struct PauseFrame<'a> {
 /// in either state.
 pub(super) fn read_inputs(
     rl: &RaylibHandle,
+    pads: &ControllerFrame,
     keymap: &Keymap,
     pad_map: &PadMap,
     axes: &AxisEdgeTracker,
@@ -159,7 +182,7 @@ pub(super) fn read_inputs(
         || rl.is_key_pressed(KeyboardKey::KEY_P)
         || start_press
         || (enter && !pause_open);
-    let actions = controller::resolve(&ControllerFrame::sample(rl), keymap, pad_map, axes);
+    let actions = controller::resolve(pads, keymap, pad_map, axes);
     MenuInputs {
         up: actions.pressed(ACTION_UP),
         down: actions.pressed(ACTION_DOWN),
@@ -178,42 +201,20 @@ pub(super) fn read_inputs(
 /// without a raylib handle. `overlay_held` (action bits) adds the touch
 /// overlay's held buttons.
 pub(super) fn snapshot_tester(
-    rl: &RaylibHandle,
+    pads: &ControllerFrame,
     keymap: &Keymap,
     pad_map: &PadMap,
+    history: &AxisEdgeTracker,
     overlay_held: u32,
 ) -> [bool; ACTION_COUNT] {
-    // Held actions don't read stick edges, so last frame's stick
-    // readings don't matter here.
-    let actions = controller::resolve(
-        &ControllerFrame::sample(rl),
-        keymap,
-        pad_map,
-        &AxisEdgeTracker::new(),
-    );
+    // `history` keeps the triggers' liveness, so L2/R2 light up exactly
+    // when they fire.
+    let actions = controller::resolve(pads, keymap, pad_map, history);
     let mut out = [false; ACTION_COUNT];
     for (i, slot) in out.iter_mut().enumerate() {
         *slot = actions.down((i + 1) as u32) || overlay_held & (1 << i) != 0;
     }
     out
-}
-
-/// Returns the first bindable gamepad button pressed this frame on any
-/// connected pad, or `None`. "Bindable" = `pad_map::BINDABLE_BUTTONS`:
-/// everything but Start, Guide and the stick clicks. Start stays the
-/// way out of the menu, so capture can't trap the player.
-pub(super) fn first_bindable_button_pressed(rl: &RaylibHandle) -> Option<GamepadButton> {
-    for pad in polled_gamepad_slots(rl.is_window_focused()) {
-        if !rl.is_gamepad_available(pad) {
-            continue;
-        }
-        for btn in pad_map::BINDABLE_BUTTONS {
-            if rl.is_gamepad_button_pressed(pad, *btn) {
-                return Some(*btn);
-            }
-        }
-    }
-    None
 }
 
 fn gamepad_start_pressed(rl: &RaylibHandle) -> bool {
