@@ -747,7 +747,7 @@ function input.held(action) end
 function input.released(action) end
 
 ---Label of the active input source's primary binding for `action` (e.g.
----"Z" on keyboard; "A", "Cross" or "B" for BTN1 on an Xbox, PlayStation
+---"J" on keyboard; "A", "Cross" or "B" for BTN1 on an Xbox, PlayStation
 ---or Switch pad, and "LB", "L1" or "L" for L1). Honors any keymap remap the
 ---player set via the pause menu's Configure Keys flow. Useful for
 ---rendering contextual control prompts. Returns `nil` for unknown
