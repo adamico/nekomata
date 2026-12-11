@@ -242,7 +242,7 @@ enum Command {
     },
     /// Update the nekomata binary in place to the latest GitHub release.
     Update,
-    /// Re-sync engine-managed files (NEKOMATA.md, meta/nekomata.lua,
+    /// Re-sync engine-managed files (NEKOMATA_MANUAL.md, meta/nekomata.lua,
     /// .luarc.json) from the running engine version. Interactive by
     /// default; never touches main.lua or .gitignore.
     Refresh {

@@ -88,10 +88,11 @@ eyeballing the terms, or replace the dep.
 Documentation is written in Markdown. It's formatted with `deno fmt`, but it's
 not a huge deal if there's drift there, so CI doesn't enforce this.
 
-`README_DEV.md` is the user manual. `nekomata init` and `nekomata refresh`
-write it into game projects as `NEKOMATA.md`, so it ships with the version of
-Nekomata that built it. Document user-facing changes there. `README.md` is only
-the repo's short front page.
+`NEKOMATA_MANUAL.md` is the user manual. `nekomata init` and `nekomata refresh`
+copy it into game projects under the same name, so each project carries the
+manual for the version of Nekomata that built it. Document user-facing changes
+there. `README.md` is the repo's front page: a pitch, install and hello world
+that link into the manual. It names no version, so releases don't touch it.
 
 `CHANGELOG.md` contains a list of changes for each version. It is generated
 from Conventional Commit subjects by `just changelog` (git-cliff, `cliff.toml`)
@@ -252,7 +253,7 @@ Linux arm64 runs live in `platforms.yml` (below). Jobs:
 - `changes`: decides whether the build jobs need to run. A change that only
   touches `docs/**` or top-level `*.md` files skips `check`, `web`,
   `web-smoke` and `android`.
-  `README_DEV.md` and `THIRD_PARTY_LICENSES.md` are compiled into the binary,
+  `NEKOMATA_MANUAL.md` and `THIRD_PARTY_LICENSES.md` are compiled into the binary,
   so changing them runs everything.
 - `changelog`: checks `CHANGELOG.md` against a fresh `git-cliff` run. Always
   runs.
@@ -328,7 +329,7 @@ finished stages skip themselves.
 9. Run `just licenses` to regenerate `THIRD_PARTY_LICENSES.md` from the current
    `Cargo.lock`. Review the diff and commit it. (See
    [Third-party licenses](#third-party-licenses) for setup.)
-10. Update the current version in README_DEV.md
+10. Update the current version in NEKOMATA_MANUAL.md
 11. Wait for the platforms run from step 1 to pass (`gh run watch <id>`). If
     it fails, re-run the failed jobs (`gh run rerun <id> --failed`) or fix
     the breakage before going on

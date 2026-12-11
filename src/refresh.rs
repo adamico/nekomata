@@ -1,4 +1,4 @@
-//! `nekomata refresh`: re-sync engine-managed files (`NEKOMATA.md`,
+//! `nekomata refresh`: re-sync engine-managed files (`NEKOMATA_MANUAL.md`,
 //! `meta/nekomata.lua`, `.luarc.json`) from the running engine version.
 //!
 //! Interactive by default — for each file that would change, prompts
@@ -293,7 +293,7 @@ mod tests {
         let dir = tempdir().unwrap();
         crate::init::run(dir.path().to_str().unwrap()).unwrap();
         // Diverge an engine-managed file and a user file.
-        let nekomata_md = dir.path().join("NEKOMATA.md");
+        let nekomata_md = dir.path().join("NEKOMATA_MANUAL.md");
         let main_lua = dir.path().join("main.lua");
         fs::write(&nekomata_md, "stale\n").unwrap();
         fs::write(&main_lua, "-- mine\n").unwrap();
@@ -315,7 +315,7 @@ mod tests {
         // Project with no engine files.
         fs::write(dir.path().join("main.lua"), "-- mine\n").unwrap();
         run(dir.path().to_str().unwrap(), true, false).unwrap();
-        assert!(dir.path().join("NEKOMATA.md").is_file());
+        assert!(dir.path().join("NEKOMATA_MANUAL.md").is_file());
         assert!(dir.path().join("meta/nekomata.lua").is_file());
         assert!(dir.path().join(".luarc.json").is_file());
     }
