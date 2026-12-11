@@ -65,5 +65,5 @@ function _draw(_dt)
   if State.pinned then
     hint = hint .. "  [pinned]"
   end
-  gfx.text(hint, 4, neko.GAME_H - 10, gfx.COLOR_PEACH)
+  gfx.text(hint, 4, neko.GAME_H - 12, gfx.COLOR_PEACH)
 end

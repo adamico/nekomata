@@ -4,7 +4,7 @@
 -- semitones (see synth.sfx in meta/nekomata.lua).
 --
 --   LEFT / RIGHT : walk
---   BTN1 (Z / A) : jump
+--   BTN1 (J / A) : jump
 --
 -- Land on platforms, grab the coins. Every sound is synthesized live:
 --   jump  : square, slides UP   -> classic "boing"

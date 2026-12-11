@@ -6,9 +6,9 @@
 --
 -- Controls:
 --   left/right       move the spawner crosshair
---   btn1 (Z / pad-A) spawn a batch  (held)
---   btn2 (X / pad-B) remove a batch (held)
---   btn3 (C / pad-Y) switch between plain and batched drawing
+--   btn1 (J / pad-A) spawn a batch  (held)
+--   btn2 (K / pad-B) remove a batch (held)
+--   btn3 (L / pad-Y) switch between plain and batched drawing
 --   ` (backtick)     debug overlay: cat count and smoothed frame time
 --                    (dev mode only: `just example catmark`)
 --

@@ -4,7 +4,7 @@ end
 
 function _init()
   -- Hide the OS cursor so we can draw a custom one. Toggle back with
-  -- BTN3 (C / L) to compare.
+  -- BTN3 (L on keyboard) to compare.
   input.set_mouse_visible(false)
 
   State = {
