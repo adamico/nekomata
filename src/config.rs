@@ -111,8 +111,8 @@ pub struct Config {
     /// The **frame cap**: the most frames per second the session runs.
     /// Defaults to [`DEFAULT_MAX_FPS`]. Set via `_config().max_fps`, a
     /// positive whole number; there is no uncapped value. Desktop and
-    /// Android apply it through raylib's target FPS; web doesn't yet and
-    /// runs at `requestAnimationFrame` rate.
+    /// Android apply it through raylib's target FPS; web skips
+    /// `requestAnimationFrame` callbacks (`crate::frame_pacer`).
     pub max_fps: u32,
     /// Android `versionCode`: the integer Android compares to decide an
     /// install is an update. Defaults to 1. Set via
