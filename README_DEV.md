@@ -194,7 +194,7 @@ neko.PLATFORM -- "web" | "android" | "macos" | "linux" | "windows" | "unknown"
 neko.IS_DEV
 neko.IS_RELEASE
 neko.elapsed
-neko.measure_text(text)
+neko.measure_text(text, scale?, spacing?)
 neko.save(t)
 neko.load()
 neko.read_json(path) -- read data/<path> as a Lua table
@@ -219,7 +219,7 @@ _draw(dt)
 
 gfx.clear(color)
 gfx.text(text, x, y, color, alpha?)
-gfx.text_ex(text, x, y, scale, rotation, color, alpha)
+gfx.text_ex(text, x, y, scale, rotation, color, alpha, spacing)
 gfx.rect(x, y, w, h, color, alpha?)
 gfx.rect_fill(x, y, w, h, color, alpha?)
 gfx.rect_ex(x, y, w, h, thickness, color, alpha?)
@@ -605,16 +605,23 @@ Every `gfx` drawing call below takes an optional trailing `alpha` (opacity in
   use `neko.measure_text` — it lives on `neko` rather than `gfx` because
   measurement is a pure utility (no render side-effect) and is callable from any
   callback, including `_init`.
-- `gfx.text_ex(text, x, y, scale, rotation, color, alpha)` — extended `text`:
+- `gfx.text_ex(text, x, y, scale, rotation, color, alpha, spacing)` — extended
+  `text`:
   - `scale` (number) — font-size multiplier. **Use integers** (`1`, `2`, `3`)
     for crisp text since atlas-baked fonts use POINT filtering and integer
     scales preserve the pixel-art look. Fractional values blur.
   - `rotation` (number) — radians. `0` is no rotation. Use `math.rad(45)` for
     literal-degree values. Rotation pivots around the **center** of the
-    unrotated bounding box; `(x, y)` stays the top-left when `rotation = 0`.
+    unrotated, spaced bounding box; `(x, y)` stays the top-left when
+    `rotation = 0`.
     Useful for juice: wiggling subtitles, tilted labels, score popups.
   - `alpha` (number) — opacity in `0..1`. `1.0` is opaque, `0.0` is invisible.
     Use for fade-in/out, dimmed UI, ghosted previews.
+  - `spacing` (number) — **letter spacing**: extra pixels after each glyph, in
+    font pixels, so it's multiplied by `scale`. `0` for none; negative values
+    tighten (`-1` at scale 2 pulls glyphs 2 screen pixels closer). Integers stay
+    crisp at integer scales; fractional values blur. Required: code written for
+    the 7-argument form fails with an "argument #8" error; add a trailing `0`.
 - `gfx.spr(index, x, y, alpha?)` — draw the 16×16 sprite at `index` (1 =
   top-left) from `sprites.png`. Native size, no flips, no rotation, no tint;
   opaque unless you pass `alpha`.
@@ -1272,10 +1279,11 @@ Engine-level info.
   per frame before `_update`. Frame-stable (every read in one frame returns the
   same value). Survives [Reset](#reset); track your own counter from `_init` if
   you need a per-run timer.
-- `neko.measure_text(text)` — returns two values, `width, height` in pixels,
-  for `text` rendered in the bundled font. Pure utility (no rendering); call it
-  from `_init` to pre-compute layouts, or from `_update` / `_draw` for dynamic
-  strings.
+- `neko.measure_text(text, scale?, spacing?)` — returns two values,
+  `width, height` in pixels, for `text` rendered in the game's font, exactly as
+  `gfx.text_ex` draws it at `scale` (default `1`) and `spacing` (default `0`).
+  Pure utility (no rendering); call it from `_init` to pre-compute layouts, or
+  from `_update` / `_draw` for dynamic strings.
 
   ```lua
   local w, h = neko.measure_text("Game Over")

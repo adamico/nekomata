@@ -42,8 +42,9 @@ function gfx.clear(color) end
 ---@param alpha? number  opacity in `0..1`; omit or `1.0` for opaque
 function gfx.text(text, x, y, color, alpha) end
 
----Extended `text`: scale, rotation, and alpha. Rotation pivots around
----the center of the text's unrotated bounding box; (x, y) stays the
+---Extended `text`: scale, rotation, alpha and letter spacing. Rotation
+---pivots around the center of the text's unrotated, spaced bounding
+---box; (x, y) stays the
 ---top-left at `rotation = 0`. Integer scale values render crisp
 ---(monogram is a bitmap font with POINT filter); fractional values
 ---blur, so use integers unless you specifically want a smooth tween.
@@ -54,7 +55,8 @@ function gfx.text(text, x, y, color, alpha) end
 ---@param rotation number   rotation in radians; use `math.rad(deg)` for literal-degree values, `0` for none
 ---@param color    integer  a gfx.COLOR_* constant
 ---@param alpha    number   opacity in `0..1`; `1.0` is opaque
-function gfx.text_ex(text, x, y, scale, rotation, color, alpha) end
+---@param spacing  number   letter spacing in font pixels, added after each glyph and multiplied by `scale`; `0` for none, negative tightens. Integers stay crisp
+function gfx.text_ex(text, x, y, scale, rotation, color, alpha, spacing) end
 
 
 ---Draws a rectangle outline.
@@ -869,14 +871,17 @@ function input.mouse_visible() end
 ---@field elapsed     number   wall-clock seconds since session start; updated once per frame before _update
 neko = {}
 
----Measures `text` in the bundled font and returns its rendered size
----in pixels. Returns two values: `width, height`. Available from any
+---Measures `text` in the game's font and returns its rendered size
+---in pixels, exactly as `gfx.text_ex` draws it at `scale` and
+---`spacing`. Returns two values: `width, height`. Available from any
 ---callback (`_init`, `_update`, `_draw`) — useful for pre-computing
 ---layout once in `_init` and reusing the result every frame.
----@param text string  string to measure
+---@param text     string   string to measure
+---@param scale?   number   font-size multiplier, as in `gfx.text_ex`; defaults to `1`
+---@param spacing? number   letter spacing in font pixels, as in `gfx.text_ex`; defaults to `0`
 ---@return integer width   pixel width
----@return integer height  pixel height (equals the font's line height)
-function neko.measure_text(text) end
+---@return integer height  pixel height (the font's line height times `scale`)
+function neko.measure_text(text, scale, spacing) end
 
 ---Pretty-prints any Lua value to a string. Tables are recursed with
 ---sorted keys; arrays render in order; cycles render as `<cycle>`;

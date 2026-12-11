@@ -218,9 +218,11 @@ fn lua_lit(s: &str) -> String {
 pub const GFX_TEXT_ARGS: &[&str] = &["any", "number", "number", "i32", "number?"];
 
 /// `wrap` argument types for `gfx.text_ex(text, x, y, scale, rotation,
-/// color, alpha)`. `text` is `any`, as for [`GFX_TEXT_ARGS`].
+/// color, alpha, spacing)`. `text` is `any`, as for [`GFX_TEXT_ARGS`].
+/// `spacing` (the **letter spacing**) is required, like every `_ex`
+/// argument.
 pub const GFX_TEXT_EX_ARGS: &[&str] = &[
-    "any", "number", "number", "number", "number", "i32", "number",
+    "any", "number", "number", "number", "number", "i32", "number", "number",
 ];
 
 /// The string `gfx.text` / `gfx.text_ex` draw for a `text` argument of
@@ -400,7 +402,7 @@ pub fn setup_api(lua: &Lua, dev: bool) -> LuaResult<()> {
     // field without erroring.
     neko.set(
         "measure_text",
-        lua.create_function(|_, _s: LuaString| Ok((0i32, 0i32)))?,
+        lua.create_function(|_, _a: (LuaString, Option<f32>, Option<f32>)| Ok((0i32, 0i32)))?,
     )?;
     // `neko.dump` lives in runtime/nekomata.lua so the pretty-printer is
     // pure Lua and easy to fork or override at the script level. The
@@ -841,6 +843,33 @@ mod tests {
         );
     }
 
+    /// `gfx.text_ex` requires a trailing **letter spacing**, so a call
+    /// written for the old 7-argument form fails loudly at arg 8
+    /// instead of drawing with a guessed spacing.
+    #[test]
+    fn gfx_text_ex_requires_spacing_as_arg_8() {
+        let lua = Lua::new();
+        install_wrap_helper(&lua).unwrap();
+        let raw = lua
+            .create_function(|_, _a: (LuaValue, f32, f32, f32, f32, i32, f32, f32)| Ok(()))
+            .unwrap();
+        let wrapped = wrap(&lua, raw, "gfx.text_ex", GFX_TEXT_EX_ARGS).unwrap();
+        lua.globals().set("text_ex", wrapped).unwrap();
+
+        lua.load("text_ex('hi', 0, 0, 1, 0, 1, 1, -1)")
+            .exec()
+            .unwrap();
+        let s = lua
+            .load("text_ex('hi', 0, 0, 1, 0, 1, 1)")
+            .exec()
+            .expect_err("a 7-argument text_ex call must be rejected")
+            .to_string();
+        assert!(
+            s.contains("gfx.text_ex") && s.contains("argument #8") && s.contains("number expected"),
+            "expected an arg 8 rejection, got: {s}"
+        );
+    }
+
     /// Plain draw calls take an optional trailing alpha (`"number?"`).
     /// Omitted or nil reaches the raw fn as `None`; a number arrives as
     /// `Some`; a wrong type is still rejected Lua-side by the wrapper.
@@ -935,7 +964,7 @@ mod tests {
         let sink = drawn.clone();
         let text_ex = lua
             .create_function(
-                move |_, (s, ..): (LuaValue, f32, f32, f32, f32, i32, f32)| {
+                move |_, (s, ..): (LuaValue, f32, f32, f32, f32, i32, f32, f32)| {
                     sink.borrow_mut().push(text_arg(&s));
                     Ok(())
                 },
@@ -954,9 +983,9 @@ mod tests {
             gfx.text(nil, 4, 4, gfx.COLOR_WHITE)
             gfx.text("hi", 4, 4, gfx.COLOR_WHITE)
             gfx.text("faded", 4, 4, gfx.COLOR_WHITE, 0.5)
-            gfx.text_ex(1.5, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0)
-            gfx.text_ex(true, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0)
-            gfx.text_ex(nil, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0)
+            gfx.text_ex(1.5, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0, 0)
+            gfx.text_ex(true, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0, 0)
+            gfx.text_ex(nil, 0, 0, 2, 0, gfx.COLOR_WHITE, 1.0, 0)
             "#,
         )
         .exec()
@@ -1193,7 +1222,9 @@ mod tests {
             )?;
             gfx.set(
                 "text_ex",
-                scope.create_function(|_, _a: (LuaString, f32, f32, f32, f32, i32, f32)| Ok(()))?,
+                scope.create_function(
+                    |_, _a: (LuaString, f32, f32, f32, f32, i32, f32, f32)| Ok(()),
+                )?,
             )?;
             gfx.set(
                 "spr",
@@ -1311,7 +1342,7 @@ mod tests {
                 gfx.tri(10, 10, 30, 10, 20, 30, gfx.COLOR_RED)
                 gfx.tri_fill(10, 10, 30, 10, 20, 30, gfx.COLOR_BLUE)
                 gfx.text("hi", 0, 0, gfx.COLOR_WHITE)
-                gfx.text_ex("hi", 0, 0, 2, math.pi / 4, gfx.COLOR_WHITE, 1.0)
+                gfx.text_ex("hi", 0, 0, 2, math.pi / 4, gfx.COLOR_WHITE, 1.0, 0)
                 gfx.spr(1, neko.GAME_W / 2, neko.GAME_H / 2)
                 gfx.spr_ex(1, 0, 0, true, true, math.pi / 2, gfx.COLOR_WHITE, 1.0)
                 gfx.sspr(0, 0, 16, 16, 10, 10)
@@ -1333,6 +1364,8 @@ mod tests {
                 gfx.sspr(0, 0, 16, 16, 10, 10, 0.5)
                 gfx.px(5, 5, gfx.COLOR_WHITE, 0.5)
                 local mw, mh = neko.measure_text("hello")
+                assert(type(mw) == "number" and type(mh) == "number")
+                mw, mh = neko.measure_text("hello", 2, -1)
                 assert(type(mw) == "number" and type(mh) == "number")
                 assert(type(neko.elapsed) == "number")
                 assert(type(input.pressed(input.LEFT)) == "boolean")
