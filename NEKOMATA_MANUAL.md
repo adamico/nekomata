@@ -765,7 +765,7 @@ palette. Pixels are read in **row-major** order (left-to-right, top-to-bottom):
 Behavior:
 
 - Missing `palette.png` → engine uses the Pico-8 default (16 colors).
-- Hot-reloads like `sprites.png`. Save a new `palette.png` over the old one and
+- Live-reloads like `sprites.png`. Save a new `palette.png` over the old one and
   the running game flips colors immediately.
 - Slot indices outside the palette range render as magenta (`255,0,255,255`) —
   the existing "unknown color" sentinel. If your palette has 8 colors,
@@ -1451,10 +1451,10 @@ function _draw(_dt)
 end
 ```
 
-Hot reload: any save to a file under `data/` triggers the same script re-run
+Live reload: any save to a file under `data/` triggers the same script re-run
 that a `.lua` save does. State globals (capitalized vars set in `_init`) are
 preserved across reloads; if you want a true reset, press F5. Bundled builds
-have no mtimes, so hot reload is a dev-only convenience; exported games read
+have no mtimes, so live reload is a dev-only convenience; exported games read
 once from the bundle.
 
 For CSV, use `read_text` + Lua splitting. A 3-line `string.gmatch` covers the
@@ -1673,29 +1673,108 @@ spr(0, 20, 30)
 
 ### Writing Reload-Friendly Scripts
 
-All Lua code chunks re-execute on save, so any top-level `local` bindings get
-re-bound on auto reload. A `local State` at module scope would get reset to a
-fresh table on every save and obliterate the running game; it has to be a
-global. The pattern:
+In dev mode, saving a `.lua` file (or anything under `data/`) triggers a live
+reload: the engine clears your modules, re-runs the main script and every
+`require`, and swaps in the new `_update` and `_draw`. `State` is kept and
+`_init` does not run again, so you can tweak code mid-play without losing your
+progress. Because every file re-runs from the top on each save, a few rules
+decide whether an edit lands cleanly.
 
-- **Mutable game state** → a single capitalized global, conventionally `State`,
-  assigned only inside `_init`. `_init` runs once at startup and on
-  [Reset](#reset), so the table outlives reloads. Saved edits keep your
-  in-progress game intact.
-- **Constants** → file-scope `local`. Re-binding to the same value each reload
-  is harmless.
-- **Required modules** → either file-scope `local Foo = require("foo")`, or a
-  capitalized global `Foo = require("foo")` if you want `Foo` reachable from
-  every file without re-requiring. Both work; the global form is convenient for
-  engine-wide tables like `Player`, `Enemy`.
+#### Mutable state goes in `State`
 
-General advice: if you want something to persist across the live reload, put it
-into `State`. If you're tuning something and want to see it change
-automatically, leave it inline.
+Everything that changes while the game runs lives in a single capitalized
+global, conventionally `State`, assigned only inside `_init`. `_init` runs once
+at startup and on [Reset](#reset), so the table outlives live reloads. A file's
+`local` bindings are re-bound on every save, so a `local State` at the top of a
+file would be replaced by a fresh table and wipe the running game.
 
-The `.luarc.json` from `nekomata init` enables the `lowercase-global` diagnostic to
-catch the most common footgun: forgetting `local` and accidentally creating a
-global named `score`, `timer`, etc. Capitalize anything you actually mean to
+That includes caches and counters inside **modules** (files you `require`). A
+module holds no mutable state: keep its functions and constants there, and its
+data in `State`.
+
+```lua
+-- enemy.lua
+local Enemy = {}
+
+-- Don't: `local next_id = 1` here resets to 1 on every save.
+function Enemy.spawn(x, y)
+  State.next_enemy_id = (State.next_enemy_id or 0) + 1
+  return { id = State.next_enemy_id, x = x, y = y }
+end
+
+return Enemy
+```
+
+Constants stay as file-scope `local`s: re-binding to the same value each reload
+is harmless, and tuning one shows up on the next save. Required modules can be a
+file-scope `local Foo = require("foo")`, or a capitalized global
+`Foo = require("foo")` if you want `Foo` reachable from every file.
+
+#### The top level of a file only declares things
+
+The top level of a file is for locals, functions, `require`s and data reads
+(`neko.read_json`, `neko.read_text`). Those are safe to repeat on every save.
+Actions belong in `_init` or the callbacks: starting a sound or a pattern,
+setting a shader, spawning things. At the top level they run again on each
+save: a jingle plays again, or a second copy of a pattern starts under the first.
+
+```lua
+local LEVELS = neko.read_json("data/levels.json") -- a read: fine at the top
+
+-- Don't: `sfx.play("start")` here would play on every save.
+
+function _init()
+  State = { level = 1 }
+  sfx.play("start") -- an action: runs once, and again on reset
+  gfx.shader_set("crt")
+end
+```
+
+#### Adding a field to `State` mid-session
+
+`_init` doesn't run on a live reload, so a field you add to it mid-session
+doesn't exist yet in the running game. Initialise it where it's used instead:
+
+```lua
+function _update(dt)
+  State.combo = State.combo or 0 -- new field: appears on the next save
+  if input.pressed(input.BTN1) then
+    State.combo = State.combo + 1
+  end
+end
+```
+
+There is no reload hook. Press F5 to [reset](#reset) when you'd rather start
+over with the new `_init`.
+
+#### Closures stored in `State` go stale
+
+A function stored in `State` is the version from before the save: live reload
+replaces the code in your files, not the values in `State`. Store a key and look
+the behaviour up by it each frame, so the lookup always finds the current code.
+[`examples/scene_switching/`](https://github.com/nekomata-engine/nekomata/tree/main/examples/scene_switching)
+keeps the current scene's name in `State`, not the scene table:
+
+```lua
+local SCENES = {
+  menu = require("scenes.menu"),
+  gameplay = require("scenes.gameplay"),
+}
+
+function _init()
+  State = { scene = "menu" } -- not `scene = SCENES.menu.update`
+end
+
+function _update(dt)
+  SCENES[State.scene].update(dt)
+end
+```
+
+#### Catching stray globals
+
+The `.luarc.json` from `nekomata init` enables the `lowercase-global` diagnostic
+to catch the most common footgun: forgetting `local` and accidentally creating
+a global named `score`, `timer`, etc. Capitalize anything you actually mean to
 make global; lowercase top-level assignments will warn.
 
 See

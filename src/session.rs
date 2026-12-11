@@ -5007,6 +5007,28 @@ mod tests {
         assert_eq!(hp, 3);
     }
 
+    /// The `nekomata init` template is the first game a new developer
+    /// runs; its comments change with the reload rules, its code must
+    /// keep working.
+    #[cfg(desktop)]
+    #[test]
+    fn init_template_builds_and_runs_a_frame() {
+        let files = crate::init::template_files();
+        let main = files
+            .iter()
+            .find(|f| f.rel == "main.lua")
+            .expect("init writes main.lua");
+        let vfs = project(&[("main.lua", &main.contents)]);
+        let game = build_game(&vfs, true, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        let has_state: bool = game
+            .lua
+            .load("_update(1/60) return type(State) == 'table'")
+            .eval()
+            .unwrap();
+        assert!(has_state, "_init should set up State");
+    }
+
     #[test]
     fn build_game_records_script_errors_instead_of_failing() {
         let vfs = project(&[("main.lua", r#"function _init() error("boom") end"#)]);
