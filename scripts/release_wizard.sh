@@ -578,7 +578,7 @@ else
   say "Steps 8, 10 and 11: bump Cargo.toml, the manual's \"Latest release\" line"
   say "and generate the $TAG section of CHANGELOG.md."
   [[ "$(cargo_version)" == "$VERSION" ]] || set_cargo_version "$VERSION"
-  run perl -pi -e "s/^Latest release: \\*\\*v[^*]*\\*\\*/Latest release: **$TAG**/" README_DEV.md
+  run perl -pi -e "s/^Latest release: \\*\\*v[^*]*\\*\\*/Latest release: **$TAG**/" NEKOMATA_MANUAL.md
   run just changelog --tag "$TAG"
   changelog_section > "$NOTES_FILE"
   if [[ ! -s "$NOTES_FILE" ]]; then
@@ -590,11 +590,11 @@ else
   say "The new changelog section:"
   sed 's/^/    /' "$NOTES_FILE"
   say ""
-  if ! grep -q "Latest release: \*\*$TAG\*\*" README_DEV.md; then
-    warn "README_DEV.md's \"Latest release\" line wasn't updated: edit it by hand before committing."
+  if ! grep -q "Latest release: \*\*$TAG\*\*" NEKOMATA_MANUAL.md; then
+    warn "NEKOMATA_MANUAL.md's \"Latest release\" line wasn't updated: edit it by hand before committing."
   fi
   confirm "Commit these as 'chore(release): $TAG'?" || exit 1
-  run git add Cargo.toml Cargo.lock README_DEV.md CHANGELOG.md
+  run git add Cargo.toml Cargo.lock NEKOMATA_MANUAL.md CHANGELOG.md
   run git commit -m "chore(release): $TAG"
 fi
 # Tag in the same stage as the commit: the drift check in 'just ok' fails on

@@ -109,6 +109,12 @@ details, no specs.
   example level JSON) that the game reads at runtime.
 - **Meta file** — a Lua file of LSP type stubs. Never executed, required,
   or bundled.
+- **Manual** — the user documentation for one engine version
+  (`NEKOMATA_MANUAL.md`). Every **project** carries a copy of the manual
+  for the engine that created or last refreshed it, never a separate
+  document.
+  _Avoid_: README (that's the repo's front page, which points into the
+  manual).
 
 ## Persistence
 
