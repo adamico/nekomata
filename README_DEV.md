@@ -475,6 +475,13 @@ Supported fields:
   default is kept. On the web, audio is also suspended while the browser tab is
   hidden and resumes when the player returns, whatever this field says.
   Optional.
+- `max_fps` (default `60`): the frame cap, the most frames per second the game
+  runs. A positive whole number, e.g. `30` or `120`; there is no uncapped value.
+  It replaces the old fixed 60 on desktop, and on Android a 120 Hz phone now
+  runs at 60 unless the game asks for more. `dt` stays the real frame time, so
+  game speed doesn't depend on the cap. Any other value is reported as an error
+  and the default is kept. Web doesn't apply it yet (it runs at the browser's
+  refresh rate); that follows in a later release. Optional.
 - `touch_buttons` (default none): a list of input actions, e.g.
   `{ input.LEFT, input.RIGHT, input.BTN1 }`, to show as on-screen buttons for
   touch players. Any of `LEFT`, `RIGHT`, `UP`, `DOWN`, `BTN1`, `BTN2` and `BTN3`;
@@ -514,6 +521,7 @@ function _config()
     -- pause_menu = false, -- optional; default true
     -- initial_fullscreen = true, -- optional; default false
     -- pause_on_focus_lost = false, -- optional; default true
+    -- max_fps = 30,       -- optional; default 60
     -- touch_buttons = { input.LEFT, input.RIGHT, input.BTN1 }, -- optional
     -- android_version_code = 2,       -- optional; default 1
     -- android_version_name = "1.1",   -- optional; default "1.0"

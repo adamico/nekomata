@@ -108,6 +108,12 @@ pub struct Config {
     /// action `i + 1`). Set via `_config().touch_buttons = { input.LEFT,
     /// … }`. Zero (the default) means no overlay.
     pub touch_buttons: u32,
+    /// The **frame cap**: the most frames per second the session runs.
+    /// Defaults to [`DEFAULT_MAX_FPS`]. Set via `_config().max_fps`, a
+    /// positive whole number; there is no uncapped value. Desktop and
+    /// Android apply it through raylib's target FPS; web doesn't yet and
+    /// runs at `requestAnimationFrame` rate.
+    pub max_fps: u32,
     /// Android `versionCode`: the integer Android compares to decide an
     /// install is an update. Defaults to 1. Set via
     /// `_config().android_version_code`.
@@ -149,6 +155,9 @@ impl Orientation {
     }
 }
 
+/// The **frame cap** when `_config().max_fps` isn't set.
+pub const DEFAULT_MAX_FPS: u32 = 60;
+
 /// The largest `versionCode` Google Play accepts.
 pub const MAX_ANDROID_VERSION_CODE: u32 = 2_100_000_000;
 
@@ -165,6 +174,7 @@ impl Default for Config {
             initial_fullscreen: false,
             pause_on_focus_lost: true,
             touch_buttons: 0,
+            max_fps: DEFAULT_MAX_FPS,
             android_version_code: 1,
             android_version_name: "1.0".into(),
             orientation: Orientation::Landscape,
@@ -230,6 +240,9 @@ impl Config {
                     config.pause_on_focus_lost = b;
                 }
                 config.touch_buttons = touch_buttons(&tbl, error_sink.as_deref_mut());
+                if let Some(fps) = max_fps(&tbl, error_sink.as_deref_mut()) {
+                    config.max_fps = fps;
+                }
                 read_android_fields(&tbl, &mut config, error_sink.as_deref_mut());
             }
             Err(e) => {
@@ -319,6 +332,36 @@ fn touch_buttons(tbl: &LuaTable, mut error_sink: Option<&mut Option<String>>) ->
         }
     }
     buttons
+}
+
+/// Reads `_config().max_fps`, the **frame cap**. `None` (keep the
+/// default) when the field is missing; a value that isn't a positive
+/// whole number is logged, recorded in `error_sink`, and also reads as
+/// `None`. Capped at `i32::MAX` so it always fits raylib's target FPS.
+fn max_fps(tbl: &LuaTable, error_sink: Option<&mut Option<String>>) -> Option<u32> {
+    let value = tbl.get::<LuaValue>("max_fps").unwrap_or(LuaValue::Nil);
+    if value.is_nil() {
+        return None;
+    }
+    let n = match value {
+        LuaValue::Integer(n) => Some(n),
+        LuaValue::Number(n) if n.fract() == 0.0 => Some(n as i64),
+        _ => None,
+    };
+    match n {
+        Some(n) if (1..=i64::from(i32::MAX)).contains(&n) => Some(n as u32),
+        _ => {
+            let msg = format!(
+                "_config: max_fps must be a positive whole number, got {}",
+                describe(&value)
+            );
+            crate::msg::err!("{}", msg);
+            if let Some(sink) = error_sink {
+                *sink = Some(msg);
+            }
+            None
+        }
+    }
 }
 
 /// Reads the Android app identity and display fields into `config`. A
@@ -433,6 +476,37 @@ mod tests {
         let mut err = None;
         let config = Config::read_from_lua(&lua, Some(&mut err));
         (config, err)
+    }
+
+    #[test]
+    fn max_fps_defaults_to_60() {
+        let (config, err) = read("function _config() return {} end");
+        assert_eq!(config.max_fps, 60);
+        assert_eq!(err, None);
+    }
+
+    #[test]
+    fn max_fps_reads_a_positive_whole_number() {
+        for (src, want) in [("30", 30), ("120", 120), ("1", 1), ("60.0", 60)] {
+            let (config, err) = read(&format!(
+                "function _config() return {{ max_fps = {src} }} end"
+            ));
+            assert_eq!(config.max_fps, want, "{src}");
+            assert_eq!(err, None, "{src}");
+        }
+    }
+
+    #[test]
+    fn max_fps_must_be_a_positive_whole_number() {
+        for bad in ["0", "-30", "1.5", r#""60""#, "true"] {
+            let (config, err) = read(&format!(
+                "function _config() return {{ max_fps = {bad} }} end"
+            ));
+            assert_eq!(config.max_fps, 60, "{bad} keeps the default");
+            let msg = err.unwrap_or_else(|| panic!("max_fps = {bad} reported no error"));
+            assert!(msg.contains("max_fps"), "{msg}");
+            assert!(msg.contains("positive whole number"), "{msg}");
+        }
     }
 
     #[test]
