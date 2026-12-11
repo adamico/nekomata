@@ -868,6 +868,9 @@ pub struct InputState {
     /// the precomputed `mapping` so multi-pad setups label correctly.
     last_pad: Option<i32>,
     gamepad_family: GamepadFamily,
+    /// Left and right stick, `x, y` in `-1..1`, from
+    /// `controller::resolve_sticks`. Read by `input.stick(n)`.
+    sticks: [controller::Stick; 2],
     /// Touch points by index, positions in game pixels. Filled by
     /// `set_touches` after `sample`.
     touches: TouchFrame<(i32, i32)>,
@@ -905,6 +908,8 @@ impl InputState {
             Some(pad) => frame.pad_family(pad),
             None => frame.active_family(),
         };
+        let sticks =
+            controller::resolve_sticks(&frame, last_source, last_pad, actions.actions_down);
         let mapping = mapping_table(keymap, pad_map, last_source, gamepad_family);
         let mut keys_held = 0u128;
         let mut keys_pressed = 0u128;
@@ -945,6 +950,7 @@ impl InputState {
             last_source,
             last_pad,
             gamepad_family,
+            sticks,
             touches: [None; MAX_TOUCHES],
         }
     }
@@ -983,6 +989,9 @@ impl InputState {
         self.actions_down |= presses.held;
         self.actions_pressed |= presses.pressed;
         self.actions_released |= presses.released;
+        if self.last_source != InputSource::Gamepad {
+            self.sticks[0] = controller::direction_stick(self.actions_down);
+        }
         self.clear_touches(presses.owned);
         if presses.owns_mouse {
             self.mouse_left_down = false;
@@ -1133,6 +1142,25 @@ impl InputState {
     /// the edge rules.
     pub fn mouse_over(&self, x: f32, y: f32, w: f32, h: f32) -> bool {
         self.cursor_on_screen && point_in_rect(self.mouse_x, self.mouse_y, x, y, w, h)
+    }
+
+    /// Stick `n` (1 = left, 2 = right) as `x, y` in `-1..1`, or `None`
+    /// for any other `n`.
+    pub fn stick(&self, n: f64) -> Option<controller::Stick> {
+        match n {
+            1.0 => Some(self.sticks[0]),
+            2.0 => Some(self.sticks[1]),
+            _ => None,
+        }
+    }
+
+    /// Test-only snapshot with both sticks set.
+    #[cfg(test)]
+    pub fn with_sticks_for_test(sticks: [controller::Stick; 2]) -> Self {
+        Self {
+            sticks,
+            ..Self::default()
+        }
     }
 
     /// Test-only snapshot with these action bitmasks (bit `i` = action

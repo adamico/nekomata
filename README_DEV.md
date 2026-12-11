@@ -305,6 +305,10 @@ input.LEFT, input.RIGHT, input.UP, input.DOWN
 input.BTN1, input.BTN2, input.BTN3
 input.SOURCE_KEYBOARD, input.SOURCE_GAMEPAD
 
+-- Input -- analog sticks
+
+input.stick(n)
+
 -- Input -- mouse
 
 input.mouse()
@@ -988,6 +992,17 @@ For UI prompts that adapt to the device the player is using:
 local btn = input.mapping_for(input.BTN1) or "?"
 gfx.text("Press " .. btn .. " to jump", 10, 10, gfx.COLOR_WHITE)
 ```
+
+#### Analog sticks
+
+- `input.stick(n)` — returns `x, y` in `-1..1` for stick `n` (1 = left, 2 =
+  right; y grows down). A radial deadzone makes a resting stick read exactly
+  `0, 0`, and the range past it is rescaled so small tilts start from zero. It
+  reads the most recently active pad, the one that drives the glyphs. When the
+  last source isn't a pad, stick 1 reads the held direction actions (keyboard or
+  touch) as ±1, diagonals normalised to length 1, and stick 2 reads `0, 0`;
+  check `input.last_source() == input.SOURCE_GAMEPAD` to tell a real pad apart.
+  Any `n` other than 1 or 2 is an argument error.
 
 #### Mouse
 

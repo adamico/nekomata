@@ -7,8 +7,9 @@
 //! built by hand.
 
 use crate::input::{
-    AxisEdgeTracker, BINDINGS, Binding, GamepadFamily, InputSource, KEY_TABLE, MAX_GAMEPADS,
-    STICK_DEADZONE, effective_face_buttons, polled_gamepad_slots,
+    ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP, AxisEdgeTracker, BINDINGS, Binding,
+    GamepadFamily, InputSource, KEY_TABLE, MAX_GAMEPADS, STICK_DEADZONE, action_bit,
+    effective_face_buttons, polled_gamepad_slots,
 };
 use crate::keymap::{KEY_LABELS, Keymap};
 use crate::pad_map::PadMap;
@@ -342,6 +343,73 @@ fn action_fires(
             }
         }
     })
+}
+
+/// One stick's position, `x, y` in `-1..1`; `y` grows downward.
+pub type Stick = (f32, f32);
+
+/// Both sticks, left then right, as `input.stick(1)` and `input.stick(2)`
+/// read them. When the last source is a pad, they read that pad (`pad`,
+/// the slot that drives the glyphs) through [`radial_deadzone`]. Any other
+/// source falls back to [`direction_stick`] on stick 1 and rest on stick 2.
+pub fn resolve_sticks(
+    frame: &ControllerFrame,
+    source: InputSource,
+    pad: Option<i32>,
+    actions_down: u32,
+) -> [Stick; 2] {
+    if source != InputSource::Gamepad {
+        return [direction_stick(actions_down), (0.0, 0.0)];
+    }
+    let Some(p) = pad.and_then(|slot| {
+        frame
+            .polled_pads()
+            .find_map(|(s, p)| (s == slot).then_some(p))
+    }) else {
+        return [(0.0, 0.0); 2];
+    };
+    let read = |x, y| radial_deadzone(p.axis(x), p.axis(y));
+    [
+        read(
+            GamepadAxis::GAMEPAD_AXIS_LEFT_X,
+            GamepadAxis::GAMEPAD_AXIS_LEFT_Y,
+        ),
+        read(
+            GamepadAxis::GAMEPAD_AXIS_RIGHT_X,
+            GamepadAxis::GAMEPAD_AXIS_RIGHT_Y,
+        ),
+    ]
+}
+
+/// Applies the radial deadzone: a stick within [`STICK_DEADZONE`] of the
+/// centre reads exactly `0, 0`, and the range past it is rescaled to
+/// `0..1` along the same heading, capped at magnitude 1.
+pub fn radial_deadzone(x: f32, y: f32) -> Stick {
+    let m = x.hypot(y);
+    if m <= STICK_DEADZONE {
+        return (0.0, 0.0);
+    }
+    let scaled = ((m - STICK_DEADZONE) / (1.0 - STICK_DEADZONE)).min(1.0);
+    (x / m * scaled, y / m * scaled)
+}
+
+/// The stick fallback for keyboard and touch: the held direction actions
+/// as `±1`, a diagonal normalised to length 1.
+pub fn direction_stick(actions_down: u32) -> Stick {
+    let held = |a| actions_down & action_bit(a) != 0;
+    let axis = |neg, pos| f32::from(i8::from(held(pos)) - i8::from(held(neg)));
+    let (x, y) = (
+        axis(ACTION_LEFT, ACTION_RIGHT),
+        axis(ACTION_UP, ACTION_DOWN),
+    );
+    if x != 0.0 && y != 0.0 {
+        (
+            x * std::f32::consts::FRAC_1_SQRT_2,
+            y * std::f32::consts::FRAC_1_SQRT_2,
+        )
+    } else {
+        (x, y)
+    }
 }
 
 /// Returns the input source that holds any bound action this frame
@@ -737,6 +805,128 @@ mod tests {
         assert_eq!(
             detect_source(&f, &km, &pm, InputSource::Gamepad),
             (InputSource::Gamepad, None)
+        );
+    }
+
+    /// A frame with one Xbox pad at slot 0 whose left stick reads `x, y`
+    /// and right stick reads `rx, ry`, resolved with that pad as the
+    /// last source.
+    fn pad_sticks(x: f32, y: f32, rx: f32, ry: f32) -> [(f32, f32); 2] {
+        let mut f = pad(GamepadFamily::Xbox);
+        f.pads[0].axes[GAMEPAD_AXIS_LEFT_X as usize] = x;
+        f.pads[0].axes[GAMEPAD_AXIS_LEFT_Y as usize] = y;
+        f.pads[0].axes[GAMEPAD_AXIS_RIGHT_X as usize] = rx;
+        f.pads[0].axes[GAMEPAD_AXIS_RIGHT_Y as usize] = ry;
+        let actions = down(&f);
+        resolve_sticks(&f, InputSource::Gamepad, Some(0), actions)
+    }
+
+    #[test]
+    fn a_resting_stick_reads_exactly_zero() {
+        assert_eq!(pad_sticks(0.0, 0.0, 0.0, 0.0), [(0.0, 0.0); 2]);
+        // Drift inside the deadzone is swallowed on both sticks.
+        assert_eq!(pad_sticks(0.2, -0.1, -0.25, 0.05), [(0.0, 0.0); 2]);
+        assert_eq!(pad_sticks(0.3, 0.0, 0.0, -0.3), [(0.0, 0.0); 2]);
+    }
+
+    fn magnitude((x, y): (f32, f32)) -> f32 {
+        x.hypot(y)
+    }
+
+    #[test]
+    fn a_tilt_just_past_the_deadzone_starts_near_zero() {
+        let [left, right] = pad_sticks(0.31, 0.0, 0.0, -0.31);
+        assert!(left.0 > 0.0 && left.0 < 0.02, "{left:?}");
+        assert_eq!(left.1, 0.0);
+        assert!(right.1 < 0.0 && right.1 > -0.02, "{right:?}");
+        assert_eq!(right.0, 0.0);
+        // Radial, not per axis: a diagonal past the deadzone moves both
+        // axes even though neither alone is past 0.3.
+        let [diag, _] = pad_sticks(0.25, 0.25, 0.0, 0.0);
+        assert!(diag.0 > 0.0 && diag.1 > 0.0, "{diag:?}");
+    }
+
+    #[test]
+    fn full_tilt_reads_magnitude_one() {
+        let [left, right] = pad_sticks(-1.0, 0.0, 0.0, 1.0);
+        assert_eq!(left, (-1.0, 0.0));
+        assert_eq!(right, (0.0, 1.0));
+        // A square-gated pad reaching both corners still caps at 1.
+        let [corner, _] = pad_sticks(1.0, 1.0, 0.0, 0.0);
+        assert!((magnitude(corner) - 1.0).abs() < 1e-6, "{corner:?}");
+        assert!((corner.0 - corner.1).abs() < 1e-6, "keeps its heading");
+    }
+
+    #[test]
+    fn the_rescaled_response_rises_monotonically() {
+        let mut last = 0.0;
+        for step in 0..=100 {
+            let v = step as f32 / 100.0;
+            let m = magnitude(pad_sticks(v, 0.0, 0.0, 0.0)[0]);
+            assert!(m >= last, "dropped at {v}: {m} < {last}");
+            assert!(m <= 1.0);
+            last = m;
+        }
+        assert_eq!(last, 1.0);
+        assert!(
+            magnitude(pad_sticks(0.4, 0.0, 0.0, 0.0)[0])
+                < magnitude(pad_sticks(0.6, 0.0, 0.0, 0.0)[0])
+        );
+    }
+
+    fn keyboard_sticks(held: &[KeyboardKey]) -> [(f32, f32); 2] {
+        let f = keys(held);
+        resolve_sticks(&f, InputSource::Keyboard, None, down(&f))
+    }
+
+    #[test]
+    fn the_keyboard_fallback_reads_directions_on_stick_one() {
+        assert_eq!(keyboard_sticks(&[]), [(0.0, 0.0); 2]);
+        assert_eq!(keyboard_sticks(&[KEY_LEFT])[0], (-1.0, 0.0));
+        assert_eq!(keyboard_sticks(&[KEY_D])[0], (1.0, 0.0));
+        assert_eq!(keyboard_sticks(&[KEY_UP])[0], (0.0, -1.0));
+        assert_eq!(keyboard_sticks(&[KEY_S])[0], (0.0, 1.0));
+        assert_eq!(keyboard_sticks(&[KEY_LEFT, KEY_RIGHT])[0], (0.0, 0.0));
+        for held in [[KEY_UP, KEY_RIGHT], [KEY_DOWN, KEY_LEFT]] {
+            let [s1, s2] = keyboard_sticks(&held);
+            assert!((magnitude(s1) - 1.0).abs() < 1e-6, "{held:?}: {s1:?}");
+            assert!((s1.0.abs() - s1.1.abs()).abs() < 1e-6, "{s1:?}");
+            assert_eq!(s2, (0.0, 0.0), "stick 2 rests on the keyboard");
+        }
+        let [ur, _] = keyboard_sticks(&[KEY_UP, KEY_RIGHT]);
+        assert!(ur.0 > 0.0 && ur.1 < 0.0);
+    }
+
+    #[test]
+    fn the_fallback_reads_directions_from_any_source_but_a_pad() {
+        // Touch-overlay direction bits arrive as action bits too.
+        let f = ControllerFrame::default();
+        let held = bits(&[ACTION_DOWN]);
+        assert_eq!(
+            resolve_sticks(&f, InputSource::Keyboard, None, held),
+            [(0.0, 1.0), (0.0, 0.0)]
+        );
+        assert_eq!(direction_stick(held), (0.0, 1.0));
+    }
+
+    #[test]
+    fn sticks_read_the_most_recently_active_pad() {
+        let mut f = pad(GamepadFamily::Xbox);
+        f.pads[1] = plugged(GamepadFamily::PlayStation);
+        f.pads[0].axes[GAMEPAD_AXIS_LEFT_X as usize] = -1.0;
+        f.pads[1].axes[GAMEPAD_AXIS_RIGHT_Y as usize] = 1.0;
+        let [l, r] = resolve_sticks(&f, InputSource::Gamepad, Some(1), 0);
+        assert_eq!((l, r), ((0.0, 0.0), (0.0, 1.0)));
+        // An unplugged or unfocused last pad reads rest.
+        f.pads[1].available = false;
+        assert_eq!(
+            resolve_sticks(&f, InputSource::Gamepad, Some(1), 0),
+            [(0.0, 0.0); 2]
+        );
+        f.focused = false;
+        assert_eq!(
+            resolve_sticks(&f, InputSource::Gamepad, Some(0), 0),
+            [(0.0, 0.0); 2]
         );
     }
 

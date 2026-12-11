@@ -424,6 +424,16 @@ fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
     )?;
 
     let s = Rc::clone(&bridge.state);
+    let stick = lua.create_function(move |_, n: f64| {
+        s.get().stick(n).ok_or_else(|| {
+            LuaError::RuntimeError(format!(
+                "bad argument #1 to 'input.stick' (1 or 2 expected, got {n})"
+            ))
+        })
+    })?;
+    input.set("stick", wrap(lua, stick, "input.stick", &["number"])?)?;
+
+    let s = Rc::clone(&bridge.state);
     let mouse = lua.create_function(move |_, ()| Ok(s.get().mouse_position()))?;
     input.set("mouse", wrap(lua, mouse, "input.mouse", &[])?)?;
 
@@ -4250,6 +4260,40 @@ mod tests {
             assert(input.pressed(input.L1) and not input.pressed(input.BTN4))
             assert(input.released(input.SELECT) and not input.released(input.L2))
             assert(not input.held(14) and not input.pressed(14))
+            "#,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    /// `input.stick(n)` returns the snapshot's stick `n` as `x, y`; an
+    /// `n` other than 1 or 2 is an argument error.
+    #[test]
+    fn input_stick_reads_the_snapshot_sticks() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let bridge = InputBridge::new();
+        bridge.state.set(input::InputState::with_sticks_for_test([
+            (0.5, -0.25),
+            (-1.0, 0.0),
+        ]));
+        register_input_api(&lua, &bridge).unwrap();
+        lua.load(
+            r#"
+            local x, y = input.stick(1)
+            assert(x == 0.5 and y == -0.25, x .. "," .. y)
+            assert(select('#', input.stick(1)) == 2)
+            x, y = input.stick(2)
+            assert(x == -1 and y == 0, x .. "," .. y)
+            for _, n in ipairs({ 0, 3, -1, 1.5 }) do
+              local ok, err = pcall(input.stick, n)
+              assert(not ok and tostring(err):find("bad argument #1 to 'input.stick'", 1, true), tostring(err))
+            end
+            for _, n in ipairs({ "1", true, {} }) do
+              local ok, err = pcall(input.stick, n)
+              assert(not ok and tostring(err):find("number expected", 1, true), tostring(err))
+            end
+            assert(not pcall(input.stick))
             "#,
         )
         .exec()
