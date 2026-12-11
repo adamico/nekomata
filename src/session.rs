@@ -9,7 +9,8 @@
 
 use crate::api::{fallible, record_err, register_data_api, register_shader_api, setup_api, wrap};
 use crate::assets::{
-    MusicLibrary, SfxLibrary, SpriteSheet, clear_user_modules, install_require, load_script,
+    MusicLibrary, SfxLibrary, SpriteSheet, clear_user_modules, compile_changed_lua,
+    install_require, load_script,
 };
 #[cfg(desktop)]
 use crate::capture::{Recorder, save_screenshot};
@@ -1371,13 +1372,19 @@ impl Callbacks {
 enum ScriptReload {
     /// The main script re-ran and `callbacks` now holds the new pair.
     Reloaded,
+    /// A `.lua` file changed since the last successful reload doesn't
+    /// compile, so nothing ran: modules, globals and `callbacks` are as
+    /// they were. Holds the compile error.
+    Skipped(String),
     /// The main script (or a module it required) raised an error while
     /// re-running. `callbacks` keeps the previous pair; globals the
     /// script assigned before the error stay assigned.
     RuntimeError(String),
 }
 
-/// The script part of **live reload**, with no window: clears the user
+/// The script part of **live reload**, with no window: compiles every
+/// `.lua` file changed since `since` (the last successful reload) and
+/// skips the reload if one doesn't compile; otherwise clears the user
 /// **modules** so they load again, re-runs the main script in the
 /// existing VM, and rebinds `callbacks` on success. `State` and other
 /// globals survive and `_init` does not run; **reset** is the way to
@@ -1385,7 +1392,18 @@ enum ScriptReload {
 ///
 /// The caller owns when to reload (mtime bookkeeping), asset reloads,
 /// logging, the error overlay and stopping patterns.
-fn reload_script(lua: &Lua, vfs: &dyn VirtualFs, callbacks: &mut Callbacks) -> ScriptReload {
+fn reload_script(
+    lua: &Lua,
+    vfs: &dyn VirtualFs,
+    since: Option<SystemTime>,
+    callbacks: &mut Callbacks,
+) -> ScriptReload {
+    // A half-typed save must not leave the game half-applied: check that
+    // every file changed since the last successful reload compiles
+    // before clearing or running anything.
+    if let Err(e) = compile_changed_lua(lua, vfs, since) {
+        return ScriptReload::Skipped(e.to_string());
+    }
     // Drop cached require results so dependencies re-execute when the
     // main script re-runs. Built-in libs are untouched.
     if let Err(e) = clear_user_modules(lua, vfs) {
@@ -1591,7 +1609,13 @@ struct Session {
     music: Rc<std::cell::RefCell<MusicLibrary<'static>>>,
 
     last_error: Option<String>,
+    /// Newest `.lua` mtime at the last reload check, whatever its
+    /// outcome, so a skipped save isn't retried every frame.
     last_modified: Option<SystemTime>,
+    /// Newest `.lua` mtime at the last successful **live reload** (or
+    /// at startup). The reload compiles every file changed since, so a
+    /// save made while another file was broken is checked again.
+    last_reload_mtime: Option<SystemTime>,
     /// Newest mtime across `data/` at the last reload check. A change
     /// pokes the same script-reload path as a `.lua` save, so top-level
     /// `neko.read_json` / `neko.read_text` calls re-execute with
@@ -1829,6 +1853,7 @@ impl Session {
             music,
             last_error,
             last_modified,
+            last_reload_mtime: last_modified,
             last_data_mtime,
             palette_mtime,
             show_debug: false,
@@ -2535,7 +2560,12 @@ impl Session {
         let lua_changed = new_mtime.is_some() && new_mtime != self.last_modified;
         let data_changed = new_data_mtime.is_some() && new_data_mtime != self.last_data_mtime;
         if lua_changed || data_changed {
-            match reload_script(&self.lua, self.vfs.as_ref(), &mut self.callbacks) {
+            match reload_script(
+                &self.lua,
+                self.vfs.as_ref(),
+                self.last_reload_mtime,
+                &mut self.callbacks,
+            ) {
                 ScriptReload::Reloaded => {
                     let cause = if lua_changed { "" } else { " (data/)" };
                     crate::msg::info!(
@@ -2543,7 +2573,13 @@ impl Session {
                         self.vfs.script_name()
                     );
                     self.last_error = None;
+                    self.last_reload_mtime = new_mtime;
                     crate::pattern_registry::stop_all();
+                }
+                ScriptReload::Skipped(e) => {
+                    let msg = format!("reload skipped: {e}");
+                    crate::msg::err!("{}", msg);
+                    self.last_error = Some(msg);
                 }
                 ScriptReload::RuntimeError(e) => {
                     let msg = format!("reload: {e}");
@@ -5535,9 +5571,10 @@ mod tests {
                 ("player.lua", "return { hp = 3 }"),
             ]);
             let (game, mut callbacks) = start(&vfs);
+            let since = vfs.freshest_lua_mtime();
 
             save(&dir, "player.lua", "return { hp = 5 }");
-            let outcome = reload_script(&game.lua, vfs.as_ref(), &mut callbacks);
+            let outcome = reload_script(&game.lua, vfs.as_ref(), since, &mut callbacks);
 
             assert_eq!(outcome, ScriptReload::Reloaded);
             let hp: i32 = game.lua.load("return Player.hp").eval().unwrap();
@@ -5555,12 +5592,13 @@ mod tests {
             "#;
             let (dir, vfs) = disk_project(&[("main.lua", main)]);
             let (game, mut callbacks) = start(&vfs);
+            let since = vfs.freshest_lua_mtime();
             let update = callbacks.update.clone().unwrap();
             update.call::<()>(()).unwrap();
             update.call::<()>(()).unwrap();
 
             save(&dir, "main.lua", &format!("{main}\n-- edited"));
-            let outcome = reload_script(&game.lua, vfs.as_ref(), &mut callbacks);
+            let outcome = reload_script(&game.lua, vfs.as_ref(), since, &mut callbacks);
 
             assert_eq!(outcome, ScriptReload::Reloaded);
             let (score, inits): (i32, i32) =
@@ -5572,9 +5610,10 @@ mod tests {
         fn a_reload_binds_the_edited_callbacks() {
             let (dir, vfs) = disk_project(&[("main.lua", "function _update() Ran = 'old' end")]);
             let (game, mut callbacks) = start(&vfs);
+            let since = vfs.freshest_lua_mtime();
 
             save(&dir, "main.lua", "function _update() Ran = 'new' end");
-            let outcome = reload_script(&game.lua, vfs.as_ref(), &mut callbacks);
+            let outcome = reload_script(&game.lua, vfs.as_ref(), since, &mut callbacks);
 
             assert_eq!(outcome, ScriptReload::Reloaded);
             callbacks.update.unwrap().call::<()>(()).unwrap();
@@ -5586,13 +5625,14 @@ mod tests {
         fn a_runtime_error_keeps_the_previous_callbacks_bound() {
             let (dir, vfs) = disk_project(&[("main.lua", "function _update() Ran = 'old' end")]);
             let (game, mut callbacks) = start(&vfs);
+            let since = vfs.freshest_lua_mtime();
 
             save(
                 &dir,
                 "main.lua",
                 "function _update() Ran = 'new' end\nerror('kaboom')",
             );
-            let outcome = reload_script(&game.lua, vfs.as_ref(), &mut callbacks);
+            let outcome = reload_script(&game.lua, vfs.as_ref(), since, &mut callbacks);
 
             let ScriptReload::RuntimeError(msg) = outcome else {
                 panic!("expected a runtime error, got {outcome:?}");
@@ -5610,13 +5650,96 @@ mod tests {
                 ("data/level.json", r#"{ "w": 3 }"#),
             ]);
             let (game, mut callbacks) = start(&vfs);
+            let since = vfs.freshest_lua_mtime();
 
             save(&dir, "data/level.json", r#"{ "w": 7 }"#);
-            let outcome = reload_script(&game.lua, vfs.as_ref(), &mut callbacks);
+            let outcome = reload_script(&game.lua, vfs.as_ref(), since, &mut callbacks);
 
             assert_eq!(outcome, ScriptReload::Reloaded);
             let w: i32 = game.lua.load("return Level.w").eval().unwrap();
             assert_eq!(w, 7);
+        }
+
+        #[test]
+        fn a_module_that_does_not_compile_skips_the_reload() {
+            let main = r#"
+                Player = require("player")
+                Saves = (Saves or 0) + 1
+                function _update() Ran = 'old' end
+            "#;
+            let (dir, vfs) =
+                disk_project(&[("main.lua", main), ("player.lua", "return { hp = 3 }")]);
+            let (game, mut callbacks) = start(&vfs);
+            let since = vfs.freshest_lua_mtime();
+
+            save(&dir, "main.lua", &main.replace("'old'", "'new'"));
+            save(&dir, "player.lua", "return { hp = = 5 }");
+            let outcome = reload_script(&game.lua, vfs.as_ref(), since, &mut callbacks);
+
+            let ScriptReload::Skipped(msg) = outcome else {
+                panic!("expected a skipped reload, got {outcome:?}");
+            };
+            assert!(
+                msg.contains("player.lua") && msg.contains(":1:"),
+                "got: {msg}"
+            );
+            callbacks.update.unwrap().call::<()>(()).unwrap();
+            let (ran, saves, hp, cached): (String, i32, i32, bool) = game
+                .lua
+                .load(r#"return Ran, Saves, Player.hp, package.loaded.player == Player"#)
+                .eval()
+                .unwrap();
+            assert_eq!((ran.as_str(), saves, hp, cached), ("old", 1, 3, true));
+        }
+
+        #[test]
+        fn fixing_the_file_applies_every_edit_since_the_last_good_reload() {
+            let (dir, vfs) = disk_project(&[
+                (
+                    "main.lua",
+                    r#"Player = require("player") Enemy = require("enemy")"#,
+                ),
+                ("player.lua", "return { hp = 3 }"),
+                ("enemy.lua", "return { hp = 1 }"),
+            ]);
+            let (game, mut callbacks) = start(&vfs);
+            let since = vfs.freshest_lua_mtime();
+
+            save(&dir, "player.lua", "return { hp = }");
+            let outcome = reload_script(&game.lua, vfs.as_ref(), since, &mut callbacks);
+            assert!(matches!(outcome, ScriptReload::Skipped(_)), "{outcome:?}");
+            save(&dir, "enemy.lua", "return { hp = 2 }");
+            let outcome = reload_script(&game.lua, vfs.as_ref(), since, &mut callbacks);
+            assert!(matches!(outcome, ScriptReload::Skipped(_)), "{outcome:?}");
+
+            save(&dir, "player.lua", "return { hp = 5 }");
+            let outcome = reload_script(&game.lua, vfs.as_ref(), since, &mut callbacks);
+
+            assert_eq!(outcome, ScriptReload::Reloaded);
+            let hps: (i32, i32) = game.lua.load("return Player.hp, Enemy.hp").eval().unwrap();
+            assert_eq!(hps, (5, 2));
+        }
+
+        #[test]
+        fn an_untouched_broken_file_nothing_requires_does_not_block_a_reload() {
+            let (dir, vfs) =
+                disk_project(&[("main.lua", "Hp = 3"), ("scratch.lua", "this is not lua")]);
+            let long_ago = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
+            fs::File::options()
+                .write(true)
+                .open(dir.path().join("scratch.lua"))
+                .unwrap()
+                .set_modified(long_ago)
+                .unwrap();
+            let (game, mut callbacks) = start(&vfs);
+            let since = vfs.freshest_lua_mtime();
+
+            save(&dir, "main.lua", "Hp = 5");
+            let outcome = reload_script(&game.lua, vfs.as_ref(), since, &mut callbacks);
+
+            assert_eq!(outcome, ScriptReload::Reloaded);
+            let hp: i32 = game.lua.load("return Hp").eval().unwrap();
+            assert_eq!(hp, 5);
         }
 
         /// A class **module** in the usual Lua style.
@@ -5636,9 +5759,10 @@ mod tests {
             "#;
             let (dir, vfs) = disk_project(&[("main.lua", main), ("enemy.lua", ENEMY)]);
             let (game, mut callbacks) = start(&vfs);
+            let since = vfs.freshest_lua_mtime();
 
             save(&dir, "enemy.lua", &ENEMY.replace("return 1", "return 2"));
-            let outcome = reload_script(&game.lua, vfs.as_ref(), &mut callbacks);
+            let outcome = reload_script(&game.lua, vfs.as_ref(), since, &mut callbacks);
 
             assert_eq!(outcome, ScriptReload::Reloaded);
             let speed: i32 = game.lua.load("return State.e:speed()").eval().unwrap();
@@ -5652,10 +5776,11 @@ mod tests {
                 ("tune.lua", "return { gravity = 9, drag = 1 }"),
             ]);
             let (game, mut callbacks) = start(&vfs);
+            let since = vfs.freshest_lua_mtime();
             game.lua.load("Held = Tune").exec().unwrap();
 
             save(&dir, "tune.lua", "return { gravity = 9 }");
-            let outcome = reload_script(&game.lua, vfs.as_ref(), &mut callbacks);
+            let outcome = reload_script(&game.lua, vfs.as_ref(), since, &mut callbacks);
 
             assert_eq!(outcome, ScriptReload::Reloaded);
             let (same, drag): (bool, Option<i32>) = game
@@ -5680,10 +5805,11 @@ mod tests {
                 ("make.lua", &callable(1)),
             ]);
             let (game, mut callbacks) = start(&vfs);
+            let since = vfs.freshest_lua_mtime();
             game.lua.load("Held = Make").exec().unwrap();
 
             save(&dir, "make.lua", &callable(2));
-            let outcome = reload_script(&game.lua, vfs.as_ref(), &mut callbacks);
+            let outcome = reload_script(&game.lua, vfs.as_ref(), since, &mut callbacks);
 
             assert_eq!(outcome, ScriptReload::Reloaded);
             let (called, base): (i32, i32) =
@@ -5698,10 +5824,11 @@ mod tests {
                 ("tune.lua", "return { jump = { height = 3, hang = 1 } }"),
             ]);
             let (game, mut callbacks) = start(&vfs);
+            let since = vfs.freshest_lua_mtime();
             game.lua.load("OldJump = Tune.jump").exec().unwrap();
 
             save(&dir, "tune.lua", "return { jump = { height = 4 } }");
-            let outcome = reload_script(&game.lua, vfs.as_ref(), &mut callbacks);
+            let outcome = reload_script(&game.lua, vfs.as_ref(), since, &mut callbacks);
 
             assert_eq!(outcome, ScriptReload::Reloaded);
             let (replaced, height, hang): (bool, i32, Option<i32>) = game
@@ -5719,9 +5846,10 @@ mod tests {
                 ("greet.lua", "return { hi = 'table' }"),
             ]);
             let (game, mut callbacks) = start(&vfs);
+            let since = vfs.freshest_lua_mtime();
 
             save(&dir, "greet.lua", "return function() return 'function' end");
-            let outcome = reload_script(&game.lua, vfs.as_ref(), &mut callbacks);
+            let outcome = reload_script(&game.lua, vfs.as_ref(), since, &mut callbacks);
 
             assert_eq!(outcome, ScriptReload::Reloaded);
             let hi: String = game.lua.load("return Greet()").eval().unwrap();
@@ -5735,9 +5863,10 @@ mod tests {
                 ("greet.lua", "return function() return 'old' end"),
             ]);
             let (game, mut callbacks) = start(&vfs);
+            let since = vfs.freshest_lua_mtime();
 
             save(&dir, "greet.lua", "return function() return 'new' end");
-            let outcome = reload_script(&game.lua, vfs.as_ref(), &mut callbacks);
+            let outcome = reload_script(&game.lua, vfs.as_ref(), since, &mut callbacks);
 
             assert_eq!(outcome, ScriptReload::Reloaded);
             let hi: String = game.lua.load("return Greet()").eval().unwrap();
@@ -5752,14 +5881,16 @@ mod tests {
             "#;
             let (dir, vfs) = disk_project(&[("main.lua", main), ("enemy.lua", ENEMY)]);
             let (game, mut callbacks) = start(&vfs);
+            let mut since = vfs.freshest_lua_mtime();
             for n in 2..4 {
                 save(
                     &dir,
                     "enemy.lua",
                     &ENEMY.replace("return 1", &format!("return {n}")),
                 );
-                let outcome = reload_script(&game.lua, vfs.as_ref(), &mut callbacks);
+                let outcome = reload_script(&game.lua, vfs.as_ref(), since, &mut callbacks);
                 assert_eq!(outcome, ScriptReload::Reloaded);
+                since = vfs.freshest_lua_mtime();
             }
             let game = reset_game_lua(
                 &mut PauseMenu::new(),

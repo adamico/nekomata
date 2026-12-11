@@ -113,6 +113,15 @@ pub trait VirtualFs {
         None
     }
 
+    /// Every executable `.lua` file under the project root whose mtime
+    /// is at or after `since` (all of them when `since` is None), as
+    /// `(bytes, chunk_name)` with the chunk name `require` and the main
+    /// script load would give it. **Live reload** compiles these before
+    /// running anything. Empty on backends without mtimes (bundles).
+    fn lua_files_changed_since(&self, _since: Option<SystemTime>) -> Vec<(Vec<u8>, String)> {
+        Vec::new()
+    }
+
     /// Newest mtime across every file under the project's `data/` dir.
     /// Backs hot reload for `neko.read_json` / `neko.read_text`:
     /// editing any data file pokes the same script-reload path as
@@ -684,6 +693,41 @@ impl VirtualFs for FsBacked {
 
     fn freshest_lua_mtime(&self) -> Option<SystemTime> {
         freshest_lua_mtime_under(&self.root)
+    }
+
+    fn lua_files_changed_since(&self, since: Option<SystemTime>) -> Vec<(Vec<u8>, String)> {
+        let nekomata_meta_stub = Path::new("meta").join("nekomata.lua");
+        let mut changed = Vec::new();
+        for_each_lua_file(&self.root, |entry| {
+            let path = entry.path();
+            let Ok(rel) = path.strip_prefix(&self.root) else {
+                return;
+            };
+            if rel == nekomata_meta_stub {
+                return;
+            }
+            let Ok(t) = entry.metadata().and_then(|m| m.modified()) else {
+                return;
+            };
+            if since.is_some_and(|since| t < since) {
+                return;
+            }
+            let Ok(bytes) = std::fs::read(&path) else {
+                return;
+            };
+            if is_meta_chunk(&bytes) {
+                return;
+            }
+            // `/`-joined like `module_candidates`, so the chunk name
+            // matches what `read_module` passes to `lua.load`.
+            let rel: Vec<_> = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy())
+                .collect();
+            let chunk_name = self.root.join(rel.join("/"));
+            changed.push((bytes, chunk_name.to_string_lossy().into_owned()));
+        });
+        changed
     }
 
     fn freshest_data_mtime(&self) -> Option<SystemTime> {
