@@ -40,6 +40,10 @@ export default defineConfig({
           firefoxUserPrefs: {
             "media.autoplay.default": 0,
             "media.autoplay.block-webaudio": false,
+            // No GPU on CI runners: let WebGL fall back to software GL
+            // (Mesa llvmpipe) instead of refusing the context.
+            "webgl.force-enabled": true,
+            "webgl.disable-fail-if-major-performance-caveat": true,
           },
         },
       },
