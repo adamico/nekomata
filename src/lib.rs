@@ -38,7 +38,7 @@ mod font;
 #[cfg(desktop)]
 mod font_bake;
 mod frame_dt;
-#[cfg_attr(not(web), allow(dead_code))]
+#[cfg(any(web, test))]
 mod frame_pacer;
 mod icon;
 mod images;

@@ -83,6 +83,9 @@ engine lands.
   callback mixer serves native AND web; no main-thread-fill fallback
   required. Constraint: ASYNCIFY=1 is mandatory on web (miniaudio init
   busy-waits on `emscripten_sleep`); it coexists with `-fwasm-exceptions`.
+  *Superseded:* the ADR 0007 batch-6 amendment ("Dropping ASYNCIFY on
+  web") found our miniaudio build never compiles that sleep, so the web
+  build no longer links with ASYNCIFY.
 - **Bigger than ADR 0001.** This is a v2 sound engine, not a small step;
   it is the architecture the modulator / effects vision needs to work at
   low latency.
