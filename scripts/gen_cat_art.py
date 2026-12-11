@@ -11,6 +11,8 @@ Writes (dimensions/format/mode match what the engine and docs expect):
                                 (include_bytes! in src/icon.rs; scaled
                                 to 16..256 and packed into .icns)
 - docs/images/card-logo.png     776x258 RGBA, README banner
+- docs/images/org-avatar.png    500x500 RGB, GitHub organization avatar
+                                (uploaded by hand: GitHub has no API)
 - examples/sprites.png          32x16 RGBA, tiles 1-2 (happy/dazed cat)
 - examples/spr/sprites.png      tiles 1-2 (cat, robo-cat ship) patched
 - examples/pico8/sprites.png    in place; the rest of each sheet is kept
@@ -238,6 +240,14 @@ def card_logo():
     return card
 
 
+def org_avatar():
+    # The icon on the banner's cream with a 2 px margin, upscaled 25x.
+    # Opaque, since GitHub flattens avatars onto its own background.
+    grid = Image.new("RGBA", (20, 20), CREAM)
+    grid.alpha_composite(icon(), (2, 2))
+    return upscale(grid, 25).convert("RGB")
+
+
 def main():
     outputs = {
         "assets/icon.png": icon(),
@@ -245,6 +255,7 @@ def main():
         "examples/spr/sprites.png": patch_sheet(ROOT / "examples/spr/sprites.png"),
         "examples/pico8/sprites.png": patch_sheet(ROOT / "examples/pico8/sprites.png"),
         "docs/images/card-logo.png": card_logo(),
+        "docs/images/org-avatar.png": org_avatar(),
     }
     for rel, img in outputs.items():
         img.save(ROOT / rel, optimize=True)
