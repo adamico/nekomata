@@ -391,6 +391,27 @@ impl InputBridge {
 /// toggles) once at session startup. Closures read from / write to the
 /// shared cells in `InputBridge`, so they're callable from `_init`,
 /// `_update`, and `_draw` without per-frame `lua.scope` rewiring.
+/// Registers `input.<name>(n)` for a stick or trigger: `read` picks
+/// `n` = 1 (left) or 2 (right) from the snapshot, and any other `n`
+/// raises a bad-argument error.
+fn set_left_or_right<R: IntoLuaMulti + 'static>(
+    lua: &Lua,
+    input: &LuaTable,
+    bridge: &InputBridge,
+    name: &'static str,
+    read: fn(&input::InputState, f64) -> Option<R>,
+) -> LuaResult<()> {
+    let s = Rc::clone(&bridge.state);
+    let f = lua.create_function(move |_, n: f64| {
+        read(&s.get(), n).ok_or_else(|| {
+            LuaError::RuntimeError(format!(
+                "bad argument #1 to 'input.{name}' (1 or 2 expected, got {n})"
+            ))
+        })
+    })?;
+    input.set(name, wrap(lua, f, &format!("input.{name}"), &["number"])?)
+}
+
 fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
     let input: LuaTable = lua.globals().get("input")?;
 
@@ -422,6 +443,9 @@ fn register_input_api(lua: &Lua, bridge: &InputBridge) -> LuaResult<()> {
         "last_source",
         wrap(lua, last_source, "input.last_source", &[])?,
     )?;
+
+    set_left_or_right(lua, &input, bridge, "stick", input::InputState::stick)?;
+    set_left_or_right(lua, &input, bridge, "trigger", input::InputState::trigger)?;
 
     let s = Rc::clone(&bridge.state);
     let mouse = lua.create_function(move |_, ()| Ok(s.get().mouse_position()))?;
@@ -1572,10 +1596,11 @@ struct Session {
     /// any of the Nintendo / PlayStation substrings gets the Xbox
     /// fallback layout.
     gamepad_probe: input::GamepadProbe,
-    /// Per-frame snapshot of analog-stick axis values, consumed by
-    /// `action_pressed` / `action_released` so menus can be navigated
-    /// with the stick (edge-detected, just like the d-pad).
-    axis_edges: input::AxisEdgeTracker,
+    /// Last frame's sticks and triggers, consumed by
+    /// `controller::resolve` so menus can be navigated with the stick
+    /// (edge-detected, just like the d-pad) and L2/R2 edge at the
+    /// trigger threshold.
+    pad_history: crate::controller::AnalogHistory,
     /// Mask of inputs the player was holding while the pause menu was
     /// open or as it closed. Suppressed from the Lua-facing
     /// `InputState` until each release, so a BTN1/BTN2 press that
@@ -1621,7 +1646,7 @@ struct Session {
     /// Per-game keyboard overrides. Read by `input::action_*`; the
     /// pause menu's Configure Keys flow writes through here.
     keymap: crate::keymap::Keymap,
-    /// Per-game gamepad overrides for BTN1/BTN2/BTN3. Sibling to
+    /// Per-game gamepad overrides for every action. Sibling to
     /// `keymap`; the pause menu's Configure Gamepad flow writes
     /// through here.
     pad_map: crate::pad_map::PadMap,
@@ -1706,7 +1731,7 @@ impl Session {
             fullscreen_preference,
             keymap,
             pad_map,
-            axis_edges,
+            pad_history,
             #[cfg(desktop)]
             capture_prefix,
             thread,
@@ -1777,7 +1802,7 @@ impl Session {
             pause: PauseMenu::new(),
             input_bridge,
             gamepad_probe: input::GamepadProbe::new(),
-            axis_edges,
+            pad_history,
             input_swallow: input::InputSwallow::new(),
             finger_tracker: crate::touch::FingerTracker::new(),
             #[cfg(desktop)]
@@ -1824,7 +1849,7 @@ struct Boot {
     fullscreen_preference: bool,
     keymap: crate::keymap::Keymap,
     pad_map: crate::pad_map::PadMap,
-    axis_edges: input::AxisEdgeTracker,
+    pad_history: crate::controller::AnalogHistory,
     #[cfg(desktop)]
     capture_prefix: String,
     thread: RaylibThread,
@@ -2027,9 +2052,10 @@ impl Boot {
         };
 
         let input_bridge = InputBridge::new();
-        let mut axis_edges = input::AxisEdgeTracker::new();
+        let mut pad_history = crate::controller::AnalogHistory::new();
         // Seed the snapshot once so `_init` reads real values (mouse
         // position over the live window, etc.) instead of zeroed defaults.
+        let controls = crate::controller::ControllerFrame::sample(&rl);
         input_bridge.state.set(input::InputState::sample(
             &rl,
             input::SampleConfig {
@@ -2037,9 +2063,10 @@ impl Boot {
                 pixel_perfect: config.pixel_perfect,
             },
             input::SampleContext {
+                controls: &controls,
                 keymap: &keymap,
                 pad_map: &pad_map,
-                axes: &axis_edges,
+                history: &pad_history,
                 prior_source: input::InputSource::default(),
                 prior_pad: None,
             },
@@ -2048,7 +2075,7 @@ impl Boot {
         // against frame 0's stick position rather than zeros (otherwise a
         // stick already past the deadzone at boot would fire a spurious
         // press on frame 1).
-        axis_edges.snapshot(&rl);
+        pad_history.record(&controls);
 
         // Save data, settings and captures all key off this one id
         // (e.g. `snake-...gif`).
@@ -2113,7 +2140,7 @@ impl Boot {
                 fullscreen_preference,
                 keymap,
                 pad_map,
-                axis_edges,
+                pad_history,
                 #[cfg(desktop)]
                 capture_prefix,
                 thread,
@@ -2173,6 +2200,9 @@ impl Session {
             self.rl.get_screen_height() as f32,
         );
         let overlay_presses = self.touch_overlay.update(&overlay_layout, &touches);
+        // Read the keys and pads from raylib once; the pause menu, the
+        // Lua snapshot and the analog history all derive from this.
+        let controls = crate::controller::ControllerFrame::sample(&self.rl);
 
         if self.config.pause_menu {
             // The labels are only read while the overlay is open (see
@@ -2195,7 +2225,8 @@ impl Session {
                     },
                     menu_items: &menu_labels,
                 },
-                &self.axis_edges,
+                &controls,
+                &self.pad_history,
                 &overlay_presses,
                 dt,
             );
@@ -2247,9 +2278,10 @@ impl Session {
                 pixel_perfect: self.config.pixel_perfect,
             },
             input::SampleContext {
+                controls: &controls,
                 keymap: &self.keymap,
                 pad_map: &self.pad_map,
-                axes: &self.axis_edges,
+                history: &self.pad_history,
                 prior_source: prior_state.last_source(),
                 prior_pad: prior_state.last_pad(),
             },
@@ -2278,7 +2310,7 @@ impl Session {
         self.input_bridge.state.set(sampled);
         // Snapshot after this frame's `action_pressed` reads, so next
         // frame compares the live stick against this frame's value.
-        self.axis_edges.snapshot(&self.rl);
+        self.pad_history.record(&controls);
 
         // Apply any cursor-visibility toggle that user Lua requested
         // last frame (or during `_init`). Done here while `&mut rl` is
@@ -4205,6 +4237,181 @@ mod tests {
         .unwrap();
     }
 
+    /// The 13 action constants keep ids 1–7 for the original actions and
+    /// put the new ones after them, in the glossary's order.
+    #[test]
+    fn input_exposes_the_thirteen_action_constants() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        lua.load(
+            r#"
+            local expected = {
+              LEFT = 1, RIGHT = 2, UP = 3, DOWN = 4, BTN1 = 5, BTN2 = 6, BTN3 = 7,
+              BTN4 = 8, L1 = 9, L2 = 10, R1 = 11, R2 = 12, SELECT = 13,
+            }
+            for name, id in pairs(expected) do
+              assert(input[name] == id, name .. " = " .. tostring(input[name]))
+            end
+            assert(input.START == nil, "Start is not an action")
+            "#,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    /// `pressed` / `held` / `released` read the new actions from the
+    /// snapshot like the original ones.
+    #[test]
+    fn input_edges_read_the_new_actions() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let bridge = InputBridge::new();
+        let bit = input::action_bit;
+        bridge.state.set(input::InputState::for_test(
+            bit(input::ACTION_BTN4) | bit(input::ACTION_R2),
+            bit(input::ACTION_L1),
+            bit(input::ACTION_SELECT),
+            input::InputSource::Keyboard,
+            input::GamepadFamily::Xbox,
+        ));
+        register_input_api(&lua, &bridge).unwrap();
+        lua.load(
+            r#"
+            assert(input.held(input.BTN4) and input.held(input.R2))
+            assert(not input.held(input.L1) and not input.held(input.BTN3))
+            assert(input.pressed(input.L1) and not input.pressed(input.BTN4))
+            assert(input.released(input.SELECT) and not input.released(input.L2))
+            assert(not input.held(14) and not input.pressed(14))
+            "#,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    /// `input.stick(n)` returns the snapshot's stick `n` as `x, y`; an
+    /// `n` other than 1 or 2 is an argument error.
+    #[test]
+    fn input_stick_reads_the_snapshot_sticks() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let bridge = InputBridge::new();
+        bridge.state.set(input::InputState::with_sticks_for_test([
+            (0.5, -0.25),
+            (-1.0, 0.0),
+        ]));
+        register_input_api(&lua, &bridge).unwrap();
+        lua.load(
+            r#"
+            local x, y = input.stick(1)
+            assert(x == 0.5 and y == -0.25, x .. "," .. y)
+            assert(select('#', input.stick(1)) == 2)
+            x, y = input.stick(2)
+            assert(x == -1 and y == 0, x .. "," .. y)
+            for _, n in ipairs({ 0, 3, -1, 1.5 }) do
+              local ok, err = pcall(input.stick, n)
+              assert(not ok and tostring(err):find("bad argument #1 to 'input.stick'", 1, true), tostring(err))
+            end
+            for _, n in ipairs({ "1", true, {} }) do
+              local ok, err = pcall(input.stick, n)
+              assert(not ok and tostring(err):find("number expected", 1, true), tostring(err))
+            end
+            assert(not pcall(input.stick))
+            "#,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    /// `input.trigger(n)` returns the snapshot's trigger `n` in `0..1`;
+    /// an `n` other than 1 or 2 is an argument error.
+    #[test]
+    fn input_trigger_reads_the_snapshot_triggers() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let bridge = InputBridge::new();
+        bridge
+            .state
+            .set(input::InputState::with_triggers_for_test([0.25, 1.0]));
+        register_input_api(&lua, &bridge).unwrap();
+        lua.load(
+            r#"
+            assert(input.trigger(1) == 0.25, tostring(input.trigger(1)))
+            assert(input.trigger(2) == 1, tostring(input.trigger(2)))
+            assert(select('#', input.trigger(1)) == 1)
+            for _, n in ipairs({ 0, 3, -1, 1.5 }) do
+              local ok, err = pcall(input.trigger, n)
+              assert(not ok and tostring(err):find("bad argument #1 to 'input.trigger'", 1, true), tostring(err))
+            end
+            for _, n in ipairs({ "1", true, {} }) do
+              local ok, err = pcall(input.trigger, n)
+              assert(not ok and tostring(err):find("number expected", 1, true), tostring(err))
+            end
+            assert(not pcall(input.trigger))
+            "#,
+        )
+        .exec()
+        .unwrap();
+    }
+
+    /// `input.mapping_for` names every action's default binding on the
+    /// keyboard and in each controller family's own glyphs.
+    #[test]
+    fn input_mapping_for_labels_every_action_per_family() {
+        use input::{GamepadFamily, InputSource};
+        let cases = [
+            (
+                InputSource::Keyboard,
+                GamepadFamily::Xbox,
+                [
+                    "A", "D", "W", "S", "J", "K", "L", ";", "U", "7", "O", "9", "Tab",
+                ],
+            ),
+            (
+                InputSource::Gamepad,
+                GamepadFamily::Xbox,
+                [
+                    "Left", "Right", "Up", "Down", "A", "B", "Y", "X", "LB", "LT", "RB", "RT",
+                    "View",
+                ],
+            ),
+            (
+                InputSource::Gamepad,
+                GamepadFamily::PlayStation,
+                [
+                    "Left", "Right", "Up", "Down", "Cross", "Circle", "Triangle", "Square", "L1",
+                    "L2", "R1", "R2", "Share",
+                ],
+            ),
+            (
+                InputSource::Gamepad,
+                GamepadFamily::Nintendo,
+                [
+                    "Left", "Right", "Up", "Down", "A", "B", "X", "Y", "L", "ZL", "R", "ZR", "-",
+                ],
+            ),
+        ];
+        for (source, family, labels) in cases {
+            let lua = Lua::new();
+            setup_api(&lua, false).unwrap();
+            let bridge = InputBridge::new();
+            bridge
+                .state
+                .set(input::InputState::for_test(0, 0, 0, source, family));
+            register_input_api(&lua, &bridge).unwrap();
+            let names = [
+                "LEFT", "RIGHT", "UP", "DOWN", "BTN1", "BTN2", "BTN3", "BTN4", "L1", "L2", "R1",
+                "R2", "SELECT",
+            ];
+            for (name, label) in names.iter().zip(labels) {
+                let got: Option<String> = lua
+                    .load(format!("return input.mapping_for(input.{name})"))
+                    .eval()
+                    .unwrap();
+                assert_eq!(got.as_deref(), Some(label), "{source:?} {family:?} {name}");
+            }
+        }
+    }
+
     /// With the cursor outside the window raylib keeps reporting the
     /// last in-window position, so `mouse_over` must say false there.
     #[test]
@@ -4344,6 +4551,24 @@ mod tests {
     }
 
     #[test]
+    fn config_touch_buttons_accepts_the_new_actions() {
+        let (buttons, err) = touch_buttons_of(
+            "function _config() return { touch_buttons = { input.BTN4, input.L1, input.L2, \
+             input.R1, input.R2, input.SELECT } } end",
+        );
+        assert_eq!(
+            buttons,
+            input::action_bit(input::ACTION_BTN4)
+                | input::action_bit(input::ACTION_L1)
+                | input::action_bit(input::ACTION_L2)
+                | input::action_bit(input::ACTION_R1)
+                | input::action_bit(input::ACTION_R2)
+                | input::action_bit(input::ACTION_SELECT)
+        );
+        assert!(err.is_none(), "{err:?}");
+    }
+
+    #[test]
     fn config_touch_buttons_missing_or_empty_means_no_overlay() {
         let (missing, err) = touch_buttons_of("function _config() return {} end");
         assert_eq!(missing, 0);
@@ -4367,7 +4592,7 @@ mod tests {
 
     #[test]
     fn config_touch_buttons_reports_and_skips_a_bad_entry() {
-        for bad in ["0", "8", "1.5", "'BTN1'", "input.MOUSE_LEFT + 100"] {
+        for bad in ["0", "14", "1.5", "'BTN1'", "input.MOUSE_LEFT + 100"] {
             let (buttons, err) = touch_buttons_of(&format!(
                 "function _config() return {{ touch_buttons = {{ input.BTN1, {bad}, input.DOWN }} }} end"
             ));

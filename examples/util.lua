@@ -1,5 +1,5 @@
 -- Util demo: a tiny shooter scene that exercises every util function.
--- Move with arrows/WASD, BTN1 to shoot a 3-bullet spread. The red
+-- Move with WASD, BTN1 to shoot a 3-bullet spread. The red
 -- enemy chases you, the wall blocks the player and bullets, the green
 -- bar tracks your X position, and a tiny dot orbits the corner.
 -- Hover the enemy or wall with the mouse to see them outline.
@@ -170,7 +170,7 @@ function _draw(_dt)
 
   -- HUD: distance text uses vec_dist; danger flag uses vec_dist_sq.
   local shoot_label = input.mapping_for(input.BTN1) or "?"
-  gfx.text("MOVE: WASD/ARROWS  SHOOT: " .. shoot_label, 4, 4, gfx.COLOR_LIGHT_GRAY)
+  gfx.text("MOVE: WASD  SHOOT: " .. shoot_label, 4, 4, gfx.COLOR_LIGHT_GRAY)
 
   local d = util.vec_dist(p, e)
   local danger = util.vec_dist_sq(p, e) < DANGER_R * DANGER_R

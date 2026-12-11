@@ -302,8 +302,15 @@ input.mapping_for(action)
 input.last_source()
 
 input.LEFT, input.RIGHT, input.UP, input.DOWN
-input.BTN1, input.BTN2, input.BTN3
+input.BTN1, input.BTN2, input.BTN3, input.BTN4
+input.L1, input.L2, input.R1, input.R2
+input.SELECT
 input.SOURCE_KEYBOARD, input.SOURCE_GAMEPAD
+
+-- Input -- analog sticks and triggers
+
+input.stick(n)                -- x, y in -1..1; n = 1 (left) or 2 (right; arrows on keyboard)
+input.trigger(n)              -- 0..1; n = 1 (L2) or 2 (R2)
 
 -- Input -- mouse
 
@@ -488,8 +495,10 @@ Supported fields:
   browser slower than the cap runs at its own rate. Optional.
 - `touch_buttons` (default none): a list of input actions, e.g.
   `{ input.LEFT, input.RIGHT, input.BTN1 }`, to show as on-screen buttons for
-  touch players. Any of `LEFT`, `RIGHT`, `UP`, `DOWN`, `BTN1`, `BTN2` and `BTN3`;
-  the d-pad sits bottom-left and BTN1–3 bottom-right, sized from the window's
+  touch players. Any of the 13 input actions: the d-pad sits bottom-left, the
+  `BTN1`–`BTN4` face diamond bottom-right (`BTN1` south, `BTN2` east, `BTN3`
+  north, `BTN4` west), `L1`/`R1` in the top corners with `L2`/`R2` just inside
+  them, and `SELECT` left of the pause button, all sized from the window's
   short side. The overlay stays hidden until the first touch, then stays for
   the run (native desktop never shows it). A button press reads through
   `input.held` / `pressed` / `released` like a gamepad press. A finger that lands
@@ -936,36 +945,49 @@ transparent.
 - `input.released(action)` — true only the frame the action first went up. Use
   for charge-and-release mechanics (jump-on-release, slingshot pull-back).
 
-| Action  | Keyboard        | Gamepad                                          |
-| ------- | --------------- | ------------------------------------------------ |
-| `LEFT`  | arrow left / A  | dpad left / left stick left                      |
-| `RIGHT` | arrow right / D | dpad right / left stick right                    |
-| `UP`    | arrow up / W    | dpad up / left stick up                          |
-| `DOWN`  | arrow down / S  | dpad down / left stick down                      |
-| `BTN1`  | Z / J           | south face (Xbox A, PS Cross), LB                |
-| `BTN2`  | X / K           | east face (Xbox B, PS Circle), RB                |
-| `BTN3`  | C / L           | north + west face (Xbox Y/X, PS Triangle/Square) |
+| Action   | Keyboard | Gamepad                                    |
+| -------- | -------- | ------------------------------------------ |
+| `LEFT`   | A        | dpad left / left stick left                |
+| `RIGHT`  | D        | dpad right / left stick right              |
+| `UP`     | W        | dpad up / left stick up                    |
+| `DOWN`   | S        | dpad down / left stick down                |
+| `BTN1`   | J        | south face (Xbox A, PS Cross)              |
+| `BTN2`   | K        | east face (Xbox B, PS Circle)              |
+| `BTN3`   | L        | north face (Xbox Y, PS Triangle, Switch X) |
+| `BTN4`   | ;        | west face (Xbox X, PS Square, Switch Y)    |
+| `L1`     | U        | left bumper (Xbox LB, PS L1, Switch L)     |
+| `L2`     | 7        | left trigger (Xbox LT, PS L2, Switch ZL)   |
+| `R1`     | O        | right bumper (Xbox RB, PS R1, Switch R)    |
+| `R2`     | 9        | right trigger (Xbox RT, PS R2, Switch ZR)  |
+| `SELECT` | Tab      | Select (Xbox View, PS Share, Switch -)     |
 
-`BTN1`/`BTN2`/`BTN3` are abstract action buttons. BTN3 binds both the north and
-west face buttons because either is easier to reach than crossing the diamond
-from BTN1's south position.
+`BTN1`–`BTN4` are abstract action buttons: `BTN1` confirms and `BTN2` cancels on
+every controller family. Each key and each gamepad button fires exactly one
+action, and each action has one default key. Start opens the pause menu and is
+never an action; Guide and the stick clicks fire nothing. The arrow keys fire no
+action either: on keyboard they are stick 2 (see `input.stick` below), and they
+also move through the pause menu.
 
 **Nintendo Switch face-button swap.** When a Switch pad is connected, BTN1 fires
 from the A button (east face) and BTN2 from the B button (south face), matching
-Nintendo's "A confirms, B cancels" convention. Triggers (L/R) and BTN3 are
-unchanged. The swap is automatic via `GetGamepadName`; from your game's
+Nintendo's "A confirms, B cancels" convention. BTN3, BTN4 and the shoulder
+buttons are unchanged. The swap is automatic via `GetGamepadName`; from your game's
 perspective `input.pressed(input.BTN1)` still means "primary action."
 
 `input.pressed` and `input.released` are edge-detected across keyboard, gamepad
 buttons, and analog sticks. Tilting the stick past the deadzone fires a single
 press the frame it crosses; releasing fires the frame it falls back inside.
+`L2` and `R2` work the same way on an analog trigger: they go down once it is
+pulled halfway (0.5) and up when it falls back under. Where the platform reports
+no analog trigger axis (web browsers, Android before the pad's first motion
+event), they fire at the platform's own press point instead.
 
 #### Control glyphs (source-aware)
 
 For UI prompts that adapt to the device the player is using:
 
 - `input.mapping_for(action)`: string label of the active source's primary
-  binding for `action` (e.g. `"Z"` on keyboard, `"A"` on Xbox, `"Cross"` on
+  binding for `action` (e.g. `"J"` on keyboard, `"A"` on Xbox, `"Cross"` on
   PlayStation, `"A"` on Switch since Nintendo swaps BTN1 to its A button).
   Gamepad family is auto-detected via `GetGamepadName`. Honors any keymap remap
   the player has set via the pause menu's Configure Keys flow. Returns `nil` if
@@ -973,7 +995,8 @@ For UI prompts that adapt to the device the player is using:
   after exotic remaps).
 - `input.last_source()`: string `"keyboard"` or `"gamepad"`, the source that
   most recently fired any bound action. Switches only when a _bound_ input
-  fires, so menu keys (Esc/Enter) and idle activity don't flip it.
+  fires, so menu keys (Esc/Enter) and idle activity don't flip it. Holding an
+  arrow key (stick 2 on keyboard) counts as keyboard input.
 - `input.SOURCE_KEYBOARD`, `input.SOURCE_GAMEPAD`: the corresponding string
   constants for comparing against `last_source()`.
 
@@ -981,6 +1004,30 @@ For UI prompts that adapt to the device the player is using:
 local btn = input.mapping_for(input.BTN1) or "?"
 gfx.text("Press " .. btn .. " to jump", 10, 10, gfx.COLOR_WHITE)
 ```
+
+#### Analog sticks and triggers
+
+- `input.stick(n)` — returns `x, y` in `-1..1` for stick `n` (1 = left, 2 =
+  right; y grows down). A radial deadzone makes a resting stick read exactly
+  `0, 0`, and the range past it is rescaled so small tilts start from zero. It
+  reads the most recently active pad, the one that drives the glyphs. When the
+  last source isn't a pad, stick 1 reads the held direction actions (WASD or the
+  touch d-pad) and stick 2 the held arrow keys, each as ±1 per axis with
+  diagonals normalised to length 1. Touch has no arrows, so there stick 2 reads
+  `0, 0`. An arrow key the player binds to an action in the pause menu stops
+  feeding stick 2. Check `input.last_source() == input.SOURCE_GAMEPAD` to tell a
+  real pad apart.
+  Any `n` other than 1 or 2 is an argument error.
+- `input.trigger(n)` — returns trigger `n` (1 = left/L2, 2 = right/R2) as a
+  number in `0..1`, from released to fully pulled. A game that only wants
+  buttons never needs it: `input.held(input.L2)` fires from half pulled. Pads
+  that report their triggers as buttons read `0` or `1`, and so does every pad
+  where the platform reports no analog trigger axis (web browsers, Android
+  before the pad's first motion event); there `L2`/`R2` fire at the platform's
+  own press point rather than at half pull. It reads the most recently active
+  pad; when the last source isn't a pad, it reads `1` while the `L2`/`R2` action
+  is held (keyboard or touch) and `0` otherwise. Any `n` other than 1 or 2 is an
+  argument error.
 
 #### Mouse
 
@@ -1050,8 +1097,9 @@ function keys `F1`–`F12`, `SPACE`, `ENTER`, `ESCAPE`, `TAB`, `BACKSPACE`,
 [Open an issue](https://github.com/nekomata-engine/nekomata/issues/new) or submit a PR
 if you need them.
 
-Raw gamepad reads (analog sticks, triggers, individual face buttons by index)
-are intentionally not exposed. The abstract `input.held(input.BTN1)` family
+Raw gamepad reads (individual face buttons by index) are intentionally not
+exposed; the sticks and triggers come through `input.stick` and
+`input.trigger`. The abstract `input.held(input.BTN1)` family
 covers gamepad input; if you need finer-grained control than that, you've likely
 outgrown Nekomata. Fork the engine or use Love2D!
 

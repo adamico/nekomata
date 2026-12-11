@@ -3,7 +3,10 @@
 -- gets a numbered ring that keeps its number until the finger lifts.
 -- The first touch reveals on-screen buttons (default look, no art
 -- needed) that move the player dot like a gamepad would. Fingers on the
--- buttons don't show up as touch points. Native desktop reports no
+-- buttons don't show up as touch points. It lists every input action,
+-- so the overlay shows its full layout: the BTN1-4 diamond, the L1/L2
+-- and R1/R2 shoulders up top, and SELECT beside the pause button.
+-- Native desktop reports no
 -- touch points and never shows the buttons; the keyboard still moves
 -- the player dot.
 
@@ -18,6 +21,12 @@ function _config()
       input.BTN1,
       input.BTN2,
       input.BTN3,
+      input.BTN4,
+      input.L1,
+      input.L2,
+      input.R1,
+      input.R2,
+      input.SELECT,
     },
   }
 end
@@ -40,8 +49,9 @@ local RING_LIFE = 0.4
 -- Player dot speed in pixels per second.
 local SPEED = 60
 
--- Face buttons by their `input` field name, also shown as the last pressed.
-local BUTTONS = { "BTN1", "BTN2", "BTN3" }
+-- Non-direction buttons by their `input` field name, also shown as the
+-- last pressed.
+local BUTTONS = { "BTN1", "BTN2", "BTN3", "BTN4", "L1", "L2", "R1", "R2", "SELECT" }
 
 function _init()
   State = {
@@ -50,7 +60,7 @@ function _init()
     presses = 0,
     mouse_presses = 0,
     player = { x = neko.GAME_W / 2, y = neko.GAME_H / 2 },
-    -- Last face button pressed, through keys, pad or the overlay.
+    -- Last button pressed, through keys, pad or the overlay.
     last_button = "none",
   }
 end
@@ -130,9 +140,10 @@ function _draw(_dt)
     end
   end
 
-  gfx.text("Touch the screen with one or more fingers", 4, 4, gfx.COLOR_WHITE)
-  gfx.text("Fingers down: " .. down .. "  held: " .. table.concat(held, " "), 4, 14, gfx.COLOR_LIGHT_GRAY)
-  gfx.text("Touch presses: " .. State.presses, 4, 24, gfx.COLOR_LIGHT_GRAY)
-  gfx.text("Mouse presses: " .. State.mouse_presses, 4, 34, gfx.COLOR_LIGHT_GRAY)
-  gfx.text("Last button: " .. State.last_button, 4, 44, gfx.COLOR_LIGHT_GRAY)
+  -- Below the overlay's top row (shoulders, SELECT and pause).
+  gfx.text("Touch the screen with one or more fingers", 4, 30, gfx.COLOR_WHITE)
+  gfx.text("Fingers down: " .. down .. "  held: " .. table.concat(held, " "), 4, 40, gfx.COLOR_LIGHT_GRAY)
+  gfx.text("Touch presses: " .. State.presses, 4, 50, gfx.COLOR_LIGHT_GRAY)
+  gfx.text("Mouse presses: " .. State.mouse_presses, 4, 60, gfx.COLOR_LIGHT_GRAY)
+  gfx.text("Last button: " .. State.last_button, 4, 70, gfx.COLOR_LIGHT_GRAY)
 end

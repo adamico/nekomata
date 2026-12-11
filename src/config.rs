@@ -292,7 +292,7 @@ impl Config {
 }
 
 /// Reads `_config().touch_buttons`, a list of action constants, into
-/// an action bitmask. An entry that isn't one of the seven actions is
+/// an action bitmask. An entry that isn't one of the input actions is
 /// reported through `error_sink` and skipped; duplicates are ignored. A
 /// missing field reads as no buttons; a field that isn't a list is
 /// reported and also reads as no buttons.
@@ -314,7 +314,7 @@ fn touch_buttons(tbl: &LuaTable, mut error_sink: Option<&mut Option<String>>) ->
             return 0;
         }
     };
-    let action_count = crate::input::ACTION_NAMES.len() as i64;
+    let action_count = crate::input::ACTION_COUNT as i64;
     let mut buttons = 0;
     for (i, entry) in list.sequence_values::<LuaValue>().enumerate() {
         let action = match entry {
@@ -326,7 +326,7 @@ fn touch_buttons(tbl: &LuaTable, mut error_sink: Option<&mut Option<String>>) ->
         match action {
             Some(n) => buttons |= crate::input::action_bit(n as u32),
             None => report(format!(
-                "_config: touch_buttons[{}] is not an input action (input.LEFT … input.BTN3), skipped",
+                "_config: touch_buttons[{}] is not an input action (input.LEFT … input.SELECT), skipped",
                 i + 1
             )),
         }

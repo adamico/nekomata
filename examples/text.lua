@@ -19,7 +19,7 @@ function _draw(_dt)
   -- Radians here; ~0.1 rad ≈ 6 degrees of sway.
   local wiggle = math.sin(neko.elapsed * 4) * 0.1
   local pulse = 0.5 + math.sin(neko.elapsed * 3) * 0.5
-  gfx.text_ex("press z to start", 96, 60, 2, wiggle, gfx.COLOR_WHITE, pulse, 0)
+  gfx.text_ex("press j to start", 96, 60, 2, wiggle, gfx.COLOR_WHITE, pulse, 0)
 
   -- Static tilted label. math.rad turns literal degrees into radians.
   gfx.text_ex("v0.8", 24, 92, 2, math.rad(-45), gfx.COLOR_PINK, 1.0, 0)

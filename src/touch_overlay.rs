@@ -8,8 +8,8 @@
 
 use crate::images::ImageTextures;
 use crate::input::{
-    ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
-    action_bit,
+    ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_BTN4, ACTION_DOWN, ACTION_L1, ACTION_L2,
+    ACTION_LEFT, ACTION_R1, ACTION_R2, ACTION_RIGHT, ACTION_SELECT, ACTION_UP, action_bit,
 };
 use crate::touch::TouchFrame;
 use sola_raylib::prelude::*;
@@ -60,21 +60,29 @@ impl Layout {
 
 /// Places the buttons for `actions` (an action bitmask, bit `i` = action
 /// `i + 1`) in a `window_w` x `window_h` window: the d-pad bottom-left,
-/// BTN1–3 bottom-right, and the pause button top-centre when `pause` is
-/// set (the game has the pause menu on). Sizes come from the window's
-/// short side, so the buttons stay thumb-sized in either orientation.
-/// Only the listed actions get a button; the others leave a gap in the
-/// fixed layout. No actions means no overlay, so no pause button either.
+/// the BTN1–4 face diamond bottom-right (BTN1 south, BTN2 east, BTN3
+/// north, BTN4 west), L1/R1 in the top corners with L2/R2 just inside
+/// them, the pause button top-centre when `pause` is set (the game has
+/// the pause menu on) and SELECT just left of it. Sizes come from the
+/// window's short side, so the buttons stay thumb-sized in either
+/// orientation. Only the listed actions get a button; the others leave a
+/// gap in the fixed layout. No actions means no overlay, so no pause
+/// button either.
 pub fn layout(window_w: f32, window_h: f32, actions: u32, pause: bool) -> Layout {
     let short = window_w.min(window_h);
-    // Proportions of the short side. The d-pad (3 cells) plus the face
-    // cluster (2 buttons and a gap) plus both margins take 0.77 of it,
-    // so the two clusters never meet, even in a window as narrow as it
-    // is short.
+    // Proportions of the short side. Bottom row: the d-pad (3 cells),
+    // the face diamond (2 steps and a button) and both margins take
+    // 0.87 of it. Top row: the shoulder pairs (2 x 0.12 + 0.02 each),
+    // SELECT (0.10 + 0.02), the pause button (0.12) and both margins
+    // take 0.98 of it. So no two buttons meet, even in a window as
+    // narrow as it is short.
     let margin = short * 0.05;
     let cell = short * 0.12;
-    let face = short * 0.14;
-    let gap = short * 0.03;
+    let face = short * 0.13;
+    let step = short * 0.14;
+    let (sw, sh, sgap) = (short * 0.12, short * 0.08, short * 0.02);
+    let pw = short * 0.12;
+    let select_w = short * 0.10;
 
     let pad_x = margin;
     let pad_y = window_h - margin - 3.0 * cell;
@@ -84,30 +92,38 @@ pub fn layout(window_w: f32, window_h: f32, actions: u32, pause: bool) -> Layout
         w: cell,
         h: cell,
     };
-    // Face buttons in a staircase: BTN1 low, BTN2 to its right and
-    // raised half a button, BTN3 above BTN1.
-    let left_col = window_w - margin - 2.0 * face - gap;
-    let right_col = window_w - margin - face;
-    let face_at = |x: f32, y: f32| Rect {
-        x,
-        y,
+    // The face diamond: each button one step from the centre.
+    let (cx, cy) = (
+        window_w - margin - step - face / 2.0,
+        window_h - margin - step - face / 2.0,
+    );
+    let face_at = |dx: f32, dy: f32| Rect {
+        x: cx + dx * step - face / 2.0,
+        y: cy + dy * step - face / 2.0,
         w: face,
         h: face,
     };
+    let top = |x: f32, w: f32| Rect {
+        x,
+        y: margin,
+        w,
+        h: sh,
+    };
+    let pause_rect = top((window_w - pw) / 2.0, pw);
     let placed = [
         (ACTION_LEFT, pad(0.0, 1.0)),
         (ACTION_RIGHT, pad(2.0, 1.0)),
         (ACTION_UP, pad(1.0, 0.0)),
         (ACTION_DOWN, pad(1.0, 2.0)),
-        (ACTION_BTN1, face_at(left_col, window_h - margin - face)),
-        (
-            ACTION_BTN2,
-            face_at(right_col, window_h - margin - 1.5 * face),
-        ),
-        (
-            ACTION_BTN3,
-            face_at(left_col, window_h - margin - 2.0 * face - gap),
-        ),
+        (ACTION_BTN1, face_at(0.0, 1.0)),
+        (ACTION_BTN2, face_at(1.0, 0.0)),
+        (ACTION_BTN3, face_at(0.0, -1.0)),
+        (ACTION_BTN4, face_at(-1.0, 0.0)),
+        (ACTION_L1, top(margin, sw)),
+        (ACTION_L2, top(margin + sw + sgap, sw)),
+        (ACTION_R1, top(window_w - margin - sw, sw)),
+        (ACTION_R2, top(window_w - margin - 2.0 * sw - sgap, sw)),
+        (ACTION_SELECT, top(pause_rect.x - sgap - select_w, select_w)),
     ];
     let mut buttons: Vec<_> = placed
         .into_iter()
@@ -115,16 +131,7 @@ pub fn layout(window_w: f32, window_h: f32, actions: u32, pause: bool) -> Layout
         .map(|(a, r)| (OverlayButton::Action(a), r))
         .collect();
     if pause && !buttons.is_empty() {
-        let (pw, ph) = (short * 0.12, short * 0.08);
-        buttons.push((
-            OverlayButton::Pause,
-            Rect {
-                x: (window_w - pw) / 2.0,
-                y: margin,
-                w: pw,
-                h: ph,
-            },
-        ));
+        buttons.push((OverlayButton::Pause, pause_rect));
     }
     Layout { buttons }
 }
@@ -357,19 +364,27 @@ fn draw_layout(
             Face::Label(label) => {
                 let radius = r.w.min(r.h) / 2.0;
                 d.draw_circle_v(Vector2::new(cx, cy), radius, fill);
-                // raylib's default font is about half as wide as it is
-                // tall.
-                let size = (radius * 0.9) as i32;
-                d.draw_text(
-                    label,
-                    (cx - size as f32 * 0.25) as i32,
-                    (cy - size as f32 * 0.5) as i32,
-                    size,
-                    mark,
-                );
+                draw_label(d, label, (cx, cy), (radius * 0.9) as i32, mark);
+            }
+            Face::Pill(label) => {
+                d.draw_rectangle_rounded(dest, 0.5, 6, fill);
+                draw_label(d, label, (cx, cy), (r.h * 0.5) as i32, mark);
             }
         }
     }
+}
+
+/// Draws `label` in raylib's default font, `size` pixels tall, centred
+/// on `c`. The default font is about half as wide as it is tall.
+fn draw_label(d: &mut impl RaylibDraw, label: &str, c: (f32, f32), size: i32, color: Color) {
+    let half_w = label.len() as f32 * size as f32 * 0.25;
+    d.draw_text(
+        label,
+        (c.0 - half_w) as i32,
+        (c.1 - size as f32 * 0.5) as i32,
+        size,
+        color,
+    );
 }
 
 /// What an action button's default look shows.
@@ -379,6 +394,8 @@ enum Face {
     Arrow((f32, f32)),
     /// A face button: a round button with this label.
     Label(&'static str),
+    /// A shoulder button or SELECT: a pill with this label.
+    Pill(&'static str),
 }
 
 fn face(action: u32) -> Face {
@@ -390,6 +407,12 @@ fn face(action: u32) -> Face {
         ACTION_BTN1 => Face::Label("1"),
         ACTION_BTN2 => Face::Label("2"),
         ACTION_BTN3 => Face::Label("3"),
+        ACTION_BTN4 => Face::Label("4"),
+        ACTION_L1 => Face::Pill("L1"),
+        ACTION_L2 => Face::Pill("L2"),
+        ACTION_R1 => Face::Pill("R1"),
+        ACTION_R2 => Face::Pill("R2"),
+        ACTION_SELECT => Face::Pill("SEL"),
         _ => Face::Label("?"),
     }
 }
@@ -414,9 +437,11 @@ fn arrow_triangle(c: (f32, f32), dir: (f32, f32), size: f32) -> [Vector2; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::input::ACTION_COUNT;
     use crate::touch::{FingerTracker, RawTouch};
 
-    const ALL: u32 = 0b111_1111;
+    /// Every action: the d-pad, BTN1–4, the shoulders and SELECT.
+    const ALL: u32 = (1 << ACTION_COUNT) - 1;
 
     #[test]
     fn an_overlay_shown_from_the_first_frame_is_visible_before_any_touch() {
@@ -467,8 +492,8 @@ mod tests {
         a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
     }
 
-    /// Phone portrait and landscape, tablet, desktop-ish, and a tiny or
-    /// extremely narrow window.
+    /// Phone portrait and landscape, tablet, desktop-ish, the default
+    /// game resolution (320x180), and an extremely narrow window.
     const WINDOWS: [(f32, f32); 7] = [
         (390.0, 844.0),
         (844.0, 390.0),
@@ -519,7 +544,7 @@ mod tests {
         got.sort();
         assert_eq!(got, vec![ACTION_LEFT, ACTION_BTN2]);
         assert!(layout(1280.0, 720.0, 0, false).buttons().is_empty());
-        assert_eq!(layout(1280.0, 720.0, ALL, false).buttons().len(), 7);
+        assert_eq!(layout(1280.0, 720.0, ALL, false).buttons().len(), 13);
     }
 
     #[test]
@@ -549,7 +574,7 @@ mod tests {
                 let (x, y) = centre(rect_of(&l, a));
                 assert!(x < w / 2.0 && y > h / 2.0, "action {a} in {w}x{h}");
             }
-            for a in [ACTION_BTN1, ACTION_BTN2, ACTION_BTN3] {
+            for a in [ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_BTN4] {
                 let (x, y) = centre(rect_of(&l, a));
                 assert!(x > w / 2.0 && y > h / 2.0, "action {a} in {w}x{h}");
             }
@@ -559,6 +584,91 @@ mod tests {
             let (dx, dy) = centre(rect_of(&l, ACTION_DOWN));
             assert!(lx < ux && ux < rx && ly == ry, "d-pad row in {w}x{h}");
             assert!(uy < ly && ly < dy && ux == dx, "d-pad column in {w}x{h}");
+        }
+    }
+
+    /// BTN1 south, BTN2 east, BTN3 north and BTN4 west, like the face
+    /// buttons of a gamepad.
+    #[test]
+    fn the_face_buttons_form_a_diamond() {
+        for (w, h) in WINDOWS {
+            let l = layout(w, h, ALL, true);
+            let (sx, sy) = centre(rect_of(&l, ACTION_BTN1));
+            let (ex, ey) = centre(rect_of(&l, ACTION_BTN2));
+            let (nx, ny) = centre(rect_of(&l, ACTION_BTN3));
+            let (wx, wy) = centre(rect_of(&l, ACTION_BTN4));
+            assert!(sx == nx && ey == wy, "diamond axes in {w}x{h}");
+            assert!(wx < sx && sx < ex, "diamond row in {w}x{h}");
+            assert!(ny < ey && ey < sy, "diamond column in {w}x{h}");
+            assert!(
+                ((sy + ny) / 2.0 - ey).abs() < 0.01 && ((wx + ex) / 2.0 - sx).abs() < 0.01,
+                "diamond not centred in {w}x{h}"
+            );
+        }
+    }
+
+    /// L1 and R1 in the top corners, L2 and R2 just inside them.
+    #[test]
+    fn the_shoulder_buttons_sit_in_the_top_corners() {
+        for (w, h) in WINDOWS {
+            let l = layout(w, h, ALL, true);
+            let [l1, l2, r1, r2] =
+                [ACTION_L1, ACTION_L2, ACTION_R1, ACTION_R2].map(|a| rect_of(&l, a));
+            for r in [l1, l2, r1, r2] {
+                assert!(centre(r).1 < h / 2.0, "{r:?} not at the top of {w}x{h}");
+            }
+            assert!(
+                centre(l1).0 < centre(l2).0 && centre(l2).0 < w / 2.0,
+                "left shoulders in {w}x{h}"
+            );
+            assert!(
+                w / 2.0 < centre(r2).0 && centre(r2).0 < centre(r1).0,
+                "right shoulders in {w}x{h}"
+            );
+            for (b, r) in l.buttons() {
+                // BTN2 and the d-pad share the corner buttons' margins.
+                assert!(r.x >= l1.x - 0.01, "{b:?} left of L1 in {w}x{h}");
+                assert!(
+                    r.x + r.w <= r1.x + r1.w + 0.01,
+                    "{b:?} right of R1 in {w}x{h}"
+                );
+                assert!(
+                    r.y >= l1.y && r.y >= r1.y,
+                    "{b:?} above the shoulders in {w}x{h}"
+                );
+            }
+            assert_eq!(l1.y, r1.y);
+            assert_eq!(l2.y, r2.y);
+        }
+    }
+
+    /// SELECT sits beside the pause button, on its row, and keeps its
+    /// place without the pause menu.
+    #[test]
+    fn select_sits_next_to_the_pause_button() {
+        for (w, h) in WINDOWS {
+            let l = layout(w, h, ALL, true);
+            let select = rect_of(&l, ACTION_SELECT);
+            let pause = pause_rect(&l).expect("pause button");
+            assert_eq!(centre(select).1, centre(pause).1, "row in {w}x{h}");
+            let apart = (pause.x - (select.x + select.w)).max(select.x - (pause.x + pause.w));
+            assert!(
+                apart >= 0.0 && apart < pause.w / 2.0,
+                "SELECT {select:?} not beside pause {pause:?} in {w}x{h}"
+            );
+            let no_pause = layout(w, h, ALL, false);
+            assert_eq!(rect_of(&no_pause, ACTION_SELECT), select);
+        }
+    }
+
+    /// Every button's centre hit-tests to that button, in every window.
+    #[test]
+    fn every_button_is_found_at_its_centre() {
+        for (w, h) in WINDOWS {
+            let l = layout(w, h, ALL, true);
+            for (b, r) in l.buttons() {
+                assert_eq!(l.button_at(centre(*r)), Some(*b), "{b:?} in {w}x{h}");
+            }
         }
     }
 
@@ -798,6 +908,23 @@ mod tests {
         assert_eq!(p.owned, 0b1);
         let p = rig.frame(&[(1, pause)]);
         assert!(!p.pause_pressed);
+    }
+
+    /// A tap on each of the 13 action buttons fires that action alone.
+    #[test]
+    fn every_action_button_fires_its_action() {
+        let mut rig = Rig::revealed(ALL);
+        for action in 1..=ACTION_COUNT as u32 {
+            let at = rig.at(action);
+            let p = rig.frame(&[(action as i32, at)]);
+            assert_eq!(
+                (p.held, p.pressed),
+                (action_bit(action), action_bit(action))
+            );
+            let p = rig.frame(&[]);
+            assert_eq!(p.released, action_bit(action), "action {action}");
+            rig.frame(&[]);
+        }
     }
 
     /// Two fingers on one button hold it until the last one lifts.

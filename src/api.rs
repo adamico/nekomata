@@ -3,10 +3,7 @@
 //! live in the game loop because they need to borrow frame-local state.
 
 use crate::config::{DEFAULT_SPRITE_SIZE, Resolution};
-use crate::input::{
-    ACTION_BTN1, ACTION_BTN2, ACTION_BTN3, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
-    KEY_TABLE, MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT,
-};
+use crate::input::{ACTION_NAMES, KEY_TABLE, MOUSE_LEFT, MOUSE_MIDDLE, MOUSE_RIGHT};
 use crate::modulator::ModShape;
 use crate::shader::{ShaderManager, ShaderValue};
 use crate::synth::Waveform;
@@ -316,13 +313,10 @@ pub fn setup_api(lua: &Lua, dev: bool) -> LuaResult<()> {
     lua.globals().set("gfx", gfx)?;
 
     let input = lua.create_table()?;
-    input.set("LEFT", ACTION_LEFT)?;
-    input.set("RIGHT", ACTION_RIGHT)?;
-    input.set("UP", ACTION_UP)?;
-    input.set("DOWN", ACTION_DOWN)?;
-    input.set("BTN1", ACTION_BTN1)?;
-    input.set("BTN2", ACTION_BTN2)?;
-    input.set("BTN3", ACTION_BTN3)?;
+    // `ACTION_NAMES[i]` names action id `i + 1`.
+    for (id, name) in (1u32..).zip(ACTION_NAMES) {
+        input.set(name, id)?;
+    }
     input.set("MOUSE_LEFT", MOUSE_LEFT)?;
     input.set("MOUSE_RIGHT", MOUSE_RIGHT)?;
     input.set("MOUSE_MIDDLE", MOUSE_MIDDLE)?;
@@ -1153,10 +1147,7 @@ mod tests {
             );
             checked += 1;
         }
-        assert!(
-            checked >= 7,
-            "expected at least 7 input.* actions, got {checked}"
-        );
+        assert_eq!(checked, 13, "expected 13 input.* actions, got {checked}");
     }
 
     /// A minimal Lua script exercises the registered API surface without
@@ -1268,6 +1259,11 @@ mod tests {
             input.set("pressed", scope.create_function(|_, _k: u32| Ok(false))?)?;
             input.set("held", scope.create_function(|_, _k: u32| Ok(false))?)?;
             input.set("released", scope.create_function(|_, _k: u32| Ok(false))?)?;
+            input.set(
+                "stick",
+                scope.create_function(|_, _n: f64| Ok((0.0f32, 0.0f32)))?,
+            )?;
+            input.set("trigger", scope.create_function(|_, _n: f64| Ok(0.0f32))?)?;
             input.set("mouse", scope.create_function(|_, ()| Ok((0i32, 0i32)))?)?;
             input.set("mouse_held", scope.create_function(|_, _b: u32| Ok(false))?)?;
             input.set(
@@ -1373,6 +1369,9 @@ mod tests {
                 assert(type(input.released(input.BTN1)) == "boolean")
                 assert(type(input.pressed(input.BTN2)) == "boolean")
                 assert(type(input.pressed(input.BTN3)) == "boolean")
+                local sx, sy = input.stick(1)
+                assert(type(sx) == "number" and type(sy) == "number")
+                assert(type(input.trigger(2)) == "number")
                 local mx, my = input.mouse()
                 assert(type(mx) == "number" and type(my) == "number")
                 assert(type(input.mouse_held(input.MOUSE_LEFT)) == "boolean")
@@ -1784,6 +1783,52 @@ mod tests {
         let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
         std::fs::read_to_string(std::path::Path::new(&manifest_dir).join("meta/nekomata.lua"))
             .unwrap()
+    }
+
+    /// Every input action constant is a field of `Nekomata.Input` in the
+    /// LSP stubs and listed with its bindings in the class comment.
+    #[test]
+    fn every_input_action_is_declared_in_meta_nekomata_lua() {
+        let meta = meta_nekomata_lua();
+        for name in crate::input::ACTION_NAMES {
+            let field = format!("---@field {name} ");
+            assert!(
+                meta.contains(&field),
+                "meta/nekomata.lua is missing `{field}`"
+            );
+            let doc = format!("---- {name}:");
+            assert!(
+                meta.contains(&doc),
+                "meta/nekomata.lua doesn't document `{name}` in the input actions list"
+            );
+        }
+    }
+
+    /// The action constants keep their ids: saved keymaps, touch
+    /// layouts and games compare against these numbers.
+    #[test]
+    fn input_action_constants_keep_their_ids() {
+        let lua = Lua::new();
+        setup_api(&lua, false).unwrap();
+        let input: LuaTable = lua.globals().get("input").unwrap();
+        let expected = [
+            ("LEFT", 1),
+            ("RIGHT", 2),
+            ("UP", 3),
+            ("DOWN", 4),
+            ("BTN1", 5),
+            ("BTN2", 6),
+            ("BTN3", 7),
+            ("BTN4", 8),
+            ("L1", 9),
+            ("L2", 10),
+            ("R1", 11),
+            ("R2", 12),
+            ("SELECT", 13),
+        ];
+        for (name, id) in expected {
+            assert_eq!(input.get::<u32>(name).unwrap(), id, "input.{name}");
+        }
     }
 
     /// Every function the runtime puts on `util` is declared in the LSP

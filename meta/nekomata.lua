@@ -597,16 +597,25 @@ function pattern.stop_all() end
 ---@return integer step  current 0-based step index
 function pattern.step(handle) end
 
----Abstract input actions. Each is a union over keyboard keys, gamepad
----buttons, and analog-stick directions:
+---Abstract input actions. Each is a union over a keyboard key, gamepad
+---buttons, and analog-stick directions. Each key and each gamepad button
+---fires exactly one action; Start opens the pause menu and is never an
+---action, and Guide and the stick clicks fire nothing. The arrow keys
+---fire no action: on keyboard they are stick 2 (see `input.stick`).
 ---
----- LEFT:  arrow left, A, dpad left, left stick left
----- RIGHT: arrow right, D, dpad right, left stick right
----- UP:    arrow up, W, dpad up, left stick up
----- DOWN:  arrow down, S, dpad down, left stick down
----- BTN1:  Z, J; gamepad south face (Xbox A, PS Cross)
----- BTN2:  X, K; gamepad east face  (Xbox B, PS Circle)
----- BTN3:  C, L; gamepad north + west face (Xbox Y/X, PS Triangle/Square)
+---- LEFT:   A, dpad left, left stick left
+---- RIGHT:  D, dpad right, left stick right
+---- UP:     W, dpad up, left stick up
+---- DOWN:   S, dpad down, left stick down
+---- BTN1:   J; confirm: south face (Xbox A, PS Cross), east on Switch (A)
+---- BTN2:   K; cancel: east face (Xbox B, PS Circle), south on Switch (B)
+---- BTN3:   L; north face (Xbox Y, PS Triangle, Switch X)
+---- BTN4:   `;` (semicolon); west face (Xbox X, PS Square, Switch Y)
+---- L1:     U; left bumper (Xbox LB, PS L1, Switch L)
+---- L2:     7; left trigger pulled halfway (Xbox LT, PS L2, Switch ZL)
+---- R1:     O; right bumper (Xbox RB, PS R1, Switch R)
+---- R2:     9; right trigger pulled halfway (Xbox RT, PS R2, Switch ZR)
+---- SELECT: Tab; Select (Xbox View, PS Share, Switch -)
 ---
 ---Mouse buttons (separate from the action constants above):
 ---
@@ -631,6 +640,12 @@ function pattern.step(handle) end
 ---@field BTN1             integer
 ---@field BTN2             integer
 ---@field BTN3             integer
+---@field BTN4             integer
+---@field L1               integer
+---@field L2               integer
+---@field R1               integer
+---@field R2               integer
+---@field SELECT           integer
 ---@field MOUSE_LEFT       integer
 ---@field MOUSE_RIGHT      integer
 ---@field MOUSE_MIDDLE     integer
@@ -715,28 +730,29 @@ function pattern.step(handle) end
 input = {}
 
 ---Returns true the frame any source bound to `action` first went down.
----@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3
+---@param action integer  an input action: input.LEFT / RIGHT / UP / DOWN / BTN1 … BTN4 / L1 / L2 / R1 / R2 / SELECT
 ---@return boolean
 function input.pressed(action) end
 
 ---Returns true while any source bound to `action` is held.
----@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3
+---@param action integer  an input action: input.LEFT / RIGHT / UP / DOWN / BTN1 … BTN4 / L1 / L2 / R1 / R2 / SELECT
 ---@return boolean
 function input.held(action) end
 
 ---Returns true the frame any source bound to `action` first went up
 ---(transitioned from held to released). Mirrors `input.pressed` for the
 ---release edge.
----@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3
+---@param action integer  an input action: input.LEFT / RIGHT / UP / DOWN / BTN1 … BTN4 / L1 / L2 / R1 / R2 / SELECT
 ---@return boolean
 function input.released(action) end
 
 ---Label of the active input source's primary binding for `action` (e.g.
----"Z" on keyboard, "Pad-A" on gamepad). Honors any keymap remap the
+---"Z" on keyboard; "A", "Cross" or "B" for BTN1 on an Xbox, PlayStation
+---or Switch pad, and "LB", "L1" or "L" for L1). Honors any keymap remap the
 ---player set via the pause menu's Configure Keys flow. Useful for
 ---rendering contextual control prompts. Returns `nil` for unknown
 ---actions or when the active source has no binding for `action`.
----@param action integer  one of input.LEFT / RIGHT / UP / DOWN / BTN1 / BTN2 / BTN3
+---@param action integer  an input action: input.LEFT / RIGHT / UP / DOWN / BTN1 … BTN4 / L1 / L2 / R1 / R2 / SELECT
 ---@return string?
 function input.mapping_for(action) end
 
@@ -746,6 +762,46 @@ function input.mapping_for(action) end
 ---and idle activity don't flip it.
 ---@return string  matches one of input.SOURCE_KEYBOARD / input.SOURCE_GAMEPAD
 function input.last_source() end
+
+---Analog stick `n` (1 = left, 2 = right) as two values, `x, y`, each in
+----1..1 (x grows right, y grows down, like screen coords). A radial
+---deadzone swallows drift: a resting stick reads exactly `0, 0` and the
+---range past the deadzone is rescaled so small tilts start from zero and
+---full tilt reads length 1. With several pads connected it reads the
+---most recently active one, the same pad that drives the glyphs. The
+---left stick also fires the direction actions as before.
+---
+---Keyboard and touch fallback: when the last source isn't a pad, stick 1
+---reads the held direction actions (WASD or the touch d-pad) and stick 2
+---the held arrow keys, each as ±1 per axis (diagonals normalised to
+---length 1). Touch has no arrows, so there stick 2 reads `0, 0`. An arrow
+---key the player binds to an action stops feeding stick 2. To tell a real
+---analog pad from the fallback, check
+---`input.last_source() == input.SOURCE_GAMEPAD`.
+---
+---Any `n` other than 1 or 2 raises an argument error.
+---@param n integer  1 (left stick) or 2 (right stick)
+---@return number x  -1 (left) .. 1 (right)
+---@return number y  -1 (up) .. 1 (down)
+function input.stick(n) end
+
+---Analog trigger `n` (1 = left / L2, 2 = right / R2) as a number in
+---0..1, from released to fully pulled. The `L2` and `R2` actions fire
+---once their trigger reaches 0.5, so a game that only wants buttons never
+---needs this. Pads that report their triggers as buttons read 0 or 1.
+---So does every pad where the platform reports no analog trigger axis
+---(web browsers, Android before the pad's first motion event); there
+---`L2`/`R2` fire at the platform's own press point, not at half pull.
+---With several pads connected it reads the most recently active one, the
+---same pad that drives the glyphs.
+---
+---Keyboard and touch fallback: when the last source isn't a pad, it
+---reads 1 while the `L2`/`R2` action is held and 0 otherwise.
+---
+---Any `n` other than 1 or 2 raises an argument error.
+---@param n integer  1 (left trigger) or 2 (right trigger)
+---@return number  0 (released) .. 1 (fully pulled)
+function input.trigger(n) end
 
 ---Cursor position in game-space pixels (so it lines up with `gfx.*`
 ---coords regardless of window size or pixel-perfect scaling). Returns
@@ -1009,7 +1065,7 @@ function neko.debug.get(key) end
 ---@field initial_fullscreen? boolean  false (default) = launch windowed; true = launch fullscreen on a player's first run. Only the default: once the player toggles fullscreen, their saved choice wins.
 ---@field pause_on_focus_lost? boolean  true (default) = `_update` stops while the window is unfocused, resuming on refocus; `_draw` keeps running and audio keeps playing. false = keep updating in the background (e.g. idle games). Either way the gamepad is ignored while unfocused.
 ---@field max_fps? integer  the frame cap: the most frames per second the game runs, a positive whole number (default 60). No uncapped value. `dt` stays the real frame time, so game speed doesn't depend on it. Applied on every platform. On web, frames run on a subset of the display's refreshes, so where the refresh rate isn't a multiple of the cap (144 Hz at 60) frames show for an uneven number of refreshes, a slight judder; a display slower than the cap runs at its own rate
----@field touch_buttons? integer[]  input actions (`input.LEFT` … `input.BTN3`) to show as on-screen touch buttons: a d-pad bottom-left and BTN1–3 bottom-right, appearing on the first touch and pressing actions like a gamepad. A finger that lands on a button is absent from `input.touch` and the mouse. An image named `touch_<ACTION>` (e.g. `touch_BTN1`) replaces that button's default look, stretched to fit. With the pause menu on, a pause button sits top-centre and opens it like Esc (skin: `touch_PAUSE`); the overlay d-pad and BTN1/BTN2 navigate the menu. Missing or empty = no overlay
+---@field touch_buttons? integer[]  input actions (`input.LEFT` … `input.SELECT`) to show as on-screen touch buttons: a d-pad bottom-left, the BTN1–4 face diamond bottom-right (BTN1 south, BTN2 east, BTN3 north, BTN4 west), L1/R1 in the top corners with L2/R2 just inside them, and SELECT left of the pause button, appearing on the first touch and pressing actions like a gamepad. A finger that lands on a button is absent from `input.touch` and the mouse. An image named `touch_<ACTION>` (e.g. `touch_BTN1`) replaces that button's default look, stretched to fit. With the pause menu on, a pause button sits top-centre and opens it like Esc (skin: `touch_PAUSE`); the overlay d-pad and BTN1/BTN2 navigate the menu. Missing or empty = no overlay
 ---@field android_version_code? integer  Android only: the APK's version code, a whole number from 1 to 2100000000 that must go up with every release so Android installs it as an update (default 1)
 ---@field android_version_name? string  Android only: the version players see, e.g. "1.2.0" (default "1.0")
 ---@field orientation? "landscape"|"portrait"|"sensor"  Android only: which way the screen faces. "landscape" (default) = either landscape direction, "portrait" = upright portrait, "sensor" = whichever way the phone is held. The app always runs full-screen, with the status and navigation bars hidden

@@ -10,10 +10,10 @@
 //! the integration tests in `pause.rs` cheap to write — they
 //! construct these structs directly without any raylib handle.
 
-use super::ACTION_COUNT;
+use crate::controller::{self, AnalogHistory, ControllerFrame};
 use crate::input::{
-    self, ACTION_BTN1, ACTION_BTN2, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
-    AxisEdgeTracker, action_bit, polled_gamepad_slots,
+    ACTION_BTN1, ACTION_BTN2, ACTION_COUNT, ACTION_DOWN, ACTION_LEFT, ACTION_RIGHT, ACTION_UP,
+    action_bit, polled_gamepad_slots,
 };
 use crate::keymap::Keymap;
 use crate::pad_map::{self, PadMap};
@@ -92,15 +92,44 @@ pub(super) struct KeyConfigInputs {
 }
 
 /// Raw gamepad state for the Pad Config capture/undo gestures. Mirror
-/// of `KeyConfigInputs`. `delete` / `backspace` are read off the
-/// keyboard for parity with Key Config so a player who already has
-/// hands on the keyboard doesn't need to look up a gamepad combo, and
-/// gamepad-only players can use Select for undo.
+/// of `KeyConfigInputs`. `delete` is read off the keyboard (gamepad
+/// Start resets, see `PauseMenu::update_with`); `undo` is Backspace or
+/// a stick click, see [`pad_config_inputs`].
 #[derive(Default, Clone, Copy)]
 pub(super) struct PadConfigInputs {
     pub captured_button: Option<GamepadButton>,
     pub delete: bool,
-    pub backspace: bool,
+    pub undo: bool,
+}
+
+/// The pad buttons that undo the last Pad Config capture: the stick
+/// clicks. They are reserved (never in `pad_map::BINDABLE_BUTTONS`), so
+/// a pad-only player can always step back.
+const PAD_UNDO_BUTTONS: [GamepadButton; 2] = [
+    GamepadButton::GAMEPAD_BUTTON_LEFT_THUMB,
+    GamepadButton::GAMEPAD_BUTTON_RIGHT_THUMB,
+];
+
+/// Pad Config's inputs for one frame: the first bindable button pressed
+/// on any polled pad (triggers at the threshold that fires `L2`/`R2`),
+/// and undo from Backspace or a stick click. `delete` and `backspace`
+/// are this frame's keyboard presses.
+pub(super) fn pad_config_inputs(
+    frame: &ControllerFrame,
+    history: &AnalogHistory,
+    delete: bool,
+    backspace: bool,
+) -> PadConfigInputs {
+    PadConfigInputs {
+        captured_button: controller::first_pressed_button(
+            frame,
+            history,
+            pad_map::BINDABLE_BUTTONS,
+        ),
+        delete,
+        undo: backspace
+            || controller::first_pressed_button(frame, history, &PAD_UNDO_BUTTONS).is_some(),
+    }
 }
 
 /// Capture-mode raw inputs grouped together. Both Key Config and Pad
@@ -136,9 +165,9 @@ pub struct PauseFrame<'a> {
 }
 
 /// Reads the navigation inputs once per frame. Face buttons are
-/// per-pad family-aware inside `action_pressed`, so this works
+/// per-pad family-aware inside `controller::resolve`, so this works
 /// correctly when multiple controllers of different families are
-/// connected. Analog stick edge detection comes from `axes`.
+/// connected. Stick and trigger edges compare against `history`.
 ///
 /// `pause_open` routes Enter asymmetrically: when closed, Enter is a
 /// toggle (opens the menu); when open, Enter folds into `btn1`
@@ -147,9 +176,10 @@ pub struct PauseFrame<'a> {
 /// in either state.
 pub(super) fn read_inputs(
     rl: &RaylibHandle,
+    controls: &ControllerFrame,
     keymap: &Keymap,
     pad_map: &PadMap,
-    axes: &AxisEdgeTracker,
+    history: &AnalogHistory,
     pause_open: bool,
 ) -> MenuInputs {
     let alt_held =
@@ -160,17 +190,35 @@ pub(super) fn read_inputs(
         || rl.is_key_pressed(KeyboardKey::KEY_P)
         || start_press
         || (enter && !pause_open);
+    let actions = controller::resolve(controls, keymap, pad_map, history);
     MenuInputs {
-        up: input::action_pressed(rl, keymap, pad_map, axes, ACTION_UP),
-        down: input::action_pressed(rl, keymap, pad_map, axes, ACTION_DOWN),
-        left: input::action_pressed(rl, keymap, pad_map, axes, ACTION_LEFT),
-        right: input::action_pressed(rl, keymap, pad_map, axes, ACTION_RIGHT),
-        btn1: input::action_pressed(rl, keymap, pad_map, axes, ACTION_BTN1)
-            || (enter && pause_open),
-        btn2: input::action_pressed(rl, keymap, pad_map, axes, ACTION_BTN2),
+        btn1: actions.pressed(ACTION_BTN1) || (enter && pause_open),
+        btn2: actions.pressed(ACTION_BTN2),
         toggle,
         start_press,
         backspace: rl.is_key_pressed(KeyboardKey::KEY_BACKSPACE),
+        ..menu_directions(controls, keymap, pad_map, history)
+    }
+}
+
+/// The menu's four directions this frame: the direction actions, plus
+/// the arrow keys, which navigate the engine's menu like Enter and Esc
+/// even though they fire no action. An arrow the keymap binds to an
+/// action fires only that action. Only the direction fields are set.
+pub(super) fn menu_directions(
+    controls: &ControllerFrame,
+    keymap: &Keymap,
+    pad_map: &PadMap,
+    history: &AnalogHistory,
+) -> MenuInputs {
+    let actions = controller::resolve(controls, keymap, pad_map, history);
+    let [left, right, up, down] = controller::free_arrows(&controls.keys_pressed, keymap);
+    MenuInputs {
+        up: actions.pressed(ACTION_UP) || up,
+        down: actions.pressed(ACTION_DOWN) || down,
+        left: actions.pressed(ACTION_LEFT) || left,
+        right: actions.pressed(ACTION_RIGHT) || right,
+        ..MenuInputs::default()
     }
 }
 
@@ -179,51 +227,20 @@ pub(super) fn read_inputs(
 /// without a raylib handle. `overlay_held` (action bits) adds the touch
 /// overlay's held buttons.
 pub(super) fn snapshot_tester(
-    rl: &RaylibHandle,
+    controls: &ControllerFrame,
     keymap: &Keymap,
     pad_map: &PadMap,
+    history: &AnalogHistory,
     overlay_held: u32,
 ) -> [bool; ACTION_COUNT] {
+    // `history` keeps the triggers' liveness, so L2/R2 light up exactly
+    // when they fire.
+    let actions = controller::resolve(controls, keymap, pad_map, history);
     let mut out = [false; ACTION_COUNT];
     for (i, slot) in out.iter_mut().enumerate() {
-        *slot =
-            input::action_down(rl, keymap, pad_map, (i + 1) as u32) || overlay_held & (1 << i) != 0;
+        *slot = actions.down((i + 1) as u32) || overlay_held & (1 << i) != 0;
     }
     out
-}
-
-/// Returns the first bindable gamepad button pressed this frame on any
-/// connected pad, or `None`. "Bindable" = the set listed in
-/// `pad_map::BINDABLE_BUTTONS`: 4 right-side face buttons + 4
-/// shoulder/trigger positions. Dpad / Select / Start / Home / stick
-/// clicks are deliberately not bindable so capture can't trap the
-/// player in a menu they can't navigate out of.
-pub(super) fn first_bindable_button_pressed(rl: &RaylibHandle) -> Option<GamepadButton> {
-    for pad in polled_gamepad_slots(rl.is_window_focused()) {
-        if !rl.is_gamepad_available(pad) {
-            continue;
-        }
-        for btn in pad_map::BINDABLE_BUTTONS {
-            if rl.is_gamepad_button_pressed(pad, *btn) {
-                return Some(*btn);
-            }
-        }
-    }
-    None
-}
-
-/// True when any connected pad's Select / Back (MIDDLE_LEFT) was
-/// pressed this frame. Used by Pad Config as the gamepad-side undo
-/// gesture (keyboard equivalent: Backspace).
-pub(super) fn gamepad_select_pressed(rl: &RaylibHandle) -> bool {
-    for pad in polled_gamepad_slots(rl.is_window_focused()) {
-        if rl.is_gamepad_available(pad)
-            && rl.is_gamepad_button_pressed(pad, GamepadButton::GAMEPAD_BUTTON_MIDDLE_LEFT)
-        {
-            return true;
-        }
-    }
-    false
 }
 
 fn gamepad_start_pressed(rl: &RaylibHandle) -> bool {
@@ -235,4 +252,111 @@ fn gamepad_start_pressed(rl: &RaylibHandle) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controller::PadFrame;
+    use crate::input::GamepadFamily;
+    use GamepadButton::*;
+
+    /// A frame with one Xbox pad at slot 0 that pressed `pressed` this
+    /// frame.
+    fn pressing(pressed: &[GamepadButton]) -> ControllerFrame {
+        let mut f = ControllerFrame::default();
+        f.pads[0] = PadFrame {
+            available: true,
+            family: Some(GamepadFamily::Xbox),
+            ..PadFrame::default()
+        };
+        for b in pressed {
+            f.pads[0].buttons_down.insert(*b);
+            f.pads[0].buttons_pressed.insert(*b);
+        }
+        f
+    }
+
+    fn pad_config(f: &ControllerFrame, backspace: bool) -> PadConfigInputs {
+        pad_config_inputs(f, &AnalogHistory::new(), false, backspace)
+    }
+
+    /// Up, down, left, right the menu reads from `f` under `keymap`.
+    fn nav(f: &ControllerFrame, keymap: &Keymap) -> [bool; 4] {
+        let d = menu_directions(f, keymap, &PadMap::default(), &AnalogHistory::new());
+        [d.up, d.down, d.left, d.right]
+    }
+
+    fn keys_pressed(pressed: &[KeyboardKey]) -> ControllerFrame {
+        let mut f = ControllerFrame::default();
+        for k in pressed {
+            f.keys_down.insert(*k);
+            f.keys_pressed.insert(*k);
+        }
+        f
+    }
+
+    #[test]
+    fn the_arrow_keys_and_wasd_both_navigate_the_menu() {
+        use KeyboardKey::*;
+        let km = Keymap::default();
+        assert_eq!(
+            nav(&keys_pressed(&[KEY_UP]), &km),
+            [true, false, false, false]
+        );
+        assert_eq!(
+            nav(&keys_pressed(&[KEY_DOWN]), &km),
+            [false, true, false, false]
+        );
+        assert_eq!(
+            nav(&keys_pressed(&[KEY_LEFT]), &km),
+            [false, false, true, false]
+        );
+        assert_eq!(
+            nav(&keys_pressed(&[KEY_RIGHT]), &km),
+            [false, false, false, true]
+        );
+        assert_eq!(
+            nav(&keys_pressed(&[KEY_W]), &km),
+            [true, false, false, false]
+        );
+        assert_eq!(
+            nav(&keys_pressed(&[KEY_D]), &km),
+            [false, false, false, true]
+        );
+        // Held from an earlier frame isn't a fresh press.
+        let mut held = ControllerFrame::default();
+        held.keys_down.insert(KEY_UP);
+        assert_eq!(nav(&held, &km), [false; 4]);
+    }
+
+    #[test]
+    fn an_arrow_bound_to_an_action_only_fires_that_action_in_the_menu() {
+        use KeyboardKey::*;
+        let mut km = Keymap::default();
+        km.overrides[ACTION_BTN1 as usize - 1] = Some(KEY_UP);
+        assert_eq!(nav(&keys_pressed(&[KEY_UP]), &km), [false; 4]);
+    }
+
+    #[test]
+    fn a_stick_click_undoes_the_pad_capture() {
+        for click in [GAMEPAD_BUTTON_LEFT_THUMB, GAMEPAD_BUTTON_RIGHT_THUMB] {
+            let pc = pad_config(&pressing(&[click]), false);
+            assert!(pc.undo, "{click:?}");
+            assert_eq!(pc.captured_button, None, "{click:?} is never bound");
+        }
+    }
+
+    #[test]
+    fn backspace_still_undoes_the_pad_capture() {
+        assert!(pad_config(&pressing(&[]), true).undo);
+        assert!(!pad_config(&pressing(&[]), false).undo);
+    }
+
+    #[test]
+    fn select_is_a_capture_not_an_undo() {
+        let pc = pad_config(&pressing(&[GAMEPAD_BUTTON_MIDDLE_LEFT]), false);
+        assert_eq!(pc.captured_button, Some(GAMEPAD_BUTTON_MIDDLE_LEFT));
+        assert!(!pc.undo);
+    }
 }

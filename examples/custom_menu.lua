@@ -5,9 +5,9 @@
 --   * `neko.toggle_fullscreen` / `neko.is_fullscreen`
 --   * `neko.quit`               (hidden on web, where it freezes the canvas)
 --   * `neko.PLATFORM`           (used to gate the Quit row)
---   * `input.key_pressed`        (raw keyboard, for menu open/nav)
+--   * `input.key_pressed`        (raw keyboard, for menu open/close)
 --
--- Player drives a square around with arrows; press Esc, P, or Enter to
+-- Player drives a square around with WASD; press Esc, P, or Enter to
 -- pop the custom menu.
 
 function _config()
@@ -47,11 +47,11 @@ function _init()
 end
 
 local function update_menu()
-  if input.key_pressed(input.KEY_UP) then
+  if input.pressed(input.UP) then
     cursor = cursor - 1
     if cursor < 1 then cursor = #items end
   end
-  if input.key_pressed(input.KEY_DOWN) then
+  if input.pressed(input.DOWN) then
     cursor = cursor + 1
     if cursor > #items then cursor = 1 end
   end
@@ -106,7 +106,7 @@ end
 function _draw()
   gfx.clear(gfx.COLOR_BLACK)
   gfx.rect_fill(px, py, 8, 8, gfx.COLOR_RED)
-  gfx.text("Arrows: move", 4, 4, gfx.COLOR_LIGHT_GRAY)
+  gfx.text("WASD: move", 4, 4, gfx.COLOR_LIGHT_GRAY)
   gfx.text("Esc / P / Enter: menu", 4, 14, gfx.COLOR_LIGHT_GRAY)
   if menu_open then
     draw_menu()

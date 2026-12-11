@@ -30,6 +30,7 @@ mod bundle;
 #[cfg(not(android))]
 mod cli;
 mod config;
+mod controller;
 mod debug;
 mod diag;
 mod effect;
@@ -83,11 +84,10 @@ mod settings;
 // per-game data dir; the pause menu's Configure Keys flow writes into
 // it and `input::action_*` reads through it to override defaults.
 mod keymap;
-
-// Per-game gamepad remapping for BTN1/BTN2/BTN3 only. Sibling to
+// Per-game gamepad remapping for every action. Sibling to
 // keymap.rs: same data dir, same shim on web, same Pico-8-style
-// override-replaces-defaults semantics. Directional inputs stay on
-// dpad + left stick.
+// override-replaces-defaults semantics. The left stick keeps firing
+// the directions.
 mod pad_map;
 
 // Custom pause-menu items registered from Lua (neko.menu_item).
