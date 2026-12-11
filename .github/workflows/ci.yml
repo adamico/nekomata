@@ -195,11 +195,11 @@ jobs:
           pactl set-default-sink smoke
           pactl info
 
-      - name: Install Mesa for software WebGL
+      - name: Install Xvfb and Mesa for Firefox's WebGL
         # The runner has no GPU. Chromium and WebKit bring their own software
-        # GL; headless Firefox needs Mesa's llvmpipe or WebGL creation fails
-        # and the wasm aborts before it reaches audio.
-        run: sudo apt-get install -y --no-install-recommends libgl1-mesa-dri libegl1 libegl-mesa0
+        # GL, but headless Firefox finds no GL driver and the wasm aborts at
+        # window creation. Firefox runs headed on Xvfb with Mesa's llvmpipe.
+        run: sudo apt-get install -y --no-install-recommends xvfb libgl1-mesa-dri libglx-mesa0 libegl1 libegl-mesa0
 
       - name: Smoke test
         env:
@@ -207,7 +207,7 @@ jobs:
           NEKOMATA: ${{ runner.temp }}/host-bin/nekomata
         run: |
           chmod +x "$NEKOMATA"
-          scripts/web_smoke_test.sh
+          WEB_SMOKE_FIREFOX_HEADED=1 xvfb-run -a scripts/web_smoke_test.sh
 
   # Android: cross-builds libnekomata.so for arm64-v8a and runs the symbol
   # audit, which fails if the library imports anything an API 28 device

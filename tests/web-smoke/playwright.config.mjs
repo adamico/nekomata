@@ -36,6 +36,9 @@ export default defineConfig({
       name: "firefox",
       use: {
         ...devices["Desktop Firefox"],
+        // Headless Firefox finds no GL driver on a GPU-less CI runner, so CI
+        // runs it headed under Xvfb (software GL through Mesa).
+        headless: !process.env.WEB_SMOKE_FIREFOX_HEADED,
         launchOptions: {
           firefoxUserPrefs: {
             "media.autoplay.default": 0,
