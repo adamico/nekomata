@@ -478,6 +478,19 @@ mod tests {
         (config, err)
     }
 
+    #[cfg(desktop)]
+    #[test]
+    fn read_for_export_reads_a_file_with_a_bom_and_a_hash_first_line() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let script = dir.path().join("main.lua");
+        std::fs::write(
+            &script,
+            "\u{feff}#!/usr/bin/env lua\nfunction _config() return { max_fps = 30 } end\n",
+        )
+        .unwrap();
+        assert_eq!(Config::read_for_export(&script).max_fps, 30);
+    }
+
     #[test]
     fn max_fps_defaults_to_60() {
         let (config, err) = read("function _config() return {} end");

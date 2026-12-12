@@ -1,6 +1,12 @@
-//! Tiny Lua source preprocessor for compound-assignment convenience
-//! operators. Stock Lua 5.4 has no `+=`/`-=`/etc.; we rewrite them to
-//! plain `LHS = LHS op (RHS)` before the chunk hits `lua.load()`.
+//! Chunk preparation: every Lua file a game loads (main script,
+//! `require`d modules, the export-time config VM, the dev compile check)
+//! passes through [`preprocess`] before `lua.load()`, on every Lua VM.
+//! It first strips a leading UTF-8 BOM and a `#` first line, which
+//! `luaL_loadfile` and LuaJIT skip but loading a buffer does not, then
+//! rewrites compound-assignment operators.
+//!
+//! Stock Lua has no `+=`/`-=`/etc.; we rewrite them to plain
+//! `LHS = LHS op (RHS)`.
 //!
 //! The rewrite is intentionally line-anchored, matching PICO-8's
 //! preprocessor: a line whose body parses as `<indent> LHS op= RHS
@@ -37,10 +43,12 @@ enum LexState {
     LongString(usize),
 }
 
-/// Rewrites compound-assignment lines in `src`. Bytes that aren't valid
-/// UTF-8 are returned unchanged so the Lua parser produces the real
-/// error rather than us masking it.
+/// Prepares a Lua file for loading: strips a BOM and a `#` first line,
+/// then rewrites compound-assignment lines. Bytes that aren't valid
+/// UTF-8 skip the rewrite so the Lua parser produces the real error
+/// rather than us masking it.
 pub fn preprocess(src: &[u8]) -> Vec<u8> {
+    let src = strip_file_prefix(src);
     let Ok(text) = std::str::from_utf8(src) else {
         return src.to_vec();
     };
@@ -61,6 +69,23 @@ pub fn preprocess(src: &[u8]) -> Vec<u8> {
         state = advance_lex_state(state, body);
     }
     out.into_bytes()
+}
+
+/// Strips what `luaL_loadfile` skips but loading a buffer does not: a
+/// leading UTF-8 BOM, then a first line starting with `#` (e.g. `#!`).
+/// LuaJIT's loader skips both too, so this keeps every Lua VM (and the
+/// web build) reading the same files. The `#` line's terminator stays,
+/// so line numbers in errors still match the file.
+fn strip_file_prefix(src: &[u8]) -> &[u8] {
+    let src = src.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(src);
+    if src.first() != Some(&b'#') {
+        return src;
+    }
+    let line_end = src
+        .iter()
+        .position(|&b| b == b'\n' || b == b'\r')
+        .unwrap_or(src.len());
+    &src[line_end..]
 }
 
 fn split_trailing_newline(line: &str) -> (&str, &str) {
@@ -457,6 +482,33 @@ mod tests {
     #[test]
     fn preserves_crlf_line_endings() {
         assert_eq!(pp("x += 1\r\n"), "x = x + (1)\r\n");
+    }
+
+    #[test]
+    fn strips_leading_utf8_bom() {
+        assert_eq!(pp("\u{feff}x = 1\n"), "x = 1\n");
+    }
+
+    #[test]
+    fn blanks_a_hash_first_line_keeping_its_newline() {
+        // The newline stays so every later line keeps its line number.
+        assert_eq!(pp("#!/usr/bin/env lua\nx = 1\n"), "\nx = 1\n");
+        assert_eq!(pp("# comment\r\nx = 1\r\n"), "\r\nx = 1\r\n");
+        assert_eq!(pp("#!lua"), "");
+    }
+
+    #[test]
+    fn strips_a_bom_then_a_hash_first_line() {
+        assert_eq!(
+            pp("\u{feff}#!/usr/bin/env lua\nx += 1\n"),
+            "\nx = x + (1)\n"
+        );
+    }
+
+    #[test]
+    fn only_the_first_line_is_a_hash_line() {
+        assert_eq!(pp("x = 1\n#t\n"), "x = 1\n#t\n");
+        assert_eq!(pp(" #!x\n"), " #!x\n");
     }
 
     #[test]

@@ -1136,6 +1136,38 @@ mod tests {
     }
 
     #[test]
+    fn main_and_required_module_load_with_a_bom_and_a_hash_first_line() {
+        let lua = Lua::new();
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+        fs::write(
+            root.join("main.lua"),
+            "\u{feff}#!/usr/bin/env lua\nresult = require('mod').go()\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("mod.lua"),
+            "\u{feff}# module\nreturn { go = function() return 7 end }\n",
+        )
+        .unwrap();
+        let vfs: Rc<dyn VirtualFs> = Rc::new(FsBacked::from_script_path(&root.join("main.lua")));
+        install_require(&lua, vfs.clone()).unwrap();
+        load_script(&lua, vfs.as_ref()).unwrap();
+        assert_eq!(lua.globals().get::<i32>("result").unwrap(), 7);
+    }
+
+    #[test]
+    fn errors_after_a_hash_first_line_keep_the_file_line_number() {
+        let lua = Lua::new();
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("main.lua");
+        fs::write(&path, "\u{feff}#!/usr/bin/env lua\nx = 1\nerror('boom')\n").unwrap();
+        let vfs = FsBacked::from_script_path(&path);
+        let err = load_script(&lua, &vfs).unwrap_err().to_string();
+        assert!(err.contains(":3: boom"), "{err}");
+    }
+
+    #[test]
     fn require_loader_applies_compound_op_preprocessor() {
         // Same as above but for `require`d modules: the preprocessor
         // must run before the searcher-side `lua.load` too, otherwise
