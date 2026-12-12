@@ -23,7 +23,7 @@
 
 use mlua::prelude::*;
 
-pub use crate::lua_vm::LuaVm;
+use crate::lua_vm::LuaVm;
 
 /// Game render dimensions in pixels. Travels as a unit through every
 /// pipeline step (window sizing, RT creation, view transform, capture,
