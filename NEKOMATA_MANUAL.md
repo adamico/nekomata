@@ -23,8 +23,15 @@ irm https://github.com/nekomata-engine/nekomata/raw/main/scripts/install.ps1 | i
 ```
 
 The installer fetches the latest release from GitHub, verifies its SHA-256
-checksum, installs `nekomata` to `~/.neko/bin/` (or `%USERPROFILE%\.neko\bin\` on
-Windows), and adds it to `PATH`.
+checksum, and installs `nekomata` to `~/.local/bin/` (`%USERPROFILE%\.local\bin\`
+on Windows). On Windows it adds that folder to your user `PATH`. On Linux and
+macOS it leaves your shell profile alone: if the folder isn't on `PATH` yet, it
+prints the `export PATH=...` line to add yourself. On Linux x64 and Windows x64
+it also installs `nekomata-jit` next to `nekomata`, which runs `lua_vm = "luajit"`
+games (see `_config`).
+
+Earlier versions of the installer used `~/.neko/bin/`. If the installer finds
+a copy there, it tells you how to remove it, so only one `nekomata` is on `PATH`.
 
 Manual download:
 [GitHub Releases](https://github.com/nekomata-engine/nekomata/releases/latest)
@@ -84,6 +91,22 @@ Replace the `nekomata` binary with a newer release, or run `nekomata update` to 
 the latest. Then run `nekomata refresh` inside a project to refresh the LSP type
 stubs and embedded docs (`meta/nekomata.lua`, `.luarc.json`, `NEKOMATA_MANUAL.md`). It won't
 touch `main.lua`.
+
+On Linux x64 and Windows x64, `nekomata update` also installs that release's
+`nekomata-jit` next to `nekomata` (backed up the same way).
+
+`nekomata update` keeps the binary it replaced next to the new one, in the same
+folder, named after its version: `nekomata.v2.0.0.bak`
+(`nekomata.exe.v2.0.0.bak` on Windows). Only the most recent backup is kept. To
+go back, move it over the current binary. With the default install folder:
+
+```sh
+mv ~/.local/bin/nekomata.v2.0.0.bak ~/.local/bin/nekomata
+```
+
+```powershell
+Move-Item -Force "$env:USERPROFILE\.local\bin\nekomata.exe.v2.0.0.bak" "$env:USERPROFILE\.local\bin\nekomata.exe"
+```
 
 ## Feedback and Issues
 
@@ -527,7 +550,10 @@ Supported fields:
   arguments; live reload works as usual), and stop with an error if it's
   missing. On every other platform (macOS, web, Android) a `luajit` game runs
   on Lua 5.5, so it has to run unchanged on both VMs. Any other value is
-  reported and the game runs on `"lua55"`. Optional.
+  reported and the game runs on `"lua55"`. Optional. Write `lua_vm` in
+  `main.lua` itself, not in a module it `require`s: a `main.lua` that never
+  mentions `lua_vm` runs on `"lua55"`. A changed `lua_vm` applies when you
+  restart the game, not on live reload or reset.
 
   **Don't assign to a `for` loop variable.** LuaJIT accepts
   `for i = 1, n do i = i + 1 end`, but Lua 5.5 rejects it at load time
@@ -586,10 +612,12 @@ that works on your desktop then also works on web, macOS and Android:
   VMs: `bit.tobit`, `tohex`, `bnot`, `band`, `bor`, `bxor`, `lshift`,
   `rshift`, `arshift`, `rol`, `ror` and `bswap`. Every operation works on 32-bit
   integers and returns a signed 32-bit result, so
-  `bit.lshift(1, 31) == -2147483648` on both.
+  `bit.lshift(1, 31) == -2147483648` on both. `require("bit")` returns it too.
 - `table.unpack` is available. Use it instead of `unpack`.
 - `unpack`, `setfenv`, `jit` and `ffi` are gone, and `require("ffi")` fails.
-  They exist on only one of the two VMs. There's no FFI.
+  They exist on only one of the two VMs. There's no FFI. LuaJIT's extension
+  modules `table.new`, `table.clear` and `string.buffer` can't be required
+  either.
 
 Stick to the language both VMs share: Lua 5.1 syntax plus `goto`. Lua 5.5 has
 integer division (`//`), the bitwise operators (`&`, `|`, `~`, `<<`, `>>`) and

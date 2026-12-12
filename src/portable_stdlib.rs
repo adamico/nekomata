@@ -8,9 +8,12 @@
 //!
 //! - `bit` is LuaJIT's BitOp API: the native library on LuaJIT, a Rust
 //!   implementation with the same results on `lua55`.
+//!   `require("bit")` returns it on both.
 //! - `table.unpack` exists.
 //! - `unpack`, `setfenv`, `jit` and `ffi` are gone, including from
 //!   `package.loaded` and `package.preload`, so `require("ffi")` fails.
+//!   So are the modules LuaJIT 2.1 preloads with no Lua 5.5 counterpart
+//!   (`table.new`, `table.clear`, `string.buffer`).
 
 use crate::api::fallible;
 use crate::lua_vm::LuaVm;
@@ -28,6 +31,9 @@ pub fn install(lua: &Lua, vm: LuaVm) -> LuaResult<()> {
     if globals.get::<LuaValue>("bit")?.is_nil() {
         globals.set("bit", bit_library(lua)?)?;
     }
+    let package: LuaTable = globals.get("package")?;
+    let loaded: LuaTable = package.get("loaded")?;
+    loaded.set("bit", globals.get::<LuaValue>("bit")?)?;
     let table: LuaTable = globals.get("table")?;
     if table.get::<LuaValue>("unpack")?.is_nil() {
         table.set("unpack", globals.get::<LuaValue>("unpack")?)?;
@@ -35,7 +41,6 @@ pub fn install(lua: &Lua, vm: LuaVm) -> LuaResult<()> {
     for name in UNPORTABLE {
         globals.set(*name, LuaValue::Nil)?;
     }
-    let package: LuaTable = globals.get("package")?;
     for field in ["loaded", "preload"] {
         let modules: LuaTable = package.get(field)?;
         let mut doomed = Vec::new();
@@ -57,9 +62,13 @@ pub fn install(lua: &Lua, vm: LuaVm) -> LuaResult<()> {
 /// Globals a `luajit` game must not see: they exist on only one VM.
 const UNPORTABLE: &[&str] = &["unpack", "setfenv", "jit", "ffi"];
 
-/// `jit`, its `jit.*` submodules, and `ffi`.
+/// `jit`, its `jit.*` submodules, `ffi`, and the other modules LuaJIT 2.1
+/// preloads (`lib_table.c`, `lib_buffer.c`) that Lua 5.5 lacks.
 fn is_unportable_module(name: &str) -> bool {
-    name == "ffi" || name == "jit" || name.starts_with("jit.")
+    matches!(
+        name,
+        "ffi" | "jit" | "table.new" | "table.clear" | "string.buffer"
+    ) || name.starts_with("jit.")
 }
 
 /// LuaJIT's `bit` library (BitOp), for Lua 5.5. Every operation works on
@@ -255,6 +264,36 @@ mod tests {
             assert(not pcall(require, "ffi"), "require ffi")
             assert(not pcall(require, "jit"), "require jit")
             "#,
+        );
+    }
+
+    /// LuaJIT 2.1 preloads modules Lua 5.5 has no counterpart for; a
+    /// `luajit` game can't `require` them on either VM.
+    #[test]
+    fn a_luajit_game_cannot_require_luajit_only_modules() {
+        run(
+            &env(LuaVm::Luajit),
+            r#"
+            for _, name in ipairs({ "table.new", "table.clear", "string.buffer" }) do
+              assert(package.loaded[name] == nil, "loaded " .. name)
+              assert(package.preload[name] == nil, "preload " .. name)
+              assert(not pcall(require, name), "require " .. name)
+            end
+            "#,
+        );
+    }
+
+    #[test]
+    fn a_luajit_game_can_require_bit_on_both_vms() {
+        let lua = env(LuaVm::Luajit);
+        let mut bundle = crate::bundle::Bundle::new();
+        bundle.insert("main.lua", b"".to_vec());
+        let vfs: std::rc::Rc<dyn crate::vfs::VirtualFs> =
+            std::rc::Rc::new(crate::vfs::BundleBacked::new(bundle));
+        crate::assets::install_require(&lua, vfs).unwrap();
+        run(
+            &lua,
+            r#"assert(require("bit") == bit and require("bit").band(6, 3) == 2)"#,
         );
     }
 

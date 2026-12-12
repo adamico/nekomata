@@ -128,6 +128,12 @@ desktop-only: web and Android always build the default flavor.
 While developing Nekomata itself, replace `nekomata` with `cargo run --` (for example
 `cargo run -- dev examples/hello_nekomata.lua`).
 
+`just install` builds a release binary and copies it to `~/.local/bin/`, the
+same folder the install scripts use, so it replaces any installed release.
+`nekomata update` skips pre-release versions, so it leaves a build from `main`
+(`X.Y.Z-dev`) alone. A source build of a release tag is replaced like any
+release, with the old binary kept as `nekomata.vX.Y.Z.bak`.
+
 `just build-web` then `just serve-web` builds the wasm runtime and serves it
 locally on port 3535. Needs emscripten on PATH; run
 `./scripts/setup_emscripten.sh` once to install it on Fedora.
@@ -396,8 +402,8 @@ prereleases following semver convention.
 | `nekomata-<ver>-macos.tar.gz` | macOS universal (Apple Silicon + Intel) |
 | `nekomata-<ver>-macos-aarch64.tar.gz` | Alias of the universal binary; kept so `nekomata update` from <= v1.2.x arm Macs still resolves |
 | `nekomata-<ver>-windows-x86_64.zip`   | Windows 10+                                          |
-| `nekomata-<ver>-linux-x86_64-luajit.tar.gz` | `nekomata-jit` (LuaJIT) for Linux x86_64: the template a `lua_vm = "luajit"` game exports onto |
-| `nekomata-<ver>-windows-x86_64-luajit.zip`  | `nekomata-jit.exe` (LuaJIT) for Windows 10+, likewise |
+| `nekomata-<ver>-linux-x86_64-luajit.tar.gz` | `nekomata-jit` (LuaJIT) for Linux x86_64: the template a `lua_vm = "luajit"` game exports onto, and what `install.sh` and `nekomata update` install next to `nekomata` |
+| `nekomata-<ver>-windows-x86_64-luajit.zip`  | `nekomata-jit.exe` (LuaJIT) for Windows 10+, likewise (`install.ps1`, `nekomata update`) |
 | `nekomata-<ver>-wasm.tar.gz`          | Web runtime (`nekomata.js` + `nekomata.wasm` + shell.html) |
 | `nekomata-<ver>-android.tar.gz`       | Android runtime: `lib/<abi>/libnekomata.so` (arm64-v8a, x86_64) + `framework/android.jar` (API 34) |
 | `nekomata-<ver>-android-demo.apk`     | `hello_nekomata` exported from that template; what the emulator smoke test installs |

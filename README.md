@@ -28,7 +28,10 @@ irm https://github.com/nekomata-engine/nekomata/raw/main/scripts/install.ps1 | i
 ```
 
 The installer fetches the latest release, verifies its SHA-256 checksum, and
-puts `nekomata` on your `PATH`. Or download a binary from
+installs `nekomata` to `~/.local/bin/` (`%USERPROFILE%\.local\bin\` on
+Windows). On Windows it adds that folder to your `PATH`; on Linux and macOS it
+prints the line to add to your shell profile if the folder isn't on `PATH` yet.
+Or download a binary from
 [GitHub Releases](https://github.com/nekomata-engine/nekomata/releases/latest).
 
 ## Hello, Nekomata

@@ -50,7 +50,9 @@ impl Target {
     ];
 
     /// Short, user-facing name. Used for `--target` values, output zip
-    /// basenames, and the cache key.
+    /// basenames, and the cache key. The LuaJIT flavors aren't `--target`
+    /// values; their cache ids (`*-x64-luajit`) differ from their release
+    /// asset names (`*-x86_64-luajit`, [`Self::platform_str`]).
     pub fn as_str(self) -> &'static str {
         match self {
             Target::Linux => "linux",
@@ -78,6 +80,14 @@ impl Target {
             (Target::Windows, LuaVm::Luajit) => Target::WindowsLuajit,
             _ => self,
         }
+    }
+
+    /// Whether a `luajit` game runs on LuaJIT on this export target, i.e.
+    /// it has a `*-luajit` flavor ([`Self::for_lua_vm`]): the one place
+    /// that lists the platforms with LuaJIT (ADR 0012). `self` is a
+    /// `lua55` target as `--target` names it.
+    pub fn has_luajit(self) -> bool {
+        self.for_lua_vm(LuaVm::Luajit) != self
     }
 
     /// Whether this template's runtime is a Windows executable.
@@ -1138,6 +1148,16 @@ pub(crate) mod tests {
         ] {
             assert_eq!(t.for_lua_vm(LuaVm::Luajit), t, "{t:?}");
         }
+    }
+
+    #[test]
+    fn only_linux_and_windows_x64_have_luajit() {
+        let with: Vec<Target> = Target::ALL
+            .into_iter()
+            .chain([Target::Android])
+            .filter(|t| t.has_luajit())
+            .collect();
+        assert_eq!(with, [Target::Linux, Target::Windows]);
     }
 
     #[test]

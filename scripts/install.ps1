@@ -40,24 +40,29 @@ if ($Version -notmatch '^v[0-9]') {
 }
 
 $VerNoV = $Version.TrimStart('v')
-$Archive = "nekomata-$VerNoV-windows-x86_64.zip"
-$Checksum = "$Archive.sha256"
 $BaseUrl = "https://github.com/$GithubRepo/releases/download/$Version"
 
-$InstallDir = if ($env:NekoInstall) { $env:NekoInstall } else { Join-Path $env:USERPROFILE '.neko' }
+$InstallDir = if ($env:NekoInstall) { $env:NekoInstall } else { Join-Path $env:USERPROFILE '.local' }
 $BinDir = Join-Path $InstallDir 'bin'
-$Exe = Join-Path $BinDir 'neko.exe'
+$Exe = Join-Path $BinDir 'nekomata.exe'
+# nekomata-jit (LuaJIT, ADR 0012): `nekomata run`/`dev` hands a
+# `lua_vm = "luajit"` game to it.
+$JitExe = Join-Path $BinDir 'nekomata-jit.exe'
 
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 
 $Tmp = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
 New-Item -ItemType Directory -Force -Path $Tmp | Out-Null
 
-try {
-    Write-Host "Installing Nekomata $Version (windows-x86_64) to $Exe"
-
-    $ArchivePath = Join-Path $Tmp $Archive
-    $ChecksumPath = Join-Path $Tmp $Checksum
+# Downloads nekomata-<ver>-<Platform>.zip, verifies its checksum, extracts
+# it, and returns the path of <Binary> inside it.
+function Get-NekoBinary([string]$Platform, [string]$Binary) {
+    $Archive = "nekomata-$VerNoV-$Platform.zip"
+    $Checksum = "$Archive.sha256"
+    $Dir = Join-Path $Tmp $Platform
+    New-Item -ItemType Directory -Force -Path $Dir | Out-Null
+    $ArchivePath = Join-Path $Dir $Archive
+    $ChecksumPath = Join-Path $Dir $Checksum
 
     Write-Host "Downloading $Archive..."
     Invoke-WebRequest -Uri "$BaseUrl/$Archive" -OutFile $ArchivePath `
@@ -79,17 +84,34 @@ try {
     }
 
     Write-Host 'Extracting...'
-    $ExtractDir = Join-Path $Tmp 'extract'
+    $ExtractDir = Join-Path $Dir 'extract'
     Expand-Archive -Path $ArchivePath -DestinationPath $ExtractDir -Force
 
-    $Src = Get-ChildItem -Path $ExtractDir -Recurse -Filter 'neko.exe' -File |
+    $Src = Get-ChildItem -Path $ExtractDir -Recurse -Filter $Binary -File |
         Select-Object -First 1
     if (-not $Src) {
-        throw 'Could not find neko.exe inside archive'
+        throw "Could not find $Binary inside $Archive"
     }
+    return $Src.FullName
+}
 
+try {
+    Write-Host "Installing Nekomata $Version (windows-x86_64) to $Exe"
+
+    $Src = Get-NekoBinary 'windows-x86_64' 'nekomata.exe'
     if (Test-Path $Exe) { Remove-Item -Path $Exe -Force }
-    Move-Item -Path $Src.FullName -Destination $Exe
+    Move-Item -Path $Src -Destination $Exe
+
+    # Releases before LuaJIT support have no nekomata-jit: skip it there.
+    try {
+        $JitSrc = Get-NekoBinary 'windows-x86_64-luajit' 'nekomata-jit.exe'
+        if (Test-Path $JitExe) { Remove-Item -Path $JitExe -Force }
+        Move-Item -Path $JitSrc -Destination $JitExe
+    }
+    catch {
+        Write-Warning "Could not install nekomata-jit ${Version}: $_. lua_vm = `"luajit`" games need it."
+        $JitExe = $null
+    }
 
     # Append to user PATH (HKCU) if missing. Never touch machine PATH.
     $UserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -105,6 +127,26 @@ try {
 
     Write-Host ''
     Write-Host "Installed: $Exe"
+    if ($JitExe) { Write-Host "Installed: $JitExe" }
+    # Earlier versions of this installer used %USERPROFILE%\.neko\bin (some as
+    # neko.exe). Point at a leftover copy rather than deleting it: two copies
+    # on PATH means the first one wins.
+    $OldBinDir = Join-Path $env:USERPROFILE '.neko\bin'
+    if ($OldBinDir -ne $BinDir) {
+        foreach ($OldName in @('nekomata.exe', 'neko.exe')) {
+            $OldExe = Join-Path $OldBinDir $OldName
+            if (Test-Path $OldExe) {
+                Write-Host ''
+                Write-Warning "An older install is still at $OldExe"
+                Write-Host "Nekomata now installs to $BinDir. Remove the old copy with:"
+                Write-Host ''
+                Write-Host "  Remove-Item '$OldExe'"
+                Write-Host ''
+                Write-Host "and delete $OldBinDir from your user PATH (Settings > System > About > Advanced system settings > Environment Variables)."
+            }
+        }
+    }
+
     Write-Host ''
     Write-Host 'Get started: nekomata help'
 }

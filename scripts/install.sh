@@ -40,6 +40,7 @@ fi
 
 os="$(uname -s)"
 arch="$(uname -m)"
+jit_target=""
 
 case "$os" in
   Darwin)
@@ -54,7 +55,12 @@ case "$os" in
     ;;
   Linux)
     case "$arch" in
-      x86_64|amd64) target="linux-x86_64" ;;
+      x86_64|amd64)
+        target="linux-x86_64"
+        # nekomata-jit (LuaJIT, ADR 0012): `nekomata run`/`dev` hands a
+        # `lua_vm = "luajit"` game to it. Only Linux x64 and Windows x64.
+        jit_target="linux-x86_64-luajit"
+        ;;
       *) err "unsupported Linux architecture: $arch (only x86_64 is published)" ;;
     esac
     ;;
@@ -78,47 +84,60 @@ case "$version" in
 esac
 
 ver_no_v="${version#v}"
-archive="nekomata-${ver_no_v}-${target}.tar.gz"
-checksum="${archive}.sha256"
 base_url="https://github.com/${GITHUB_REPO}/releases/download/${version}"
 
-install_dir="${NEKO_INSTALL:-${HOME}/.neko}"
+install_dir="${NEKO_INSTALL:-${HOME}/.local}"
 bin_dir="${install_dir}/bin"
 exe="${bin_dir}/nekomata"
+jit_exe="${bin_dir}/nekomata-jit"
 
 mkdir -p "$bin_dir"
 
 tmp="$(mktemp -d 2>/dev/null || mktemp -d -t nekomata-install)"
 trap 'rm -rf "$tmp"' EXIT INT HUP TERM
 
+# fetch <platform> <binary>: downloads nekomata-<ver>-<platform>.tar.gz,
+# verifies its checksum, extracts it, and prints the path of <binary> in it.
+# Returns non-zero if the archive can't be downloaded.
+fetch() {
+  archive="nekomata-${ver_no_v}-$1.tar.gz"
+  checksum="${archive}.sha256"
+  dir="${tmp}/$1"
+  mkdir -p "$dir"
+
+  info "Downloading ${archive}..." >&2
+  curl -fsSL --proto '=https' --tlsv1.2 -o "${dir}/${archive}" "${base_url}/${archive}" || return 1
+
+  info "Downloading ${checksum}..." >&2
+  curl -fsSL --proto '=https' --tlsv1.2 -o "${dir}/${checksum}" "${base_url}/${checksum}" || return 1
+
+  info "Verifying checksum..." >&2
+  (
+    cd "$dir"
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum -c "$checksum" >/dev/null
+    elif command -v shasum >/dev/null 2>&1; then
+      shasum -a 256 -c "$checksum" >/dev/null
+    else
+      err "neither sha256sum nor shasum is available; cannot verify download"
+    fi
+  ) || err "checksum verification failed for ${archive}"
+
+  info "Extracting..." >&2
+  mkdir -p "${dir}/x"
+  tar -xzf "${dir}/${archive}" -C "${dir}/x"
+
+  src="${dir}/x/$2"
+  if [ ! -f "$src" ]; then
+    src="$(find "${dir}/x" -name "$2" -type f 2>/dev/null | head -n 1)"
+  fi
+  [ -n "${src:-}" ] && [ -f "$src" ] || err "could not find $2 binary inside ${archive}"
+  printf '%s\n' "$src"
+}
+
 info "Installing Nekomata ${version} (${target}) to ${exe}"
 
-info "Downloading ${archive}..."
-curl -fsSL --proto '=https' --tlsv1.2 -o "${tmp}/${archive}" "${base_url}/${archive}"
-
-info "Downloading ${checksum}..."
-curl -fsSL --proto '=https' --tlsv1.2 -o "${tmp}/${checksum}" "${base_url}/${checksum}"
-
-info "Verifying checksum..."
-(
-  cd "$tmp"
-  if command -v sha256sum >/dev/null 2>&1; then
-    sha256sum -c "$checksum" >/dev/null
-  elif command -v shasum >/dev/null 2>&1; then
-    shasum -a 256 -c "$checksum" >/dev/null
-  else
-    err "neither sha256sum nor shasum is available; cannot verify download"
-  fi
-) || err "checksum verification failed for ${archive}"
-
-info "Extracting..."
-tar -xzf "${tmp}/${archive}" -C "$tmp"
-
-src="${tmp}/nekomata"
-if [ ! -f "$src" ]; then
-  src="$(find "$tmp" -name nekomata -type f 2>/dev/null | head -n 1)"
-fi
-[ -n "${src:-}" ] && [ -f "$src" ] || err "could not find nekomata binary inside archive"
+src="$(fetch "$target" nekomata)" || err "could not download Nekomata ${version} for ${target}"
 
 # Quarantine xattr on macOS keeps Gatekeeper from blocking the binary that the
 # user just explicitly downloaded and asked to install.
@@ -129,8 +148,20 @@ fi
 mv "$src" "$exe"
 chmod +x "$exe"
 
+if [ -n "$jit_target" ]; then
+  # Releases before LuaJIT support have no nekomata-jit: skip it there.
+  if jit_src="$(fetch "$jit_target" nekomata-jit)"; then
+    mv "$jit_src" "$jit_exe"
+    chmod +x "$jit_exe"
+  else
+    warn "could not install nekomata-jit ${version}; lua_vm = \"luajit\" games need it"
+    jit_exe=""
+  fi
+fi
+
 info ""
 info "Installed: ${exe}"
+[ -n "${jit_exe:-}" ] && [ -f "$jit_exe" ] && info "Installed: ${jit_exe}"
 
 case ":${PATH-}:" in
   *":${bin_dir}:"*) ;;
@@ -144,6 +175,19 @@ case ":${PATH-}:" in
     info "Then restart your shell, or run that line directly to use Nekomata now."
     ;;
 esac
+
+# Earlier versions of this installer used ~/.neko/bin. Point at a leftover
+# copy rather than deleting it: two copies on PATH means the first one wins.
+old_bin_dir="${HOME}/.neko/bin"
+old_exe="${old_bin_dir}/nekomata"
+if [ -f "$old_exe" ] && [ "$old_exe" != "$exe" ]; then
+  {
+    printf 'warning: an older install is still at %s\n\n' "$old_exe"
+    printf 'Nekomata now installs to %s. Remove the old copy with:\n\n' "$bin_dir"
+    printf '  rm "%s"\n\n' "$old_exe"
+    printf 'and delete %s from PATH in your shell profile.\n' "$old_bin_dir"
+  } >&2
+fi
 
 info ""
 info "Get started: nekomata help"

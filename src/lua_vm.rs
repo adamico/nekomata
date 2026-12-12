@@ -54,7 +54,7 @@ pub enum Handoff {
 
 /// Decides the hand-off for a game that declares `declared`, run by a
 /// binary that links `running`, on a platform that has LuaJIT or not
-/// ([`platform_has_luajit`]). Only `nekomata` (`lua55`) ever hands off;
+/// ([`crate::templates::Target::has_luajit`] of the host). Only `nekomata` (`lua55`) ever hands off;
 /// `nekomata-jit` runs whatever it's given.
 #[cfg(desktop)]
 pub fn handoff(declared: LuaVm, running: LuaVm, has_luajit: bool) -> Handoff {
@@ -65,28 +65,9 @@ pub fn handoff(declared: LuaVm, running: LuaVm, has_luajit: bool) -> Handoff {
     }
 }
 
-/// Whether nekomata ships LuaJIT for the platform `os`/`arch` (as in
-/// [`std::env::consts::OS`] / [`std::env::consts::ARCH`]): Linux x64 and
-/// Windows x64 in the first version (ADR 0012).
-#[cfg(desktop)]
-pub fn platform_has_luajit(os: &str, arch: &str) -> bool {
-    arch == "x86_64" && matches!(os, "linux" | "windows")
-}
-
 #[cfg(all(test, desktop))]
 mod tests {
     use super::*;
-
-    #[test]
-    fn luajit_platforms_are_linux_and_windows_on_x64() {
-        assert!(platform_has_luajit("linux", "x86_64"));
-        assert!(platform_has_luajit("windows", "x86_64"));
-        assert!(!platform_has_luajit("macos", "x86_64"));
-        assert!(!platform_has_luajit("macos", "aarch64"));
-        assert!(!platform_has_luajit("linux", "aarch64"));
-        assert!(!platform_has_luajit("android", "x86_64"));
-        assert!(!platform_has_luajit("emscripten", "wasm32"));
-    }
 
     #[test]
     fn a_luajit_game_on_lua55_hands_off_where_the_platform_has_luajit() {

@@ -439,14 +439,23 @@ fn start_session(path_arg: &str, dev: bool, force_fullscreen: bool) -> Result<()
         }
         let bundle = Bundle::load_from_path(Path::new(path_arg))
             .map_err(|e| Error::Cli(format!("loading bundle from {path_arg}: {e}")))?;
-        return run_bundled(bundle, force_fullscreen);
+        let vfs: std::rc::Rc<dyn vfs::VirtualFs> = std::rc::Rc::new(BundleBacked::new(bundle));
+        // A `luajit` bundle hands off like a source project. Fused mode
+        // never does: it runs on the runtime it was fused onto.
+        #[cfg(desktop)]
+        jit_handoff::maybe_hand_off(&vfs)?;
+        return session::run(vfs, false, force_fullscreen);
     }
 
     let script_path = cli::resolve_script_path(path_arg)?;
     // A `luajit` game runs on `nekomata-jit` where the platform has it
     // (ADR 0012). Returns only when the game runs in this process.
     #[cfg(desktop)]
-    jit_handoff::maybe_hand_off(Path::new(&script_path))?;
+    {
+        let game: std::rc::Rc<dyn vfs::VirtualFs> =
+            std::rc::Rc::new(FsBacked::from_script_path(Path::new(&script_path)));
+        jit_handoff::maybe_hand_off(&game)?;
+    }
     let mut vfs = FsBacked::from_script_path(Path::new(&script_path));
     if dev {
         vfs = vfs.with_case_check();
@@ -454,8 +463,8 @@ fn start_session(path_arg: &str, dev: bool, force_fullscreen: bool) -> Result<()
     session::run(std::rc::Rc::new(vfs), dev, force_fullscreen)
 }
 
-/// Runs a game from a bundle: fused mode, `nekomata run game.neko`, and
-/// the bundle in an Android APK.
+/// Runs a game from a bundle: fused mode and the bundle in an Android APK.
+#[cfg(any(desktop, android))]
 fn run_bundled(bundle: Bundle, force_fullscreen: bool) -> Result<()> {
     let vfs = std::rc::Rc::new(BundleBacked::new(bundle));
     session::run(vfs, false, force_fullscreen)

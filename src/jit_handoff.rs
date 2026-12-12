@@ -1,6 +1,6 @@
 //! The `nekomata` -> `nekomata-jit` hand-off for `run` and `dev` (ADR 0012).
 //!
-//! A source project that declares `lua_vm = "luajit"` is handed to the
+//! A source project or `.neko` bundle that declares `lua_vm = "luajit"` is handed to the
 //! `nekomata-jit` installed next to this executable, with the same
 //! arguments, on platforms that have LuaJIT. `nekomata-jit` runs the whole
 //! session, live reload included. Elsewhere the game runs here on `lua55`.
@@ -10,19 +10,25 @@
 //! exits with its exit code.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
-use crate::config::Config;
+use crate::config::declared_lua_vm;
 use crate::error::{Error, Result};
-use crate::lua_vm::{Handoff, LuaVm, handoff, platform_has_luajit};
+use crate::lua_vm::{Handoff, LuaVm, handoff};
+use crate::templates::Target;
+use crate::vfs::VirtualFs;
 
-/// Hands the game at `script_path` to `nekomata-jit` if it declares
+/// Hands `game` (a source project or a `.neko` bundle) to `nekomata-jit` if it declares
 /// `luajit` and this platform has LuaJIT; otherwise returns so the caller
-/// runs it here. Reads `lua_vm` through the throwaway-VM `_config()` read
-/// (ADR 0008). A script that fails to load reads as `lua55`, so its error
-/// shows up in this session as usual.
-pub fn maybe_hand_off(script_path: &Path) -> Result<()> {
-    let declared = Config::read_for_export(script_path).lua_vm;
-    let has_luajit = platform_has_luajit(std::env::consts::OS, std::env::consts::ARCH);
+/// runs it here. The declared VM is [`declared_lua_vm`]'s decision, so a
+/// `luajit` game whose `main.lua` doesn't compile on Lua 5.5 still hands
+/// off. `nekomata-jit` never hands off, so it doesn't read it here.
+pub fn maybe_hand_off(game: &Rc<dyn VirtualFs>) -> Result<()> {
+    if LuaVm::RUNNING == LuaVm::Luajit {
+        return Ok(());
+    }
+    let declared = declared_lua_vm(game);
+    let has_luajit = Target::host().is_some_and(Target::has_luajit);
     match handoff(declared, LuaVm::RUNNING, has_luajit) {
         Handoff::Stay => Ok(()),
         Handoff::StayOnLua55 => {
@@ -42,17 +48,23 @@ pub fn maybe_hand_off(script_path: &Path) -> Result<()> {
     }
 }
 
+/// Where the `nekomata-jit` next to `exe` lives, whether or not it exists.
+pub(crate) fn nekomata_jit_path(exe: &Path) -> PathBuf {
+    let dir = exe.parent().unwrap_or(Path::new("."));
+    dir.join(format!("nekomata-jit{}", std::env::consts::EXE_SUFFIX))
+}
+
 /// The `nekomata-jit` next to `exe`, or an error naming where it looked.
 pub(crate) fn find_nekomata_jit(exe: &Path) -> Result<PathBuf> {
-    let dir = exe.parent().unwrap_or(Path::new("."));
-    let jit = dir.join(format!("nekomata-jit{}", std::env::consts::EXE_SUFFIX));
+    let jit = nekomata_jit_path(exe);
     if jit.is_file() {
         Ok(jit)
     } else {
         Err(Error::Cli(format!(
             "this game declares lua_vm = \"luajit\", but {} is missing. Install \
-             nekomata-jit next to nekomata (from source: `just install`, or \
-             `just build-jit` for target/debug), or set lua_vm = \"lua55\"",
+             nekomata-jit next to nekomata (run the installer again or \
+             `nekomata update`; from source: `just install`, or `just build-jit` \
+             for target/debug), or set lua_vm = \"lua55\"",
             jit.display()
         )))
     }
