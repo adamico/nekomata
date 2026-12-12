@@ -529,6 +529,19 @@ Supported fields:
   on Lua 5.5, so it has to run unchanged on both VMs. Any other value is
   reported and the game runs on `"lua55"`. Optional.
 
+  **Don't assign to a `for` loop variable.** LuaJIT accepts
+  `for i = 1, n do i = i + 1 end`, but Lua 5.5 rejects it at load time
+  (`attempt to assign to const variable 'i'`), so the game would run on
+  your machine and fail on web. Copy the value into a local instead:
+  `local j = i`. A label repeated in a nested block (`::skip::` inside a
+  block that already sees a `::skip::`) is the other case LuaJIT allows
+  and 5.5 rejects. `nekomata dev` can't see either, so `nekomata export`
+  compiles every `.lua` file of a `luajit` game on Lua 5.5 first and
+  refuses to export if one fails, naming the file and line. Export with
+  `nekomata`, not `nekomata-jit`, which can't run that check. For each
+  target where the game runs on Lua 5.5 (web, macOS, Linux ARM64,
+  Android), export prints a one-line note saying so.
+
 ```lua
 function _config()
   return {
