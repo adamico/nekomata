@@ -285,7 +285,9 @@ impl Config {
         // Match the runtime: unsafe_new so user `_config()` code can use
         // `debug.*` without crashing the export step. See session.rs.
         let lua = unsafe { Lua::unsafe_new() };
-        if setup_api(&lua, false).is_err() {
+        // The `luajit` environment, so a `luajit` game that uses `bit` at
+        // file scope loads here on `lua55` (see `declared_lua_vm`).
+        if setup_api(&lua, false, LuaVm::Luajit).is_err() {
             return Self::default();
         }
         if install_require(&lua, vfs.clone()).is_err() {
@@ -299,6 +301,37 @@ impl Config {
         }
         Self::read_from_lua(&lua, None)
     }
+}
+
+/// The **Lua VM** the project in `vfs` declares, read before the session
+/// creates its VM so the environment matches it from the script's first
+/// line ([`crate::portable_stdlib`]). Runs `main.lua` in a throwaway VM
+/// (ADR 0008) and reads `_config().lua_vm`.
+///
+/// The throwaway VM has the `luajit` environment, so a `luajit` game that
+/// uses `bit` at file scope loads on `lua55` too. It is quiet: `print` goes
+/// nowhere and nothing is logged, since the session's own load and
+/// `_config()` read report any problem. Anything that keeps the field from
+/// being read (a load error, `_config()` raising, a bad value) reads as
+/// `lua55`.
+pub fn declared_lua_vm(vfs: &std::rc::Rc<dyn crate::vfs::VirtualFs>) -> LuaVm {
+    use crate::api::{register_data_api, setup_api};
+    use crate::assets::{install_require, load_script};
+
+    // `unsafe_new` like the session, so file-scope `debug.*` works.
+    let lua = unsafe { Lua::unsafe_new() };
+    let read = || -> LuaResult<Option<LuaVm>> {
+        setup_api(&lua, false, LuaVm::Luajit)?;
+        let quiet = lua.create_function(|_, _: LuaMultiValue| Ok(()))?;
+        lua.globals().set("print", quiet)?;
+        install_require(&lua, vfs.clone())?;
+        register_data_api(&lua, vfs.clone())?;
+        load_script(&lua, vfs.as_ref())?;
+        let config: LuaTable = lua.globals().get::<LuaFunction>("_config")?.call(())?;
+        let name: Option<LuaString> = config.get("lua_vm")?;
+        Ok(name.and_then(|n| LuaVm::from_name(&n.to_string_lossy())))
+    };
+    read().ok().flatten().unwrap_or_default()
 }
 
 /// Reads `_config().touch_buttons`, a list of action constants, into
@@ -555,6 +588,22 @@ mod tests {
             assert!(msg.contains("lua_vm"), "{msg}");
             assert!(msg.contains(r#""lua55" or "luajit""#), "{msg}");
         }
+    }
+
+    /// The `nekomata` -> `nekomata-jit` hand-off and export read `lua_vm`
+    /// on `lua55`, so a game that uses `bit` at file scope must still load.
+    #[cfg(desktop)]
+    #[test]
+    fn read_for_export_reads_a_luajit_game_that_uses_bit_at_file_scope() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let script = dir.path().join("main.lua");
+        std::fs::write(
+            &script,
+            "local MASK = bit.band(0xFF, 0x0F)\n\
+             function _config() return { lua_vm = \"luajit\" } end\n",
+        )
+        .unwrap();
+        assert_eq!(Config::read_for_export(&script).lua_vm, LuaVm::Luajit);
     }
 
     #[cfg(desktop)]
