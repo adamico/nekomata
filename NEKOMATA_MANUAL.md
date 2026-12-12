@@ -23,8 +23,13 @@ irm https://github.com/nekomata-engine/nekomata/raw/main/scripts/install.ps1 | i
 ```
 
 The installer fetches the latest release from GitHub, verifies its SHA-256
-checksum, installs `nekomata` to `~/.neko/bin/` (or `%USERPROFILE%\.neko\bin\` on
-Windows), and adds it to `PATH`.
+checksum, and installs `nekomata` to `~/.local/bin/` (`%USERPROFILE%\.local\bin\`
+on Windows). On Windows it adds that folder to your user `PATH`. On Linux and
+macOS it leaves your shell profile alone: if the folder isn't on `PATH` yet, it
+prints the `export PATH=...` line to add yourself.
+
+Earlier versions of the installer used `~/.neko/bin/`. If the installer finds
+a copy there, it tells you how to remove it, so only one `nekomata` is on `PATH`.
 
 Manual download:
 [GitHub Releases](https://github.com/nekomata-engine/nekomata/releases/latest)
@@ -84,6 +89,19 @@ Replace the `nekomata` binary with a newer release, or run `nekomata update` to 
 the latest. Then run `nekomata refresh` inside a project to refresh the LSP type
 stubs and embedded docs (`meta/nekomata.lua`, `.luarc.json`, `NEKOMATA_MANUAL.md`). It won't
 touch `main.lua`.
+
+`nekomata update` keeps the binary it replaced next to the new one, in the same
+folder, named after its version: `nekomata.v2.0.0.bak`
+(`nekomata.exe.v2.0.0.bak` on Windows). Only the most recent backup is kept. To
+go back, move it over the current binary. With the default install folder:
+
+```sh
+mv ~/.local/bin/nekomata.v2.0.0.bak ~/.local/bin/nekomata
+```
+
+```powershell
+Move-Item -Force "$env:USERPROFILE\.local\bin\nekomata.exe.v2.0.0.bak" "$env:USERPROFILE\.local\bin\nekomata.exe"
+```
 
 ## Feedback and Issues
 

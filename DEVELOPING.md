@@ -128,6 +128,12 @@ desktop-only: web and Android always build the default flavor.
 While developing Nekomata itself, replace `nekomata` with `cargo run --` (for example
 `cargo run -- dev examples/hello_nekomata.lua`).
 
+`just install` builds a release binary and copies it to `~/.local/bin/`, the
+same folder the install scripts use, so it replaces any installed release.
+`nekomata update` skips pre-release versions, so it leaves a build from `main`
+(`X.Y.Z-dev`) alone. A source build of a release tag is replaced like any
+release, with the old binary kept as `nekomata.vX.Y.Z.bak`.
+
 `just build-web` then `just serve-web` builds the wasm runtime and serves it
 locally on port 3535. Needs emscripten on PATH; run
 `./scripts/setup_emscripten.sh` once to install it on Fedora.
