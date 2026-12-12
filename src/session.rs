@@ -9,7 +9,8 @@
 
 use crate::api::{fallible, record_err, register_data_api, register_shader_api, setup_api, wrap};
 use crate::assets::{
-    MusicLibrary, SfxLibrary, SpriteSheet, clear_user_modules, install_require, load_script,
+    MusicLibrary, SfxLibrary, SpriteSheet, clear_user_modules, compile_changed_lua,
+    install_require, load_script,
 };
 #[cfg(desktop)]
 use crate::capture::{Recorder, save_screenshot};
@@ -684,7 +685,7 @@ fn register_effect_api(lua: &Lua, effects: &Rc<std::cell::RefCell<Effects>>) -> 
 /// against a shared `SfxLibrary`.
 /// The closures borrow the library on each call, so they work from
 /// `_init`, `_update`, `_draw` or any other callback, and see the sounds
-/// a hot reload swaps in.
+/// a live reload swaps in.
 fn register_sfx_api(lua: &Lua, sfx: &Rc<std::cell::RefCell<SfxLibrary<'static>>>) -> LuaResult<()> {
     let sfx_tbl: LuaTable = lua.globals().get("sfx")?;
 
@@ -1255,12 +1256,15 @@ struct GameLua {
 /// calls for, registers every remaining engine API against them, and
 /// calls `_init`.
 ///
+/// `neko.menu_item` and the data readers are registered before the
+/// script loads, so the chunk's top level can call them.
+///
 /// `link` runs between `_config` and `_init`. The session uses it to open
 /// the window sized from the config; it must also have seeded anything
 /// `_init` reads (input snapshot, loaded music).
 ///
-/// **Live reload** does not come through here: it re-executes the chunk
-/// in the existing VM so game state survives.
+/// **Live reload** does not come through here: `reload_script`
+/// re-executes the chunk in the existing VM so game state survives.
 fn build_game(
     vfs: &Rc<dyn VirtualFs>,
     dev: bool,
@@ -1291,12 +1295,19 @@ fn build_game(
     // Register data readers before `load_script` so the chunk's
     // top-level code can call `neko.read_json` / `neko.read_text`
     // (the recommended pattern, since top-level reads re-execute
-    // on hot reload). The save API registers later because it needs
+    // on live reload). The save API registers later because it needs
     // the game_id resolved out of `_config()`, which requires the
     // script to already be loaded.
     register_data_api(&lua, vfs.clone()).map_err(|e| {
         crate::Error::Cli(format!("registering neko.read_json / neko.read_text: {e}"))
     })?;
+    // `neko.menu_item` must work at the chunk's top level too, where a
+    // live reload re-runs it, but the link's store only exists once
+    // `_config` is read. Register against a staging store until then,
+    // and move what it holds into the link's store once the link is up.
+    let staged_menu_items = crate::menu_items::new_store();
+    crate::menu_items::register_api(&lua, &staged_menu_items)
+        .map_err(|e| crate::Error::Cli(format!("registering neko.menu_item: {e}")))?;
 
     let mut last_error: Option<String> = None;
     record_err(
@@ -1308,6 +1319,9 @@ fn build_game(
 
     let link = link(&config)?;
     link.images.borrow_mut().rescan(vfs);
+    link.menu_items
+        .borrow_mut()
+        .append(&mut staged_menu_items.borrow_mut());
     register_engine_apis(&lua, &link, &config)?;
 
     if let Ok(init) = lua.globals().get::<LuaFunction>("_init") {
@@ -1342,6 +1356,90 @@ fn reset_game_lua(
     link.debug.borrow_mut().clear();
     crate::menu_items::drain_into_lua(&link.menu_items, old);
     build_game(vfs, dev, move |_| Ok(link))
+}
+
+/// The game's `_update` and `_draw`, as bound when the script last
+/// loaded or reloaded cleanly. The session calls these each frame, not
+/// the globals, so a reload that fails partway keeps the previous pair
+/// running even if the script reassigned the globals before failing.
+#[derive(Default)]
+struct Callbacks {
+    update: Option<LuaFunction>,
+    draw: Option<LuaFunction>,
+}
+
+impl Callbacks {
+    /// Reads `_update` and `_draw` from the globals. A missing (or
+    /// non-function) global binds `None`.
+    fn bind(lua: &Lua) -> Self {
+        Self {
+            update: lua.globals().get("_update").ok(),
+            draw: lua.globals().get("_draw").ok(),
+        }
+    }
+}
+
+/// What the **live reload** script step did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[must_use]
+enum ScriptReload {
+    /// The main script re-ran and `callbacks` now holds the new pair.
+    Reloaded,
+    /// A `.lua` file changed since the last successful reload doesn't
+    /// compile, so nothing ran: modules, globals and `callbacks` are as
+    /// they were. Holds the compile error.
+    Skipped(String),
+    /// The main script (or a module it required) raised an error while
+    /// re-running. `callbacks` keeps the previous pair; globals the
+    /// script assigned before the error stay assigned.
+    RuntimeError(String),
+}
+
+/// The line the log and the error overlay show for the outcome.
+impl std::fmt::Display for ScriptReload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Reloaded => f.write_str("reloaded"),
+            Self::Skipped(e) => write!(f, "reload skipped: {e}"),
+            Self::RuntimeError(e) => write!(f, "reload: {e}"),
+        }
+    }
+}
+
+/// The script part of **live reload**, with no window: compiles every
+/// `.lua` file changed since `since` (the last successful reload) and
+/// skips the reload if one doesn't compile; otherwise clears the user
+/// **modules** so they load again, re-runs the main script in the
+/// existing VM, and rebinds `callbacks` on success. `State` and other
+/// globals survive and `_init` does not run; **reset** is the way to
+/// start over.
+///
+/// The caller owns when to reload (mtime bookkeeping), asset reloads,
+/// logging, the error overlay and stopping patterns.
+fn reload_script(
+    lua: &Lua,
+    vfs: &dyn VirtualFs,
+    since: Option<SystemTime>,
+    callbacks: &mut Callbacks,
+) -> ScriptReload {
+    // A half-typed save must not leave the game half-applied: check that
+    // every file changed since the last successful reload compiles
+    // before clearing or running anything.
+    if let Err(e) = compile_changed_lua(lua, vfs, since) {
+        return ScriptReload::Skipped(e.to_string());
+    }
+    // Drop cached require results so dependencies re-execute when the
+    // main script re-runs. Built-in libs are untouched.
+    if let Err(e) = clear_user_modules(lua, vfs) {
+        crate::msg::err!("clear_user_modules: {e}");
+    }
+    match load_script(lua, vfs) {
+        Ok(()) => {
+            *callbacks = Callbacks::bind(lua);
+            ScriptReload::Reloaded
+        }
+        Err(e) => ScriptReload::RuntimeError(e.to_string()),
+    }
 }
 
 /// Registers the engine APIs that close over `link`'s handles, and
@@ -1505,8 +1603,7 @@ struct Session {
     user_font: &'static Font,
 
     lua: Lua,
-    update: Option<LuaFunction>,
-    draw: Option<LuaFunction>,
+    callbacks: Callbacks,
 
     /// CPU snapshot of the most recently rendered frame, refreshed at
     /// the end of every `frame()` and read by `gfx.get_px(x, y)` in the
@@ -1536,14 +1633,20 @@ struct Session {
     music: Rc<std::cell::RefCell<MusicLibrary<'static>>>,
 
     last_error: Option<String>,
+    /// Newest `.lua` mtime at the last reload check, whatever its
+    /// outcome, so a skipped save isn't retried every frame.
     last_modified: Option<SystemTime>,
+    /// Newest `.lua` mtime at the last successful **live reload** (or
+    /// at startup). The reload compiles every file changed since, so a
+    /// save made while another file was broken is checked again.
+    last_reload_mtime: Option<SystemTime>,
     /// Newest mtime across `data/` at the last reload check. A change
     /// pokes the same script-reload path as a `.lua` save, so top-level
     /// `neko.read_json` / `neko.read_text` calls re-execute with
     /// fresh bytes. None on bundle-backed vfs or when the project has
     /// no `data/` dir.
     last_data_mtime: Option<SystemTime>,
-    /// mtime of `palette.png` at the last load, for hot-reload
+    /// mtime of `palette.png` at the last load, for live-reload
     /// detection. None when the project has no palette.png (or the
     /// backend has no mtimes, e.g. bundled games).
     palette_mtime: Option<SystemTime>,
@@ -1752,8 +1855,7 @@ impl Session {
             images,
         } = link;
 
-        let update: Option<LuaFunction> = lua.globals().get("_update").ok();
-        let draw: Option<LuaFunction> = lua.globals().get("_draw").ok();
+        let callbacks = Callbacks::bind(&lua);
         // Baseline against every project .lua file so the first frame
         // doesn't spuriously reload just because a sibling module's mtime
         // is newer than main.lua's.
@@ -1767,8 +1869,7 @@ impl Session {
             font,
             user_font: user_font.unwrap_or(font),
             lua,
-            update,
-            draw,
+            callbacks,
             screen_pixels: None,
             screen_px_used: std::cell::Cell::new(false),
             audio,
@@ -1776,6 +1877,7 @@ impl Session {
             music,
             last_error,
             last_modified,
+            last_reload_mtime: last_modified,
             last_data_mtime,
             palette_mtime,
             show_debug: false,
@@ -2474,8 +2576,7 @@ impl Session {
         // Script reload: re-exec on mtime change to either any `.lua`
         // file or any file under `data/`. The latter so editing a
         // level JSON re-runs the chunk and any top-level
-        // `neko.read_json` calls pick up the new bytes. State is
-        // preserved (no _init); F5 is the explicit reset. Errors are
+        // `neko.read_json` calls pick up the new bytes. Errors are
         // logged and the previous callbacks keep running so a half-
         // saved file can't kill the session.
         let new_mtime = self.vfs.freshest_lua_mtime();
@@ -2483,25 +2584,24 @@ impl Session {
         let lua_changed = new_mtime.is_some() && new_mtime != self.last_modified;
         let data_changed = new_data_mtime.is_some() && new_data_mtime != self.last_data_mtime;
         if lua_changed || data_changed {
-            // Drop cached require results so dependencies re-execute when
-            // main.lua re-runs. Built-in libs are untouched.
-            if let Err(e) = clear_user_modules(&self.lua, self.vfs.as_ref()) {
-                crate::msg::err!("clear_user_modules: {e}");
-            }
-            match load_script(&self.lua, self.vfs.as_ref()) {
-                Ok(()) => {
+            match reload_script(
+                &self.lua,
+                self.vfs.as_ref(),
+                self.last_reload_mtime,
+                &mut self.callbacks,
+            ) {
+                ScriptReload::Reloaded => {
                     let cause = if lua_changed { "" } else { " (data/)" };
                     crate::msg::info!(
                         "reloaded {} & required dependents{cause}",
                         self.vfs.script_name()
                     );
-                    self.update = self.lua.globals().get("_update").ok();
-                    self.draw = self.lua.globals().get("_draw").ok();
                     self.last_error = None;
+                    self.last_reload_mtime = new_mtime;
                     crate::pattern_registry::stop_all();
                 }
-                Err(e) => {
-                    let msg = format!("reload: {}", e);
+                failed @ (ScriptReload::Skipped(_) | ScriptReload::RuntimeError(_)) => {
+                    let msg = failed.to_string();
                     crate::msg::err!("{}", msg);
                     self.last_error = Some(msg);
                 }
@@ -2617,8 +2717,7 @@ impl Session {
             crate::msg::warn!("reset: game size changes in _config apply on restart");
         }
         self.lua = game.lua;
-        self.update = self.lua.globals().get("_update").ok();
-        self.draw = self.lua.globals().get("_draw").ok();
+        self.callbacks = Callbacks::bind(&self.lua);
         self.last_error = game.last_error;
         if self.last_error.is_none() {
             crate::msg::info!("reset");
@@ -2874,7 +2973,7 @@ impl Session {
         let sprite_size = self.config.sprite_size;
         let Self {
             lua,
-            update,
+            callbacks: Callbacks { update, .. },
             last_error,
             screen_pixels,
             screen_px_used,
@@ -2957,7 +3056,7 @@ impl Session {
             screen_pixels,
             font,
             user_font,
-            draw,
+            callbacks: Callbacks { draw, .. },
             last_error,
             show_debug,
             debug,
@@ -5007,6 +5106,28 @@ mod tests {
         assert_eq!(hp, 3);
     }
 
+    /// The `nekomata init` template is the first game a new developer
+    /// runs; its comments change with the reload rules, its code must
+    /// keep working.
+    #[cfg(desktop)]
+    #[test]
+    fn init_template_builds_and_runs_a_frame() {
+        let files = crate::init::template_files();
+        let main = files
+            .iter()
+            .find(|f| f.rel == "main.lua")
+            .expect("init writes main.lua");
+        let vfs = project(&[("main.lua", &main.contents)]);
+        let game = build_game(&vfs, true, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        let has_state: bool = game
+            .lua
+            .load("_update(1/60) return type(State) == 'table'")
+            .eval()
+            .unwrap();
+        assert!(has_state, "_init should set up State");
+    }
+
     #[test]
     fn build_game_records_script_errors_instead_of_failing() {
         let vfs = project(&[("main.lua", r#"function _init() error("boom") end"#)]);
@@ -5318,6 +5439,82 @@ mod tests {
         );
     }
 
+    /// Calls the callback registered for the pause-menu row at `idx`,
+    /// the way picking the row does.
+    fn choose_menu_item(game: &GameLua, idx: usize) {
+        let items = game.link.menu_items.borrow();
+        let f: LuaFunction = game.lua.registry_value(&items[idx].callback).unwrap();
+        drop(items);
+        f.call::<()>(()).unwrap();
+    }
+
+    #[test]
+    fn menu_item_with_an_existing_label_replaces_its_callback() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init()
+              neko.menu_item("Mute", function() Picked = "old" end)
+              neko.menu_item("Mute", function() Picked = "new" end)
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        assert_eq!(
+            crate::menu_items::snapshot_labels(&game.link.menu_items),
+            vec!["Mute"]
+        );
+        choose_menu_item(&game, 0);
+        let picked: String = game.lua.load("return Picked").eval().unwrap();
+        assert_eq!(picked, "new");
+    }
+
+    #[test]
+    fn replaced_menu_item_keeps_its_position_and_new_labels_append() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init()
+              neko.menu_item("Title", function() end)
+              neko.menu_item("Mute", function() end)
+              neko.menu_item("Title", function() end)
+              neko.menu_item("Retry", function() end)
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        assert_eq!(
+            crate::menu_items::snapshot_labels(&game.link.menu_items),
+            vec!["Title", "Mute", "Retry"]
+        );
+    }
+
+    /// Live reload re-runs every registration, so a game already at the
+    /// cap must be able to register the same labels again.
+    #[test]
+    fn menu_item_replacement_is_allowed_at_the_cap() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init()
+              for _ = 1, 2 do
+                neko.menu_item("A", function() end)
+                neko.menu_item("B", function() end)
+                neko.menu_item("C", function() end)
+              end
+            end
+            "#,
+        )]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        assert_eq!(
+            crate::menu_items::snapshot_labels(&game.link.menu_items),
+            vec!["A", "B", "C"]
+        );
+    }
+
     #[test]
     fn reset_registers_every_api_again() {
         let vfs = project(&[(
@@ -5347,5 +5544,413 @@ mod tests {
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         let apis: Vec<String> = game.lua.load("return Apis").eval().unwrap();
         assert_eq!(apis.len(), 9, "missing after reset: {apis:?}");
+    }
+    /// **Live reload**'s script step, against an on-disk **project**:
+    /// the in-memory bundle VFS has no mtimes, so it can't stand in for
+    /// a developer saving files in `nekomata dev`.
+    #[cfg(desktop)]
+    mod script_reload {
+        use super::*;
+        use std::fs;
+        use tempfile::TempDir;
+
+        /// A game built from an on-disk project, with the bookkeeping the
+        /// session keeps between live reloads.
+        struct Dev {
+            /// Kept alive for as long as the game runs.
+            dir: TempDir,
+            vfs: Rc<dyn VirtualFs>,
+            game: GameLua,
+            callbacks: Callbacks,
+            /// mtime of the last successful reload, as the session tracks it.
+            since: Option<SystemTime>,
+        }
+
+        impl Dev {
+            /// Writes `files` to a temp directory and builds the game in
+            /// dev mode, which must load without a script error.
+            fn start(files: &[(&str, &str)]) -> Self {
+                let dir = TempDir::new().unwrap();
+                for (path, src) in files {
+                    write(&dir, path, src);
+                }
+                Self::start_in(dir)
+            }
+
+            /// Builds the game from a project already written to `dir`.
+            fn start_in(dir: TempDir) -> Self {
+                let vfs: Rc<dyn VirtualFs> = Rc::new(crate::vfs::FsBacked::from_script_path(
+                    &dir.path().join("main.lua"),
+                ));
+                let game = build_game(&vfs, true, headless_link).unwrap();
+                assert!(game.last_error.is_none(), "{:?}", game.last_error);
+                let callbacks = Callbacks::bind(&game.lua);
+                let since = vfs.freshest_lua_mtime();
+                Self {
+                    dir,
+                    vfs,
+                    game,
+                    callbacks,
+                    since,
+                }
+            }
+
+            /// Writes `src` to `path` in the project, as a developer's save.
+            fn save(&self, path: &str, src: &str) {
+                write(&self.dir, path, src);
+            }
+
+            /// Runs the script step of a live reload. Like the session,
+            /// `since` moves on only after a successful reload.
+            fn reload(&mut self) -> ScriptReload {
+                let since = self.vfs.freshest_lua_mtime();
+                let outcome = reload_script(
+                    &self.game.lua,
+                    self.vfs.as_ref(),
+                    self.since,
+                    &mut self.callbacks,
+                );
+                if outcome == ScriptReload::Reloaded {
+                    self.since = since;
+                }
+                outcome
+            }
+
+            /// Evaluates `code` in the game's Lua state.
+            fn eval<T: FromLuaMulti>(&self, code: &str) -> T {
+                self.game.lua.load(code).eval().unwrap()
+            }
+
+            fn update(&self) {
+                let update = self.callbacks.update.as_ref().unwrap();
+                update.call::<()>(()).unwrap();
+            }
+        }
+
+        fn write(dir: &TempDir, path: &str, src: &str) {
+            let full = dir.path().join(path);
+            if let Some(parent) = full.parent() {
+                fs::create_dir_all(parent).unwrap();
+            }
+            fs::write(full, src).unwrap();
+        }
+
+        #[test]
+        fn an_edited_module_is_seen_after_a_reload() {
+            let mut dev = Dev::start(&[
+                ("main.lua", r#"Player = require("player")"#),
+                ("player.lua", "return { hp = 3 }"),
+            ]);
+
+            dev.save("player.lua", "return { hp = 5 }");
+
+            assert_eq!(dev.reload(), ScriptReload::Reloaded);
+            assert_eq!(dev.eval::<i32>("return Player.hp"), 5);
+        }
+
+        #[test]
+        fn state_survives_a_reload_and_init_does_not_run() {
+            let main = r#"
+                function _init()
+                  Inits = (Inits or 0) + 1
+                  State = { score = 0 }
+                end
+                function _update() State.score = State.score + 1 end
+            "#;
+            let mut dev = Dev::start(&[("main.lua", main)]);
+            dev.update();
+            dev.update();
+
+            dev.save("main.lua", &format!("{main}\n-- edited"));
+
+            assert_eq!(dev.reload(), ScriptReload::Reloaded);
+            assert_eq!(dev.eval::<(i32, i32)>("return State.score, Inits"), (2, 1));
+        }
+
+        #[test]
+        fn a_reload_binds_the_edited_callbacks() {
+            let mut dev = Dev::start(&[("main.lua", "function _update() Ran = 'old' end")]);
+
+            dev.save("main.lua", "function _update() Ran = 'new' end");
+
+            assert_eq!(dev.reload(), ScriptReload::Reloaded);
+            dev.update();
+            assert_eq!(dev.eval::<String>("return Ran"), "new");
+        }
+
+        #[test]
+        fn a_runtime_error_keeps_the_previous_callbacks_bound() {
+            let mut dev = Dev::start(&[("main.lua", "function _update() Ran = 'old' end")]);
+
+            dev.save(
+                "main.lua",
+                "function _update() Ran = 'new' end\nerror('kaboom')",
+            );
+            let outcome = dev.reload();
+
+            let ScriptReload::RuntimeError(msg) = outcome else {
+                panic!("expected a runtime error, got {outcome:?}");
+            };
+            assert!(msg.contains("kaboom"), "got: {msg}");
+            dev.update();
+            assert_eq!(dev.eval::<String>("return Ran"), "old");
+        }
+
+        #[test]
+        fn a_data_file_change_re_runs_top_level_reads() {
+            let mut dev = Dev::start(&[
+                ("main.lua", r#"Level = neko.read_json("level.json")"#),
+                ("data/level.json", r#"{ "w": 3 }"#),
+            ]);
+
+            dev.save("data/level.json", r#"{ "w": 7 }"#);
+
+            assert_eq!(dev.reload(), ScriptReload::Reloaded);
+            assert_eq!(dev.eval::<i32>("return Level.w"), 7);
+        }
+
+        #[test]
+        fn a_module_that_does_not_compile_skips_the_reload() {
+            let main = r#"
+                Player = require("player")
+                Saves = (Saves or 0) + 1
+                function _update() Ran = 'old' end
+            "#;
+            let mut dev = Dev::start(&[("main.lua", main), ("player.lua", "return { hp = 3 }")]);
+
+            dev.save("main.lua", &main.replace("'old'", "'new'"));
+            dev.save("player.lua", "return { hp = = 5 }");
+            let outcome = dev.reload();
+
+            let ScriptReload::Skipped(msg) = outcome else {
+                panic!("expected a skipped reload, got {outcome:?}");
+            };
+            assert!(
+                msg.contains("player.lua") && msg.contains(":1:"),
+                "got: {msg}"
+            );
+            dev.update();
+            let (ran, saves, hp, cached): (String, i32, i32, bool) =
+                dev.eval(r#"return Ran, Saves, Player.hp, package.loaded.player == Player"#);
+            assert_eq!((ran.as_str(), saves, hp, cached), ("old", 1, 3, true));
+        }
+
+        #[test]
+        fn fixing_the_file_applies_every_edit_since_the_last_good_reload() {
+            let mut dev = Dev::start(&[
+                (
+                    "main.lua",
+                    r#"Player = require("player") Enemy = require("enemy")"#,
+                ),
+                ("player.lua", "return { hp = 3 }"),
+                ("enemy.lua", "return { hp = 1 }"),
+            ]);
+
+            dev.save("player.lua", "return { hp = }");
+            let outcome = dev.reload();
+            assert!(matches!(outcome, ScriptReload::Skipped(_)), "{outcome:?}");
+            dev.save("enemy.lua", "return { hp = 2 }");
+            let outcome = dev.reload();
+            assert!(matches!(outcome, ScriptReload::Skipped(_)), "{outcome:?}");
+
+            dev.save("player.lua", "return { hp = 5 }");
+
+            assert_eq!(dev.reload(), ScriptReload::Reloaded);
+            assert_eq!(dev.eval::<(i32, i32)>("return Player.hp, Enemy.hp"), (5, 2));
+        }
+
+        #[test]
+        fn an_untouched_broken_file_nothing_requires_does_not_block_a_reload() {
+            let dir = TempDir::new().unwrap();
+            write(&dir, "main.lua", "Hp = 3");
+            write(&dir, "scratch.lua", "this is not lua");
+            let long_ago = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
+            fs::File::options()
+                .write(true)
+                .open(dir.path().join("scratch.lua"))
+                .unwrap()
+                .set_modified(long_ago)
+                .unwrap();
+            let mut dev = Dev::start_in(dir);
+
+            dev.save("main.lua", "Hp = 5");
+
+            assert_eq!(dev.reload(), ScriptReload::Reloaded);
+            assert_eq!(dev.eval::<i32>("return Hp"), 5);
+        }
+
+        /// A class **module** in the usual Lua style.
+        const ENEMY: &str = r#"
+            local Enemy = {}
+            Enemy.__index = Enemy
+            function Enemy.new() return setmetatable({}, Enemy) end
+            function Enemy:speed() return 1 end
+            return Enemy
+        "#;
+
+        /// A main script holding one `Enemy` in `State`.
+        const ENEMY_MAIN: &str = r#"
+            Enemy = require("enemy")
+            function _init() State = { e = Enemy.new() } end
+        "#;
+
+        /// `ENEMY` with `speed` edited to return `n`.
+        fn enemy_with_speed(n: i32) -> String {
+            ENEMY.replace("return 1", &format!("return {n}"))
+        }
+
+        #[test]
+        fn an_existing_object_calls_the_edited_method() {
+            let mut dev = Dev::start(&[("main.lua", ENEMY_MAIN), ("enemy.lua", ENEMY)]);
+
+            dev.save("enemy.lua", &enemy_with_speed(2));
+
+            assert_eq!(dev.reload(), ScriptReload::Reloaded);
+            assert_eq!(dev.eval::<i32>("return State.e:speed()"), 2);
+        }
+
+        /// Objects spawned after a reload get the reloaded module's own
+        /// table as their metatable, so they must pick up later edits too.
+        #[test]
+        fn an_object_spawned_between_reloads_calls_later_edits() {
+            let mut dev = Dev::start(&[("main.lua", ENEMY_MAIN), ("enemy.lua", ENEMY)]);
+            let mut spawned = Vec::new();
+            for n in 2..5 {
+                dev.save("enemy.lua", &enemy_with_speed(n));
+                assert_eq!(dev.reload(), ScriptReload::Reloaded);
+                dev.game
+                    .lua
+                    .load(format!("Spawned{n} = Enemy.new()"))
+                    .exec()
+                    .unwrap();
+                spawned.push(format!("Spawned{n}:speed()"));
+
+                let speeds: Vec<i32> = dev.eval(&format!(
+                    "return {{ State.e:speed(), {} }}",
+                    spawned.join(", ")
+                ));
+                assert!(speeds.iter().all(|&s| s == n), "reload {n}: {speeds:?}");
+            }
+        }
+
+        #[test]
+        fn a_top_level_menu_item_registers_on_first_load_and_once_after_a_reload() {
+            let main = r#"neko.menu_item("Mute", function() Picked = "old" end)"#;
+            let mut dev = Dev::start(&[("main.lua", main)]);
+            assert_eq!(
+                crate::menu_items::snapshot_labels(&dev.game.link.menu_items),
+                vec!["Mute"]
+            );
+
+            dev.save("main.lua", &main.replace("old", "new"));
+
+            assert_eq!(dev.reload(), ScriptReload::Reloaded);
+            assert_eq!(
+                crate::menu_items::snapshot_labels(&dev.game.link.menu_items),
+                vec!["Mute"]
+            );
+            choose_menu_item(&dev.game, 0);
+            assert_eq!(dev.eval::<String>("return Picked"), "new");
+        }
+
+        #[test]
+        fn a_field_removed_from_a_module_is_nil_after_a_reload() {
+            let mut dev = Dev::start(&[
+                ("main.lua", r#"Tune = require("tune")"#),
+                ("tune.lua", "return { gravity = 9, drag = 1 }"),
+            ]);
+            dev.game.lua.load("Held = Tune").exec().unwrap();
+
+            dev.save("tune.lua", "return { gravity = 9 }");
+
+            assert_eq!(dev.reload(), ScriptReload::Reloaded);
+            let (same, drag): (bool, Option<i32>) =
+                dev.eval("return rawequal(Held, Tune), Held.drag");
+            assert_eq!((same, drag), (true, None));
+        }
+
+        #[test]
+        fn an_edited_metatable_on_a_module_takes_effect() {
+            let callable = |n: u8| {
+                format!(
+                    "return setmetatable({{}}, {{ \
+                       __call = function() return {n} end, \
+                       __index = {{ base = {n} }} }})"
+                )
+            };
+            let mut dev = Dev::start(&[
+                ("main.lua", r#"Make = require("make")"#),
+                ("make.lua", &callable(1)),
+            ]);
+            dev.game.lua.load("Held = Make").exec().unwrap();
+
+            dev.save("make.lua", &callable(2));
+
+            assert_eq!(dev.reload(), ScriptReload::Reloaded);
+            assert_eq!(dev.eval::<(i32, i32)>("return Held(), Held.base"), (2, 2));
+        }
+
+        #[test]
+        fn a_nested_table_in_a_module_is_replaced_not_merged() {
+            let mut dev = Dev::start(&[
+                ("main.lua", r#"Tune = require("tune")"#),
+                ("tune.lua", "return { jump = { height = 3, hang = 1 } }"),
+            ]);
+            dev.game.lua.load("OldJump = Tune.jump").exec().unwrap();
+
+            dev.save("tune.lua", "return { jump = { height = 4 } }");
+
+            assert_eq!(dev.reload(), ScriptReload::Reloaded);
+            let (replaced, height, hang): (bool, i32, Option<i32>) = dev
+                .eval("return not rawequal(OldJump, Tune.jump), Tune.jump.height, Tune.jump.hang");
+            assert_eq!((replaced, height, hang), (true, 4, None));
+        }
+
+        #[test]
+        fn a_module_that_becomes_a_function_is_replaced() {
+            let mut dev = Dev::start(&[
+                ("main.lua", r#"Greet = require("greet")"#),
+                ("greet.lua", "return { hi = 'table' }"),
+            ]);
+
+            dev.save("greet.lua", "return function() return 'function' end");
+
+            assert_eq!(dev.reload(), ScriptReload::Reloaded);
+            assert_eq!(dev.eval::<String>("return Greet()"), "function");
+        }
+
+        #[test]
+        fn a_module_that_returns_a_function_keeps_reloading() {
+            let mut dev = Dev::start(&[
+                ("main.lua", r#"Greet = require("greet")"#),
+                ("greet.lua", "return function() return 'old' end"),
+            ]);
+
+            dev.save("greet.lua", "return function() return 'new' end");
+
+            assert_eq!(dev.reload(), ScriptReload::Reloaded);
+            assert_eq!(dev.eval::<String>("return Greet()"), "new");
+        }
+
+        #[test]
+        fn a_reset_after_reloads_rebuilds_modules_from_scratch() {
+            let mut dev = Dev::start(&[("main.lua", ENEMY_MAIN), ("enemy.lua", ENEMY)]);
+            for n in 2..4 {
+                dev.save("enemy.lua", &enemy_with_speed(n));
+                assert_eq!(dev.reload(), ScriptReload::Reloaded);
+            }
+            let game = reset_game_lua(
+                &mut PauseMenu::new(),
+                &dev.game.lua,
+                &dev.vfs,
+                true,
+                dev.game.link.clone(),
+            )
+            .unwrap();
+
+            assert!(game.last_error.is_none(), "{:?}", game.last_error);
+            let speed: i32 = game.lua.load("return State.e:speed()").eval().unwrap();
+            assert_eq!(speed, 3);
+        }
     }
 }

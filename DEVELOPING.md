@@ -13,6 +13,10 @@ Pull requests will be renamed to follow
 
 - 2 spaces for indentation. `snake_case` for locals, function names, table
   fields, and helper module names (e.g. `enemy.lua`, `local fresh_state`).
+- Exception: module and class tables are `Capitalized`, local or global,
+  the same as a `require` result bound to a global. A class module starts
+  `local Enemy = {}` and ends `return Enemy`; a file that uses it writes
+  `local Enemy = require("enemy")` or `Enemy = require("enemy")`.
 - `SCREAMING_SNAKE_CASE` for compile-time-ish constants (file-scope
   `local TICK = 0.12`, `local MAX_BULLETS = 12`, the engine's `gfx.COLOR_*`
   table). Distinguishes "tunable knob" from "runtime variable."

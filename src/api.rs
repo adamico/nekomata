@@ -426,7 +426,7 @@ pub fn setup_api(lua: &Lua, dev: bool) -> LuaResult<()> {
 /// relative to the project's `data/` dir; `safe_rel_path` (in vfs.rs)
 /// rejects backslashes, absolute paths, and `..` segments so users
 /// can't escape `data/` by accident. Each call reads fresh from the
-/// vfs (no caching) so hot-reload via the data-mtime watcher Just
+/// vfs (no caching) so live reload via the data-mtime watcher Just
 /// Works on top-level reads. `to_json` is a pure encoder, sharing the
 /// validator with `neko.save` so the same shape rules apply.
 ///

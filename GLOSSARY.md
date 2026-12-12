@@ -17,11 +17,15 @@ details, no specs.
 - **Live reload** — re-applying edited **project** files to a running
   **session** in **dev mode** while keeping game state. Distinct from
   **reset**.
-  _Avoid_: hot restart.
+  _Avoid_: hot reload, hot restart.
 - **Reset** — wiping all game state without restarting the **session**:
   the game's Lua state is rebuilt from scratch (globals and loaded
   modules included), registered **menu items** and active **effects** are
   cleared, and `_init` runs again.
+- **Module** — a **project** Lua file other than the main script, loaded
+  with `require`. Holds no mutable game state (that lives in `State`). A
+  module that returns a table keeps returning the same table across
+  **live reloads**, with its contents replaced by the edited version.
 - **Frame cap** — the most frames per second a **session** runs, set by
   the **project** and the same on every **platform**: 60 unless the
   project chooses another. Never uncapped.
@@ -224,15 +228,15 @@ details, no specs.
   handle. Its own trigger namespace (`pattern`), distinct from one-shot
   `sfx` and streamed `music`. Always rides the **music bus** (the
   pause-menu Music slider). Tracks share one clock so they stay
-  synchronized (no drift). Parse errors fail at compile time (dev hot
+  synchronized (no drift). Parse errors fail at compile time (dev live
   reload), not when first triggered in a shipped game. The current step
-  is pollable for syncing visuals to beats. Hot reload re-compiles
+  is pollable for syncing visuals to beats. Live reload re-compiles
   automatically; old patterns are torn down so notes don't orphan.
   Extensible to per-track effects (delay/reverb) and MML notation without
   breaking existing game code. May gain file-based steps later.
 - **Pattern handle** — an opaque integer identifier returned by
   `pattern.compile`, used to play/stop/query a compiled pattern. Stable
-  across the pattern's lifetime; invalid after hot reload.
+  across the pattern's lifetime; invalid after live reload.
 - **Pattern clock** — the shared timing source advancing all tracks
   within one pattern in lockstep at the authored BPM. Frame-quantized
   (updated once per frame); reserved to upgrade to sample-accurate
@@ -258,7 +262,7 @@ details, no specs.
 - **Voice pool** — the fixed set of simultaneously-playable copies of one
   sound. When all are busy, the oldest is stolen for the next play.
 - **File-stem sound** — an sfx whose identity is the filename (without
-  extension) of a `.wav` under `sfx/`. Rebuilt from disk on hot reload.
+  extension) of a `.wav` under `sfx/`. Rebuilt from disk on live reload.
 - **Music** — streamed file playback only (ogg/mp3/wav/flac under
   `music/`), one track at a time, on the **music bus**. The trigger
   namespace `music` is file-streaming exclusively; synth-composed songs
@@ -266,7 +270,7 @@ details, no specs.
 - **Synthesized sound (synth sound)** — audio generated at runtime from a
   waveform + envelope rather than loaded from a file. Synthesized and
   mixed entirely on the audio thread by the **callback mixer**; has no
-  source file and is unaffected by sfx-file hot reload. File-based sfx
+  source file and is unaffected by sfx-file live reload. File-based sfx
   (`sfx.play`) and synthesized voices (`synth.*`) use separate voice
   pools and run through different audio paths: file sounds live on raylib
   `Sound` objects with per-file 8-voice pools; synth voices live in the

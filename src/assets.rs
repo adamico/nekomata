@@ -26,6 +26,24 @@ pub fn load_script(lua: &Lua, vfs: &dyn VirtualFs) -> LuaResult<()> {
     lua.load(&prepared).set_name(vfs.script_name()).exec()
 }
 
+/// Compiles, without running, every `.lua` file changed since `since`
+/// (see `VirtualFs::lua_files_changed_since`), after the same
+/// preprocessing `require` and `load_script` apply, so an error names the
+/// same chunk and line. Returns the first compile error.
+pub fn compile_changed_lua(
+    lua: &Lua,
+    vfs: &dyn VirtualFs,
+    since: Option<SystemTime>,
+) -> LuaResult<()> {
+    for source in vfs.lua_files_changed_since(since) {
+        let prepared = preprocess(&source.bytes);
+        lua.load(prepared.as_slice())
+            .set_name(source.chunk_name)
+            .into_function()?;
+    }
+    Ok(())
+}
+
 /// Replaces `package.searchers` with `[preload, vfs]`. Stock Lua ships
 /// four searchers — preload, the Lua loader (uses `package.path`), the C
 /// loader, and an all-in-one — and we want only the first. Keeping the
@@ -84,6 +102,7 @@ pub fn install_require(lua: &Lua, vfs: Rc<dyn VirtualFs>) -> LuaResult<()> {
                                 .call::<LuaFunction>(msg_str)?
                         }
                     };
+                    let loader = keep_identity(lua, &name, loader)?;
                     Ok(LuaMultiValue::from_vec(vec![
                         LuaValue::Function(loader),
                         LuaValue::String(lua.create_string(&chunk_name)?),
@@ -105,10 +124,101 @@ pub fn install_require(lua: &Lua, vfs: Rc<dyn VirtualFs>) -> LuaResult<()> {
     Ok(())
 }
 
+/// Named registry slot holding, per **module** name, the table that
+/// module returned the last time it loaded. `clear_user_modules` fills
+/// it; the `require` searcher reads it. A **reset** builds a new Lua
+/// state, so the slot starts empty again.
+const PREVIOUS_MODULES: &str = "nekomata.previous_modules";
+
+/// Named registry slot holding, per **module** name, a weak-keyed set of
+/// the module's retired incarnations: every table a reload of it built
+/// and then merged away. Code inside a module refers to the table it
+/// just built (`Enemy.__index = Enemy`, `setmetatable({}, Enemy)` in
+/// `Enemy.new`), so objects spawned after a reload have that incarnation
+/// as their metatable. Each reload merges into all of them, so those
+/// objects see later edits too. Weak keys let an incarnation nothing
+/// uses any more be collected.
+const MODULE_INCARNATIONS: &str = "nekomata.module_incarnations";
+
+/// Merges a reloaded module's new table into `old` and into every
+/// retired incarnation, so code holding any of them (objects whose
+/// metatable is the module, `local Foo` upvalues in other files) sees
+/// the edit, then records the new table as an incarnation. Shallow on
+/// purpose: nested tables are replaced. Removing keys is done before
+/// copying, because assigning a new key during a `next` traversal is
+/// undefined in Lua. Pure Lua: see the loader-via-thunk note in
+/// `install_require`.
+const KEEP_IDENTITY_WRAPPER: &str = r#"
+local loader, old, incarnations = ...
+local function merge(into, new)
+  for k in next, into do
+    if rawget(new, k) == nil then rawset(into, k, nil) end
+  end
+  for k, v in next, new do
+    rawset(into, k, v)
+  end
+  setmetatable(into, getmetatable(new))
+end
+return function(...)
+  local new = loader(...)
+  if type(new) ~= "table" or rawequal(new, old) then
+    return new
+  end
+  merge(old, new)
+  for t in next, incarnations do
+    merge(t, new)
+  end
+  incarnations[new] = true
+  return old
+end
+"#;
+
+/// Wraps a module's `loader` so it returns the module's previous table,
+/// updated in place, when the module returned a table before (see
+/// `KEEP_IDENTITY_WRAPPER`). A module seen for the first time, or one
+/// that returned a non-table, gets `loader` back unchanged.
+fn keep_identity(lua: &Lua, name: &str, loader: LuaFunction) -> LuaResult<LuaFunction> {
+    let previous: Option<LuaTable> = lua.named_registry_value(PREVIOUS_MODULES)?;
+    let Some(LuaValue::Table(old)) = previous.map(|p| p.raw_get(name)).transpose()? else {
+        return Ok(loader);
+    };
+    let incarnations = registry_table(lua, MODULE_INCARNATIONS)?;
+    let set = match incarnations.raw_get::<Option<LuaTable>>(name)? {
+        Some(set) => set,
+        None => {
+            let set = lua.create_table()?;
+            let weak_keys = lua.create_table()?;
+            weak_keys.raw_set("__mode", "k")?;
+            set.set_metatable(Some(weak_keys))?;
+            incarnations.raw_set(name, &set)?;
+            set
+        }
+    };
+    lua.load(KEEP_IDENTITY_WRAPPER)
+        .set_name("=nekomata module reload")
+        .call((loader, old, set))
+}
+
+/// The table in the named registry slot `key`, created empty if the
+/// slot is unset.
+fn registry_table(lua: &Lua, key: &str) -> LuaResult<LuaTable> {
+    if let Some(t) = lua.named_registry_value::<Option<LuaTable>>(key)? {
+        return Ok(t);
+    }
+    let t = lua.create_table()?;
+    lua.set_named_registry_value(key, &t)?;
+    Ok(t)
+}
+
 /// Drops every `package.loaded` entry that resolves through the VFS. Built-
 /// in libraries (`string`, `math`, `table`, etc.) are left alone because
 /// the VFS doesn't claim them. Called on script reload so a saved edit to
 /// any `require`d module is picked up the next time `main.lua` runs.
+///
+/// Each dropped table is remembered (`PREVIOUS_MODULES`) so the next
+/// `require` of that module merges into it and keeps its identity.
+/// `package.preload` modules never come through the VFS searcher, so
+/// they are neither dropped nor merged.
 ///
 /// Uses `module_mtime` rather than `read_module` for the membership test
 /// — a stat per loaded module beats a full file read per loaded module
@@ -116,14 +226,24 @@ pub fn install_require(lua: &Lua, vfs: Rc<dyn VirtualFs>) -> LuaResult<()> {
 pub fn clear_user_modules(lua: &Lua, vfs: &dyn VirtualFs) -> LuaResult<()> {
     let package: LuaTable = lua.globals().get("package")?;
     let loaded: LuaTable = package.get("loaded")?;
-    let mut to_remove: Vec<String> = Vec::new();
+    let previous = registry_table(lua, PREVIOUS_MODULES)?;
+    let incarnations = registry_table(lua, MODULE_INCARNATIONS)?;
+    let mut to_remove: Vec<(String, LuaValue)> = Vec::new();
     for pair in loaded.pairs::<String, LuaValue>() {
-        let (key, _) = pair?;
+        let (key, value) = pair?;
         if vfs.module_mtime(&key).is_some() {
-            to_remove.push(key);
+            to_remove.push((key, value));
         }
     }
-    for key in to_remove {
+    for (key, value) in to_remove {
+        // A non-table result forgets the old table and its incarnations:
+        // a module that went from a table to a function and back starts
+        // a new identity.
+        let keep = matches!(value, LuaValue::Table(_)).then_some(value);
+        if keep.is_none() {
+            incarnations.raw_set(key.as_str(), LuaValue::Nil)?;
+        }
+        previous.raw_set(key.as_str(), keep)?;
         loaded.set(key, LuaValue::Nil)?;
     }
     Ok(())
@@ -398,7 +518,7 @@ pub struct SfxLibrary<'a> {
     pools: HashMap<String, VoicePool<'a>>,
     manifest: HashMap<String, SystemTime>,
     /// Per-library output volume in `0.0..=1.0`. Applied to every loaded
-    /// sound and re-applied across hot reloads so user-selected levels
+    /// sound and re-applied across live reloads so user-selected levels
     /// survive sfx file edits.
     volume: f32,
 }
@@ -435,7 +555,7 @@ impl<'a> SfxLibrary<'a> {
 
     /// Returns true if the library was reloaded this call. Preserves the
     /// caller-set volume so the user's pause-menu choice survives a
-    /// hot reload of a changed sfx file.
+    /// live reload of a changed sfx file.
     pub fn reload_if_changed(&mut self, audio: &'a RaylibAudio, vfs: &dyn VirtualFs) -> bool {
         let new_manifest = vfs.sfx_manifest();
         if new_manifest == self.manifest {
@@ -595,7 +715,7 @@ pub struct MusicLibrary<'a> {
     /// to know what to stop before starting a new one.
     current: Option<String>,
     /// Per-library output volume in `0.0..=1.0`. Applied to every loaded
-    /// track and re-applied across hot reloads so user-selected levels
+    /// track and re-applied across live reloads so user-selected levels
     /// survive music file edits. This is the user-controlled volume
     /// (pause-menu setting).
     volume: f32,
@@ -670,7 +790,7 @@ impl<'a> MusicLibrary<'a> {
     /// Returns true if the library was rebuilt this call. Stops any
     /// currently-playing track on rebuild — its `Music` handle is
     /// about to be dropped. Preserves the caller-set volume so the
-    /// user's pause-menu choice survives a hot reload.
+    /// user's pause-menu choice survives a live reload.
     pub fn reload_if_changed(&mut self, audio: &'a RaylibAudio, vfs: &dyn VirtualFs) -> bool {
         let new_manifest = vfs.music_manifest();
         if new_manifest == self.manifest {
@@ -912,7 +1032,7 @@ mod tests {
 
     /// The feeder holds only a weak reference, so dropping the library
     /// that owns the feed ends the thread instead of leaking one per
-    /// music hot reload.
+    /// music live reload.
     #[cfg(desktop)]
     #[test]
     fn music_feeder_exits_once_its_feed_is_dropped() {

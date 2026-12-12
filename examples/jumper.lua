@@ -130,33 +130,52 @@ function _config()
   }
 end
 
-function _init()
-  pattern.stop_all()
-  State = {}
+-- The song's notes are top-level data, so edits apply on save. A live
+-- reload or reset re-runs this file and stops every pattern, which leaves
+-- the old handle dead; this flag asks `_update` to start the song again.
+-- The handle lives in a global outside `State` because it only lasts until
+-- the next live reload.
+SongStale = true
 
-  State.Pattern = pattern.compile({
-    bass = BASS_SEQ,
-    pad1 = PAD_PARTS[1],
-    pad2 = PAD_PARTS[2],
-    pad3 = PAD_PARTS[3],
-  }, {
-    bpm = 167,
-    steps_per_beat = 2,
-    loop = true,
-    patches = {
-      bass = {
-        wave = synth.SQUARE,
-        volume = 0.25,
-        attack = 4,
-        hold = 40,
-        decay = 120,
-      },
-      pad1 = PAD_PATCH,
-      pad2 = PAD_PATCH,
-      pad3 = PAD_PATCH,
-    }
-  })
-  pattern.play(State.Pattern)
+local SONG_TRACKS = {
+  bass = BASS_SEQ,
+  pad1 = PAD_PARTS[1],
+  pad2 = PAD_PARTS[2],
+  pad3 = PAD_PARTS[3],
+}
+local SONG_OPTS = {
+  bpm = 167,
+  steps_per_beat = 2,
+  loop = true,
+  patches = {
+    bass = {
+      wave = synth.SQUARE,
+      volume = 0.25,
+      attack = 4,
+      hold = 40,
+      decay = 120,
+    },
+    pad1 = PAD_PATCH,
+    pad2 = PAD_PATCH,
+    pad3 = PAD_PATCH,
+  },
+}
+
+local function start_song_if_stale()
+  if not SongStale then return end
+  if Song then pattern.stop(Song) end -- a no-op if the handle is dead
+  Song = pattern.compile(SONG_TRACKS, SONG_OPTS)
+  pattern.play(Song)
+  SongStale = false
+end
+
+-- The song's current step, or 0 before it has started.
+local function song_step()
+  return Song and pattern.step(Song) or 0
+end
+
+function _init()
+  State = {}
 
   State.Ground = { x = 0, y = neko.GAME_H - 10, w = neko.GAME_W, h = 10 }
   State.Platforms = {
@@ -187,7 +206,8 @@ local function overlaps(px, py, pw, ph, r)
 end
 
 function _update(dt)
-  local step = pattern.step(State.Pattern)
+  start_song_if_stale()
+  local step = song_step()
   if step ~= State.last_step then
     State.last_step = step
     if BASS_NOTE_NAMES[step % #BASS_NOTE_NAMES + 1] ~= "-" then
@@ -301,9 +321,9 @@ local function draw_meters()
     local row_notes
     if m.key == "pad" then
       local pad_steps = #PAD_CHORDS * PAD_CHORD_STEPS
-      row_notes = PAD_CHORDS[math.floor((pattern.step(State.Pattern) % pad_steps) / PAD_CHORD_STEPS) + 1]
+      row_notes = PAD_CHORDS[math.floor((song_step() % pad_steps) / PAD_CHORD_STEPS) + 1]
     elseif m.key == "bass" then
-      row_notes = { BASS_NOTE_NAMES[pattern.step(State.Pattern) % #BASS_NOTE_NAMES + 1] }
+      row_notes = { BASS_NOTE_NAMES[song_step() % #BASS_NOTE_NAMES + 1] }
     end
     if row_notes then
       gfx.text(join(row_notes, " "), x + bar_w + 6, y - 4, color)

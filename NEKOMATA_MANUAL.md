@@ -201,7 +201,7 @@ neko.load()
 neko.read_json(path) -- read data/<path> as a Lua table
 neko.read_text(path) -- read data/<path> as a string
 neko.to_json(t) -- serialize a Lua table to a JSON string (same shape rules as neko.save)
-neko.menu_item(label, callback) -- up to 3; callback `return true` keeps menu open
+neko.menu_item(label, callback) -- up to 3; an existing label is replaced in place; callback `return true` keeps menu open
 neko.clear_menu_items()
 neko.toggle_fullscreen() -- flips fullscreen, returns the new state as bool
 neko.is_fullscreen()
@@ -765,7 +765,7 @@ palette. Pixels are read in **row-major** order (left-to-right, top-to-bottom):
 Behavior:
 
 - Missing `palette.png` → engine uses the Pico-8 default (16 colors).
-- Hot-reloads like `sprites.png`. Save a new `palette.png` over the old one and
+- Live-reloads like `sprites.png`. Save a new `palette.png` over the old one and
   the running game flips colors immediately.
 - Slot indices outside the palette range render as magenta (`255,0,255,255`) —
   the existing "unknown color" sentinel. If your palette has 8 colors,
@@ -1190,23 +1190,41 @@ bus (the pause-menu Music slider). Compile once, then play the returned handle.
 `examples/jumper.lua` is the worked example.
 
 ```lua
+local SONG = {
+  bass = "A2, -, A2, &, C3, -, E3, -",
+  lead = "A4, &, &, -, G4, &, E4, -",
+}
+local SONG_OPTS = {
+  bpm = 120,
+  loop = true,
+  patches = {
+    bass = { wave = synth.SQUARE, volume = 0.3, decay = 120 },
+    lead = { wave = synth.TRIANGLE, shape = synth.ADSR, volume = 0.2 },
+  },
+}
+
+-- A live reload or reset re-runs this file and stops every pattern, which
+-- leaves the old handle dead. This flag asks `_update` to start the song
+-- again, with any edits to the notes.
+SongStale = true
+
 function _init()
-  pattern.stop_all() -- drop the old pattern on live reload
-  State = {}
-  State.Song = pattern.compile({
-    bass = "A2, -, A2, &, C3, -, E3, -",
-    lead = "A4, &, &, -, G4, &, E4, -",
-  }, {
-    bpm = 120,
-    loop = true,
-    patches = {
-      bass = { wave = synth.SQUARE, volume = 0.3, decay = 120 },
-      lead = { wave = synth.TRIANGLE, shape = synth.ADSR, volume = 0.2 },
-    },
-  })
-  pattern.play(State.Song)
+  State = { music_on = true }
+end
+
+function _update(dt)
+  if SongStale and State.music_on then
+    if Song then pattern.stop(Song) end -- a no-op if the handle is dead
+    Song = pattern.compile(SONG, SONG_OPTS)
+    pattern.play(Song)
+    SongStale = false
+  end
 end
 ```
+
+The handle lives in a global outside `State` because it is only valid until the
+next live reload; `State` holds what the game decides (`music_on`), and the
+pattern is rebuilt from it when needed.
 
 - `pattern.compile(tracks, opts)` — compiles a pattern and returns an integer
   handle. Raises on a malformed step, so mistakes surface while developing
@@ -1224,8 +1242,8 @@ end
     `4`); `opts.loop` repeats forever (default `true`).
 - `pattern.play(handle)` — starts or resumes playback from the current step.
 - `pattern.stop(handle)` — stops one pattern and releases its voices.
-- `pattern.stop_all()` — stops every pattern. Call it at the top of `_init` so
-  a live reload doesn't leave the old pattern playing under the new one.
+- `pattern.stop_all()` — stops every pattern. Live reload and reset already
+  call it, so a pattern never plays on under its edited copy.
 - `pattern.step(handle)` — the current 0-based step, shared by every track.
   Safe to poll each frame to sync visuals to the beat; `0` when stopped.
 
@@ -1451,10 +1469,10 @@ function _draw(_dt)
 end
 ```
 
-Hot reload: any save to a file under `data/` triggers the same script re-run
+Live reload: any save to a file under `data/` triggers the same script re-run
 that a `.lua` save does. State globals (capitalized vars set in `_init`) are
 preserved across reloads; if you want a true reset, press F5. Bundled builds
-have no mtimes, so hot reload is a dev-only convenience; exported games read
+have no mtimes, so live reload is a dev-only convenience; exported games read
 once from the bundle.
 
 For CSV, use `read_text` + Lua splitting. A 3-line `string.gmatch` covers the
@@ -1673,29 +1691,141 @@ spr(0, 20, 30)
 
 ### Writing Reload-Friendly Scripts
 
-All Lua code chunks re-execute on save, so any top-level `local` bindings get
-re-bound on auto reload. A `local State` at module scope would get reset to a
-fresh table on every save and obliterate the running game; it has to be a
-global. The pattern:
+In dev mode, saving a `.lua` file (or anything under `data/`) triggers a live
+reload: the engine clears your modules, re-runs the main script and every
+`require`, and swaps in the new `_update` and `_draw`. `State` is kept and
+`_init` does not run again, so you can tweak code mid-play without losing your
+progress. A save that doesn't compile is ignored until you fix it: the game
+keeps running the previous code and the error shows on screen. Because every
+file re-runs from the top on each save, a few rules decide whether an edit
+lands cleanly.
 
-- **Mutable game state** → a single capitalized global, conventionally `State`,
-  assigned only inside `_init`. `_init` runs once at startup and on
-  [Reset](#reset), so the table outlives reloads. Saved edits keep your
-  in-progress game intact.
-- **Constants** → file-scope `local`. Re-binding to the same value each reload
-  is harmless.
-- **Required modules** → either file-scope `local Foo = require("foo")`, or a
-  capitalized global `Foo = require("foo")` if you want `Foo` reachable from
-  every file without re-requiring. Both work; the global form is convenient for
-  engine-wide tables like `Player`, `Enemy`.
+#### Mutable state goes in `State`
 
-General advice: if you want something to persist across the live reload, put it
-into `State`. If you're tuning something and want to see it change
-automatically, leave it inline.
+Everything that changes while the game runs lives in a single capitalized
+global, conventionally `State`, assigned only inside `_init`. `_init` runs once
+at startup and on [Reset](#reset), so the table outlives live reloads. A file's
+`local` bindings are re-bound on every save, so a `local State` at the top of a
+file would be replaced by a fresh table and wipe the running game.
 
-The `.luarc.json` from `nekomata init` enables the `lowercase-global` diagnostic to
-catch the most common footgun: forgetting `local` and accidentally creating a
-global named `score`, `timer`, etc. Capitalize anything you actually mean to
+That includes caches and counters inside **modules** (files you `require`). A
+module holds no mutable state: keep its functions and constants there, and its
+data in `State`.
+
+```lua
+-- enemy.lua
+local Enemy = {}
+
+-- Don't: `local next_id = 1` here resets to 1 on every save.
+function Enemy.spawn(x, y)
+  State.next_enemy_id = (State.next_enemy_id or 0) + 1
+  return { id = State.next_enemy_id, x = x, y = y }
+end
+
+return Enemy
+```
+
+Constants stay as file-scope `local`s: re-binding to the same value each reload
+is harmless, and tuning one shows up on the next save. Required modules can be a
+file-scope `local Foo = require("foo")`, or a capitalized global
+`Foo = require("foo")` if you want `Foo` reachable from every file.
+
+#### Classes live in their own module
+
+When a module returns a table, a live reload keeps that same table and
+updates it in place: edited fields are copied in, removed ones are cleared, and
+its metatable is replaced. Objects already in `State` that were made with
+`setmetatable(obj, Enemy)` call the edited methods on the next frame, including
+objects spawned after an earlier reload.
+
+```lua
+-- enemy.lua
+local Enemy = {}
+Enemy.__index = Enemy
+
+function Enemy.new(x, y)
+  return setmetatable({ x = x, y = y }, Enemy)
+end
+
+function Enemy:update(dt)
+  self.x = self.x - 20 * dt -- edit the speed, save: existing enemies follow
+end
+
+return Enemy
+```
+
+Only the table a module returns keeps its identity, and only its top-level
+fields are merged: a nested table such as `Enemy.stats = { hp = 3 }` is
+replaced. A class defined in the main script, or in a table the module doesn't
+return, is a new table after each save, and objects already in `State` keep the
+old methods until you [reset](#reset). So put each class in its own file and
+`return` it.
+
+#### The top level of a file only declares things
+
+The top level of a file is for locals, functions, `require`s and data reads
+(`neko.read_json`, `neko.read_text`). Those are safe to repeat on every save.
+Actions belong in `_init` or the callbacks: starting a sound or a pattern,
+setting a shader, spawning things. At the top level they run again on each
+save: a jingle plays again, or a second copy of a pattern starts under the first.
+
+```lua
+local LEVELS = neko.read_json("data/levels.json") -- a read: fine at the top
+
+-- Don't: `sfx.play("start")` here would play on every save.
+
+function _init()
+  State = { level = 1 }
+  sfx.play("start") -- an action: runs once, and again on reset
+  gfx.shader_set("crt")
+end
+```
+
+#### Adding a field to `State` mid-session
+
+`_init` doesn't run on a live reload, so a field you add to it mid-session
+doesn't exist yet in the running game. Initialise it where it's used instead:
+
+```lua
+function _update(dt)
+  State.combo = State.combo or 0 -- new field: appears on the next save
+  if input.pressed(input.BTN1) then
+    State.combo = State.combo + 1
+  end
+end
+```
+
+There is no reload hook. Press F5 to [reset](#reset) when you'd rather start
+over with the new `_init`.
+
+#### Closures stored in `State` go stale
+
+A function stored in `State` is the version from before the save: live reload
+replaces the code in your files, not the values in `State`. Store a key and look
+the behaviour up by it each frame, so the lookup always finds the current code.
+[`examples/scene_switching/`](https://github.com/nekomata-engine/nekomata/tree/main/examples/scene_switching)
+keeps the current scene's name in `State`, not the scene table:
+
+```lua
+local SCENES = {
+  menu = require("scenes.menu"),
+  gameplay = require("scenes.gameplay"),
+}
+
+function _init()
+  State = { scene = "menu" } -- not `scene = SCENES.menu.update`
+end
+
+function _update(dt)
+  SCENES[State.scene].update(dt)
+end
+```
+
+#### Catching stray globals
+
+The `.luarc.json` from `nekomata init` enables the `lowercase-global` diagnostic
+to catch the most common footgun: forgetting `local` and accidentally creating
+a global named `score`, `timer`, etc. Capitalize anything you actually mean to
 make global; lowercase top-level assignments will warn.
 
 See
@@ -1706,41 +1836,37 @@ for some examples.
 
 ### Reset
 
-Nekomata watches the running script file and re-executes it when you save. The new
-`_update` and `_draw` take effect on the next frame. Your current game state can
-be **preserved** across the reload so you can tweak logic mid-play without
-losing progress.
-
-- `_init()` is **not** called on a save-triggered live reload.
-
-Press **F5** (or **Ctrl+R** / **Cmd+R**) for a hard reset. The pause menu's
-**Reset Game** item does the same thing. Reset re-runs `_init()` so anything you
-build there starts from scratch, while leaving the rest of the session alone.
+Press **F5** (or **Ctrl+R** / **Cmd+R**) to reset the game; the pause menu's
+**Reset Game** item does the same. Where a live reload keeps your game state, a
+reset throws it all away without restarting the session: the engine builds a
+fresh Lua state, runs your main script and its `require`s from scratch, calls
+`_config`, and then calls `_init`.
 
 What a reset clears:
 
-- `State` and any other globals you assign in `_init`, since `_init` re-runs.
-- In-flight engine effects: `effect.flash`, `effect.screen_shake`,
-  `effect.hitstop`, `effect.slow_mo`. Cleared before `_init` runs so a fresh
-  game can register new ones.
-- `neko.menu_item` registrations from Lua. Re-register them inside `_init` if
-  you use them.
+- All Lua state: `State`, every other global, loaded modules and file-scope
+  locals. Nothing from the previous run survives, including the tables
+  [live reload keeps](#classes-live-in-their-own-module).
+- `neko.menu_item` registrations. Registrations at the top level of a file or in
+  `_init` run again and put them back.
+- In-flight engine effects (`effect.flash`, `effect.screen_shake`,
+  `effect.hitstop`, `effect.slow_mo`) and `neko.debug` rows.
+- Playing patterns and held synth voices.
+- The pause menu, which closes so the fresh run isn't paused behind it.
 
 What a reset leaves alone:
 
-- `neko.elapsed` keeps counting from session start. Track your own counter from
-  `_init` for a per-run timer.
-- Music and sfx currently playing. Stop them in `_init` if you want silence on
+- `neko.elapsed` keeps counting from session start. Track your own counter in
+  `State` for a per-run timer.
+- Music and sfx already playing. Stop them in `_init` if you want silence on
   reset.
-- On-disk state: save data, pause-menu volumes, fullscreen setting, and keyboard
-  / gamepad remaps.
-- Loaded assets (`sprites.png`, sfx, music).
-- Any Lua state outside `_init`. The VM itself is not torn down, so file-scope
-  locals and globals you assign elsewhere persist across reset unless `_init`
-  overwrites them.
+- On-disk state: save data, pause-menu volumes, the fullscreen setting, and
+  keyboard / gamepad remaps.
+- Loaded assets (`sprites.png`, images, sfx, music).
+- The window. Changes to the game size in `_config` apply on the next restart.
 
-You can also make use of `neko.IS_DEV` to set up your `State` on a reset to
-keep you within a given scene or setup you want to refine quickly.
+Use `neko.IS_DEV` in `_init` to set up `State` in the scene or situation you are
+refining, so each reset drops you straight back into it.
 
 ## Examples
 

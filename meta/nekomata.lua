@@ -584,9 +584,8 @@ function pattern.play(handle) end
 ---@param handle integer  a handle from `pattern.compile`
 function pattern.stop(handle) end
 
----Stops every sequence and releases all their voices. Call before
----recompiling in `_init` so a hot reload doesn't leave the old
----sequence doubling under the new one.
+---Stops every sequence and releases all their voices. Live reload and
+---reset already call it, and every handle is invalid afterwards.
 function pattern.stop_all() end
 
 ---Returns the current shared step index of a playing sequence (0-based,
@@ -962,7 +961,7 @@ function neko.load() end
 ---Reads a JSON file from the project's `data/` dir and returns it
 ---as a Lua table. `path` is forward-slash-separated and relative to
 ---`data/` (e.g. `"levels/01.json"`). Bundled by `nekomata export`, so
----the same call works in dev and shipped builds. Hot-reload-aware:
+---the same call works in dev and shipped builds. Live-reload-aware:
 ---editing any file under `data/` triggers a script reload, so
 ---top-level `local levels = neko.read_json("levels.json")` picks
 ---up new bytes without F5.
@@ -993,8 +992,11 @@ function neko.to_json(t) end
 
 ---Register a custom row on the pause menu's Top view, between
 ---Continue and Settings. Up to 3 items can be registered; calls past
----the cap raise a Lua error. Items auto-clear before each `_init`
----re-run so registrations in `_init` start fresh every reset.
+---the cap raise a Lua error. Registering a label that already exists
+---replaces that row's callback and keeps its position, so calling this
+---again (for example on every live reload) never adds a duplicate.
+---Items auto-clear before each `_init` re-run so registrations in
+---`_init` start fresh every reset.
 ---
 ---The callback fires when the player picks the row. The menu closes
 ---after the callback returns; return Lua `true` to keep it open
