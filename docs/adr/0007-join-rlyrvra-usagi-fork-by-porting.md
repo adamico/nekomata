@@ -92,6 +92,8 @@ and `cli/` behind a `lib.rs`, and it is licensed under the Unlicense.
 
 ## Amendment, 2026-12-08 (LuaJIT measured)
 
+_Replaced by ADR 0012: LuaJIT comes back as an opt-in Lua VM._
+
 - **Measured.** On one machine (Ryzen AI 9 HX 370 / Radeon 890M, release
   builds, 60 Hz), the highest sprite count whose average frame time stays
   within budget is: nekomata with one `gfx.spr` per sprite (catmark) about
