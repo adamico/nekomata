@@ -20,6 +20,19 @@
 //!
 //! The Android build (`cfg(android)`) has no [`main`] at all: its entry
 //! is the C `main` in `android/entry.rs`, which raylib's glue calls.
+//!
+//! The `luajit` feature builds the same engine on LuaJIT as `nekomata-jit`
+//! (ADR 0012); `cfg(luajit)` marks the code that tells the Lua VMs apart.
+
+#[cfg(all(feature = "lua55", feature = "luajit"))]
+compile_error!(
+    "the `lua55` and `luajit` features can't be combined; build nekomata-jit with \
+     `--no-default-features --features luajit`"
+);
+#[cfg(not(any(feature = "lua55", feature = "luajit")))]
+compile_error!("pick a Lua VM: the `lua55` (default) or `luajit` feature");
+#[cfg(all(luajit, not(desktop)))]
+compile_error!("LuaJIT builds are desktop-only; web and Android run on `lua55` (ADR 0012)");
 
 #[cfg(any(android, desktop))]
 mod android;

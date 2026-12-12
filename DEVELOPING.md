@@ -111,7 +111,17 @@ pinch).
 
 `just ok` runs the changelog drift check, fmt, clippy, and tests. Run before
 any commit. The drift check needs `cargo install git-cliff` and a full clone
-(history and tags).
+(history and tags). Clippy and tests run on both Lua VM build flavors.
+
+The engine builds in two flavors, one per Lua VM (ADR 0012). The default
+builds `nekomata` on Lua 5.5. The `luajit` cargo feature builds `nekomata-jit`
+on vendored LuaJIT instead: `cargo build --no-default-features --features
+luajit`, or `just build-jit`. mlua's Lua features can't be combined, so pass
+`--no-default-features`. `just ok-jit` runs clippy and tests on that flavor
+alone, and `just install` installs both binaries. Code that has to tell the
+VMs apart gates on the `luajit` cfg alias from `build.rs`. A test that only
+holds on one VM is gated on it, with a comment saying why. LuaJIT is
+desktop-only: web and Android always build the default flavor.
 
 `just example <name>` boots an example in dev mode with live reload.
 
@@ -263,6 +273,9 @@ Linux arm64 runs live in `platforms.yml` (below). Jobs:
   runs.
 - `check`: `check.yml` on `ubuntu-22.04`. Runs fmt, clippy, tests, and a
   release build. Uploads the binary as an artifact.
+- `check-jit`: `check.yml` again with `vm: luajit`. Runs clippy, tests and a
+  release build of `nekomata-jit` on `ubuntu-22.04`. Skipped by the same
+  filter as `check`.
 - `web`: builds the emscripten wasm runtime. Uploads `nekomata.js` and
   `nekomata.wasm`.
 - `web-smoke` (check name `web smoke`): runs the [web smoke
