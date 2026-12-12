@@ -76,17 +76,22 @@ fn compile_on_lua55(bundle: &Bundle) -> Result<()> {
     let lua = mlua::Lua::new();
     let mut names: Vec<&str> = bundle.names().filter(|n| n.ends_with(".lua")).collect();
     names.sort_unstable();
+    let refuse = |e: &dyn std::fmt::Display| {
+        Error::Cli(format!(
+            "this luajit game doesn't compile on Lua 5.5, which runs it on web, \
+             macOS and Android: {e}"
+        ))
+    };
     for name in names {
-        let prepared = preprocess(bundle.get(name).unwrap_or_default());
+        // Prepared as the luajit game it is, so the dialect check runs too.
+        let prepared = preprocess(bundle.get(name).unwrap_or_default(), LuaVm::Luajit)
+            .map_err(|e| refuse(&format!("{name}:{}: {}", e.line, e.message)))?;
         if let Err(e) = lua
             .load(prepared.as_slice())
             .set_name(file_chunk_name(name))
             .into_function()
         {
-            return Err(Error::Cli(format!(
-                "this luajit game doesn't compile on Lua 5.5, which runs it on web, \
-                 macOS and Android: {e}"
-            )));
+            return Err(refuse(&e));
         }
     }
     Ok(())
@@ -157,6 +162,17 @@ mod tests {
         )]);
         let err = check(&bundle, LuaVm::Luajit).unwrap_err().to_string();
         assert!(err.contains("main.lua:5:"), "{err}");
+    }
+
+    #[test]
+    fn refuses_a_luajit_game_that_fails_the_dialect_check() {
+        let bundle = game(&[
+            ("main.lua", "function _init() end\n"),
+            ("bits.lua", "local a = 1\nlocal b = 0b101\nreturn a + b\n"),
+        ]);
+        let err = check(&bundle, LuaVm::Luajit).unwrap_err().to_string();
+        assert!(err.contains("bits.lua:2:"), "{err}");
+        assert!(err.contains("binary literal"), "{err}");
     }
 
     #[test]
