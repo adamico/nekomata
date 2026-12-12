@@ -521,6 +521,13 @@ Supported fields:
   held. Any other value is reported and the game runs landscape, but an Android
   export stops until it's fixed. Android apps always
   run full-screen, with the status and navigation bars hidden. Optional.
+- `lua_vm` (default `"lua55"`): the Lua VM the game runs on. `"luajit"` opts
+  into LuaJIT on Linux x64 and Windows x64: `nekomata run` and `nekomata dev`
+  hand the game to the `nekomata-jit` installed next to `nekomata` (same
+  arguments; live reload works as usual), and stop with an error if it's
+  missing. On every other platform (macOS, web, Android) a `luajit` game runs
+  on Lua 5.5, so it has to run unchanged on both VMs. Any other value is
+  reported and the game runs on `"lua55"`. Optional.
 
 ```lua
 function _config()
@@ -540,6 +547,7 @@ function _config()
     -- android_version_code = 2,       -- optional; default 1
     -- android_version_name = "1.1",   -- optional; default "1.0"
     -- orientation = "portrait",       -- optional; default "landscape"
+    -- lua_vm = "luajit",              -- optional; default "lua55"
   }
 end
 ```

@@ -57,6 +57,7 @@ mod frame_pacer;
 mod icon;
 mod images;
 mod input;
+mod lua_vm;
 mod modulator;
 mod msg;
 mod palette;
@@ -123,6 +124,8 @@ mod android_export;
 mod export;
 #[cfg(desktop)]
 mod init;
+#[cfg(desktop)]
+mod jit_handoff;
 #[cfg(desktop)]
 mod launcher;
 #[cfg(desktop)]
@@ -437,6 +440,10 @@ fn start_session(path_arg: &str, dev: bool, force_fullscreen: bool) -> Result<()
     }
 
     let script_path = cli::resolve_script_path(path_arg)?;
+    // A `luajit` game runs on `nekomata-jit` where the platform has it
+    // (ADR 0012). Returns only when the game runs in this process.
+    #[cfg(desktop)]
+    jit_handoff::maybe_hand_off(Path::new(&script_path))?;
     let mut vfs = FsBacked::from_script_path(Path::new(&script_path));
     if dev {
         vfs = vfs.with_case_check();
