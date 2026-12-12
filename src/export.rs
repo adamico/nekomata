@@ -514,7 +514,7 @@ fn local_runtimes_for(
         return Vec::new();
     };
     let jit_target = host.for_lua_vm(LuaVm::Luajit);
-    let has_luajit = jit_target != host;
+    let has_luajit = host.has_luajit();
     match running {
         LuaVm::Lua55 => {
             let mut out = vec![(host, exe)];
@@ -1667,10 +1667,12 @@ mod tests {
             "nekomata.exe",
             &pe_stub(b"lua55"),
         );
+        // Cached under the target's cache id (`windows-x64-luajit`), not
+        // its release asset name (`windows-x86_64-luajit`).
         cache_native_template(
             &cache,
             "9.9.9",
-            "windows-x64-luajit",
+            templates::Target::WindowsLuajit.as_str(),
             "nekomata-jit.exe",
             &pe_stub(b"luajit"),
         );
@@ -1720,7 +1722,10 @@ mod tests {
         )
         .unwrap_err()
         .to_string();
-        assert!(err.contains("windows-x86_64-luajit"), "{err}");
+        // The error names the release asset it couldn't fetch
+        // (`windows-x86_64-luajit`), not the cache id.
+        let asset = templates::Target::WindowsLuajit.platform_str("9.9.9");
+        assert!(err.contains(asset), "{err}");
         assert!(!out.exists());
     }
 

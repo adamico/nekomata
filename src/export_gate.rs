@@ -30,12 +30,7 @@ pub fn check(bundle: &Bundle, declared: LuaVm) -> Result<()> {
 /// The informational line export prints for a `target` where a game
 /// that declares `declared` runs on `lua55` instead of LuaJIT, or `None`.
 pub fn lua55_note(target: Target, declared: LuaVm) -> Option<String> {
-    // Listed rather than "everything but Linux and Windows x64", so a
-    // LuaJIT runtime target added later doesn't get the note by default.
-    let runs_on_lua55 = matches!(
-        target,
-        Target::Macos | Target::Wasm | Target::Android | Target::LinuxAarch64
-    );
+    let runs_on_lua55 = !target.has_luajit();
     (declared == LuaVm::Luajit && runs_on_lua55).then(|| {
         format!(
             "{}: this luajit game runs on lua55 there (no LuaJIT build)",

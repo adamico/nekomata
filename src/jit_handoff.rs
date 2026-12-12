@@ -14,7 +14,8 @@ use std::rc::Rc;
 
 use crate::config::declared_lua_vm;
 use crate::error::{Error, Result};
-use crate::lua_vm::{Handoff, LuaVm, handoff, platform_has_luajit};
+use crate::lua_vm::{Handoff, LuaVm, handoff};
+use crate::templates::Target;
 use crate::vfs::{FsBacked, VirtualFs};
 
 /// Hands the game at `script_path` to `nekomata-jit` if it declares
@@ -28,7 +29,7 @@ pub fn maybe_hand_off(script_path: &Path) -> Result<()> {
     }
     let vfs: Rc<dyn VirtualFs> = Rc::new(FsBacked::from_script_path(script_path));
     let declared = declared_lua_vm(&vfs);
-    let has_luajit = platform_has_luajit(std::env::consts::OS, std::env::consts::ARCH);
+    let has_luajit = Target::host().is_some_and(Target::has_luajit);
     match handoff(declared, LuaVm::RUNNING, has_luajit) {
         Handoff::Stay => Ok(()),
         Handoff::StayOnLua55 => {
