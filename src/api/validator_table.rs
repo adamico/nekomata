@@ -439,6 +439,22 @@ pub(crate) const INT_ROWS: &[Row] = &[
         tail_call: false,
         expect: Expected::Reached(&["7"]),
     },
+    // A whole-number float (every number under LuaJIT) passes like the
+    // integer it holds.
+    Row {
+        types: &["i32", "u32", "u64"],
+        args: "7.0, 7.0, 7.0",
+        tail_call: false,
+        expect: Expected::Reached(&["7.0", "7.0", "7.0"]),
+    },
+    Row {
+        types: &["u32"],
+        args: "-1.0",
+        tail_call: false,
+        expect: Expected::Raised(
+            "caller:1: bad argument #1 to 'gfx.probe' (u32 expected, got out-of-range number)",
+        ),
+    },
     Row {
         types: &["i32"],
         args: "-1.5",
@@ -633,6 +649,8 @@ fn integer_arguments_reach_rust_truncated_or_not_at_all() {
     lua.globals().set("spr", wrapped).unwrap();
     let (a, b): (i32, i32) = lua.load("return spr(1.5), spr(-1.5)").eval().unwrap();
     assert_eq!((a, b), (1, -1));
+    let (int, float): (i32, i32) = lua.load("return spr(3), spr(3.0)").eval().unwrap();
+    assert_eq!((int, float), (3, 3));
     for bad in ["1e10", "-1e10", "0/0", "math.huge", "-math.huge"] {
         let msg: String = lua
             .load(format!("local ok, e = pcall(spr, {bad}) return e"))

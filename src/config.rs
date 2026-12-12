@@ -496,6 +496,59 @@ mod tests {
         }
     }
 
+    /// Every integer `_config()` field reads a whole-number float (what
+    /// every number is under LuaJIT) exactly as it reads the integer.
+    #[test]
+    fn integer_fields_accept_whole_number_floats() {
+        let fields = |n: &str, m: &str| {
+            format!(
+                "function _config() return {{ icon = {n}, sprite_size = {m}, max_fps = {n}, \
+                 android_version_code = {n}, touch_buttons = {{ {m}, {n} }} }} end"
+            )
+        };
+        let (ints, err) = read(&fields("3", "8"));
+        assert_eq!(err, None);
+        let (floats, err) = read(&fields("3.0", "8.0"));
+        assert_eq!(err, None);
+        for (name, int, float) in [
+            ("icon", ints.icon, floats.icon),
+            (
+                "sprite_size",
+                Some(ints.sprite_size as u32),
+                Some(floats.sprite_size as u32),
+            ),
+            ("max_fps", Some(ints.max_fps), Some(floats.max_fps)),
+            (
+                "android_version_code",
+                Some(ints.android_version_code),
+                Some(floats.android_version_code),
+            ),
+            (
+                "touch_buttons",
+                Some(ints.touch_buttons),
+                Some(floats.touch_buttons),
+            ),
+        ] {
+            assert_eq!(int, float, "{name}");
+        }
+        assert_eq!(floats.icon, Some(3));
+        assert_eq!(floats.sprite_size, 8);
+        assert_eq!(floats.max_fps, 3);
+        assert_eq!(floats.android_version_code, 3);
+        assert_eq!(
+            floats.touch_buttons,
+            crate::input::action_bit(3) | crate::input::action_bit(8)
+        );
+    }
+
+    #[test]
+    fn touch_buttons_reject_a_fractional_entry() {
+        let (config, err) = read("function _config() return { touch_buttons = { 1.5, 2.0 } } end");
+        assert_eq!(config.touch_buttons, crate::input::action_bit(2));
+        let msg = err.expect("1.5 should be reported");
+        assert!(msg.contains("touch_buttons[1]"), "{msg}");
+    }
+
     #[test]
     fn max_fps_must_be_a_positive_whole_number() {
         for bad in ["0", "-30", "1.5", r#""60""#, "true"] {
