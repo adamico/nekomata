@@ -123,6 +123,8 @@ mod android_export;
 #[cfg(desktop)]
 mod export;
 #[cfg(desktop)]
+mod export_gate;
+#[cfg(desktop)]
 mod init;
 #[cfg(desktop)]
 mod jit_handoff;

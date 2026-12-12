@@ -107,6 +107,9 @@ pub fn run(
     // Failures fall back to defaults so a broken project file
     // doesn't fail the export.
     let project_config = crate::config::Config::read_for_export(&script_path);
+    // A `luajit` game runs on `lua55` on every target without LuaJIT, so
+    // it must compile there before anything ships (ADR 0012).
+    crate::export_gate::check(&bundle, project_config.lua_vm)?;
     let project_name =
         crate::project_name::ProjectName::resolve(project_config.name.as_deref(), Some(&path_hint));
     // GameId keys off the path hint (or `_config().game_id`), not the
@@ -201,6 +204,14 @@ struct Opts<'a> {
     config: &'a crate::config::Config,
     /// The project's `main.lua`, for reading `sprites.png` (Android icon).
     script_path: &'a Path,
+}
+
+/// Prints the one-line note for a `target` where this game's `luajit`
+/// runs on `lua55` instead.
+fn note_lua55(target: templates::Target, opts: &Opts) {
+    if let Some(note) = crate::export_gate::lua55_note(target, opts.config.lua_vm) {
+        crate::msg::info!("{note}");
+    }
 }
 
 /// Opens `--android-keystore` for `target`, which must be one that
@@ -313,6 +324,7 @@ fn export_one_target(
     opts: &Opts,
     out_path: &Path,
 ) -> Result<()> {
+    note_lua55(target, opts);
     if let Some(p) = opts.template_path {
         let path = Path::new(p);
         // A directory is treated as a pre-extracted template; a file goes
@@ -358,6 +370,7 @@ fn export_android(
             opts.config.android_field_errors.join("\n  ")
         )));
     }
+    note_lua55(templates::Target::Android, opts);
     // Keeps a downloaded or extracted template alive until the APK is
     // written.
     let scratch = tempfile::tempdir()
@@ -1531,5 +1544,61 @@ mod tests {
         assert!(out.join("hello-web.zip").is_file());
         assert!(out.join("hello.neko").is_file());
         assert!(!out.join("hello-android.apk").exists());
+    }
+}
+
+#[cfg(all(test, not(luajit)))]
+mod lua55_gate_tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    /// Exports, as a `.neko` bundle, a game declaring `lua_vm` whose
+    /// `_update` assigns to a `for` loop variable (line 5).
+    fn export_loop_assigning_game(lua_vm: &str, out: &Path) -> Result<()> {
+        let dir = tempdir().unwrap();
+        let script = dir.path().join("main.lua");
+        std::fs::write(
+            &script,
+            format!(
+                "function _config() return {{ lua_vm = \"{lua_vm}\" }} end\n\
+                 function _update()\n  \
+                 for i = 1, 3 do\n    \
+                 if i == 1 then\n      \
+                 i = 2\n    \
+                 end\n  \
+                 end\n\
+                 end\n"
+            ),
+        )
+        .unwrap();
+        run(
+            script.to_str().unwrap(),
+            Some(out.to_str().unwrap()),
+            ExportTarget::Bundle,
+            None,
+            None,
+            false,
+            None,
+            None,
+        )
+    }
+
+    #[test]
+    fn refuses_a_luajit_game_that_assigns_to_a_for_loop_variable() {
+        let out_dir = tempdir().unwrap();
+        let out = out_dir.path().join("game.neko");
+        let err = export_loop_assigning_game("luajit", &out)
+            .expect_err("the export should be refused")
+            .to_string();
+        assert!(err.contains("main.lua:5:"), "{err}");
+        assert!(!out.exists(), "nothing ships from a refused export");
+    }
+
+    #[test]
+    fn exports_the_same_game_declared_lua55() {
+        let out_dir = tempdir().unwrap();
+        let out = out_dir.path().join("game.neko");
+        export_loop_assigning_game("lua55", &out).unwrap();
+        assert!(out.is_file());
     }
 }
