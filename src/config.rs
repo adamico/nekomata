@@ -20,6 +20,8 @@
 
 use mlua::prelude::*;
 
+pub use crate::lua_vm::LuaVm;
+
 /// Game render dimensions in pixels. Travels as a unit through every
 /// pipeline step (window sizing, RT creation, view transform, capture,
 /// pause-menu layout) so call sites can't accidentally swap the two
@@ -129,6 +131,10 @@ pub struct Config {
     /// defaults (the messages are logged); an Android export refuses to
     /// ship them.
     pub android_field_errors: Vec<String>,
+    /// The **Lua VM** the game declares, from `_config().lua_vm`.
+    /// Defaults to `lua55`. An unknown value is reported and keeps the
+    /// default. See ADR 0012.
+    pub lua_vm: LuaVm,
 }
 
 /// The screen orientation a game runs in on a phone, from
@@ -179,6 +185,7 @@ impl Default for Config {
             android_version_name: "1.0".into(),
             orientation: Orientation::Landscape,
             android_field_errors: Vec::new(),
+            lua_vm: LuaVm::Lua55,
         }
     }
 }
@@ -244,6 +251,9 @@ impl Config {
                     config.max_fps = fps;
                 }
                 read_android_fields(&tbl, &mut config, error_sink.as_deref_mut());
+                if let Some(vm) = lua_vm(&tbl, error_sink.as_deref_mut()) {
+                    config.lua_vm = vm;
+                }
             }
             Err(e) => {
                 let msg = format!("_config: {}", e);
@@ -362,6 +372,31 @@ fn max_fps(tbl: &LuaTable, error_sink: Option<&mut Option<String>>) -> Option<u3
             None
         }
     }
+}
+
+/// Reads `_config().lua_vm`. `None` (keep the default) when the field is
+/// missing; a value that names no **Lua VM** is logged, recorded in
+/// `error_sink`, and also reads as `None`.
+fn lua_vm(tbl: &LuaTable, error_sink: Option<&mut Option<String>>) -> Option<LuaVm> {
+    let value = tbl.get::<LuaValue>("lua_vm").unwrap_or(LuaValue::Nil);
+    if value.is_nil() {
+        return None;
+    }
+    let vm = match &value {
+        LuaValue::String(s) => LuaVm::from_name(&s.to_string_lossy()),
+        _ => None,
+    };
+    if vm.is_none() {
+        let msg = format!(
+            "_config: lua_vm must be \"lua55\" or \"luajit\", got {}",
+            describe(&value)
+        );
+        crate::msg::err!("{}", msg);
+        if let Some(sink) = error_sink {
+            *sink = Some(msg);
+        }
+    }
+    vm
 }
 
 /// Reads the Android app identity and display fields into `config`. A
@@ -489,6 +524,59 @@ mod tests {
         )
         .unwrap();
         assert_eq!(Config::read_for_export(&script).max_fps, 30);
+    }
+
+    #[test]
+    fn lua_vm_defaults_to_lua55() {
+        let (config, err) = read("function _config() return {} end");
+        assert_eq!(config.lua_vm, LuaVm::Lua55);
+        assert_eq!(err, None);
+    }
+
+    #[test]
+    fn lua_vm_reads_each_value() {
+        for (name, want) in [("lua55", LuaVm::Lua55), ("luajit", LuaVm::Luajit)] {
+            let (config, err) = read(&format!(
+                r#"function _config() return {{ lua_vm = "{name}" }} end"#
+            ));
+            assert_eq!(config.lua_vm, want, "{name}");
+            assert_eq!(err, None, "{name}");
+        }
+    }
+
+    #[test]
+    fn lua_vm_rejects_an_unknown_value_naming_the_allowed_ones() {
+        for bad in [r#""LuaJIT""#, r#""lua54""#, "true", "5.5"] {
+            let (config, err) = read(&format!(
+                "function _config() return {{ lua_vm = {bad} }} end"
+            ));
+            assert_eq!(config.lua_vm, LuaVm::Lua55, "{bad} keeps the default");
+            let msg = err.unwrap_or_else(|| panic!("lua_vm = {bad} reported no error"));
+            assert!(msg.contains("lua_vm"), "{msg}");
+            assert!(msg.contains(r#""lua55" or "luajit""#), "{msg}");
+        }
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn read_for_export_reads_lua_vm() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let script = dir.path().join("main.lua");
+        std::fs::write(
+            &script,
+            "function _config() return { lua_vm = \"luajit\" } end\n",
+        )
+        .unwrap();
+        assert_eq!(Config::read_for_export(&script).lua_vm, LuaVm::Luajit);
+    }
+
+    /// `just example luajit` loads on whichever VM this build links and
+    /// declares `luajit`, so `nekomata` hands it off.
+    #[cfg(desktop)]
+    #[test]
+    fn the_luajit_example_declares_luajit() {
+        let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/luajit.lua");
+        assert_eq!(Config::read_for_export(&script).lua_vm, LuaVm::Luajit);
     }
 
     #[test]

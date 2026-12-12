@@ -229,8 +229,8 @@ install:
     cp target/release/nekomata target/release/nekomata-jit ~/.local/bin/
     @echo "[nekomata] installed nekomata and nekomata-jit to ~/.local/bin/"
 
-# Run a specific example in dev mode (live-reload on). Works for flat files (`just example hello_nekomata`) and directory examples `just example spr` -> examples/spr/main.lua.
-example name:
+# Run a specific example in dev mode (live-reload on). Works for flat files (`just example hello_nekomata`) and directory examples `just example spr` -> examples/spr/main.lua. Builds nekomata-jit too, so a `lua_vm = "luajit"` example (`just example luajit`) can hand off to it.
+example name: build-jit
     cargo run -- dev examples/{{ name }}
 
 examples:
@@ -273,4 +273,5 @@ examples:
     just example to_json
     just example catmark
     just example pixel_perfect
+    just example luajit
     NEKOMATA_VERBOSE=1 just example diagnostics
