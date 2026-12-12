@@ -1,6 +1,6 @@
 //! The `nekomata` -> `nekomata-jit` hand-off for `run` and `dev` (ADR 0012).
 //!
-//! A source project that declares `lua_vm = "luajit"` is handed to the
+//! A source project or `.neko` bundle that declares `lua_vm = "luajit"` is handed to the
 //! `nekomata-jit` installed next to this executable, with the same
 //! arguments, on platforms that have LuaJIT. `nekomata-jit` runs the whole
 //! session, live reload included. Elsewhere the game runs here on `lua55`.
@@ -16,19 +16,18 @@ use crate::config::declared_lua_vm;
 use crate::error::{Error, Result};
 use crate::lua_vm::{Handoff, LuaVm, handoff};
 use crate::templates::Target;
-use crate::vfs::{FsBacked, VirtualFs};
+use crate::vfs::VirtualFs;
 
-/// Hands the game at `script_path` to `nekomata-jit` if it declares
+/// Hands `game` (a source project or a `.neko` bundle) to `nekomata-jit` if it declares
 /// `luajit` and this platform has LuaJIT; otherwise returns so the caller
 /// runs it here. The declared VM is [`declared_lua_vm`]'s decision, so a
 /// `luajit` game whose `main.lua` doesn't compile on Lua 5.5 still hands
 /// off. `nekomata-jit` never hands off, so it doesn't read it here.
-pub fn maybe_hand_off(script_path: &Path) -> Result<()> {
+pub fn maybe_hand_off(game: &Rc<dyn VirtualFs>) -> Result<()> {
     if LuaVm::RUNNING == LuaVm::Luajit {
         return Ok(());
     }
-    let vfs: Rc<dyn VirtualFs> = Rc::new(FsBacked::from_script_path(script_path));
-    let declared = declared_lua_vm(&vfs);
+    let declared = declared_lua_vm(game);
     let has_luajit = Target::host().is_some_and(Target::has_luajit);
     match handoff(declared, LuaVm::RUNNING, has_luajit) {
         Handoff::Stay => Ok(()),
