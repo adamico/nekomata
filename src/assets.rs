@@ -12,6 +12,14 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
+/// Lua chunk name for a file path. The `@` prefix makes Lua treat the
+/// name as a file: errors read `path:line:` and, when the path is longer
+/// than Lua's chunk-id limit, keep its tail (`...game/player.lua:1:`)
+/// instead of cutting the file name off as `[string "/long/pre..."]`.
+pub fn file_chunk_name(path: &str) -> String {
+    format!("@{path}")
+}
+
 /// Per-sfx voice pool size. Overflow steals round-robin.
 const SFX_VOICES_PER_SOUND: usize = 8;
 
@@ -23,7 +31,9 @@ pub fn load_script(lua: &Lua, vfs: &dyn VirtualFs) -> LuaResult<()> {
         .read_script()
         .ok_or_else(|| LuaError::RuntimeError("script not found".to_string()))?;
     let prepared = preprocess(&bytes);
-    lua.load(&prepared).set_name(vfs.script_name()).exec()
+    lua.load(&prepared)
+        .set_name(file_chunk_name(&vfs.script_name()))
+        .exec()
 }
 
 /// Compiles, without running, every `.lua` file changed since `since`
@@ -38,7 +48,7 @@ pub fn compile_changed_lua(
     for source in vfs.lua_files_changed_since(since) {
         let prepared = preprocess(&source.bytes);
         lua.load(prepared.as_slice())
-            .set_name(source.chunk_name)
+            .set_name(file_chunk_name(&source.chunk_name))
             .into_function()?;
     }
     Ok(())
@@ -92,7 +102,7 @@ pub fn install_require(lua: &Lua, vfs: Rc<dyn VirtualFs>) -> LuaResult<()> {
                     let prepared = preprocess(&bytes);
                     let loader: LuaFunction = match lua
                         .load(prepared.as_slice())
-                        .set_name(chunk_name.as_str())
+                        .set_name(file_chunk_name(&chunk_name))
                         .into_function()
                     {
                         Ok(f) => f,
@@ -1170,6 +1180,26 @@ mod tests {
         let vfs = FsBacked::from_script_path(&path);
         let err = load_script(&lua, &vfs).unwrap_err().to_string();
         assert!(err.contains(":3: boom"), "{err}");
+    }
+
+    #[test]
+    fn errors_in_a_deeply_nested_game_still_name_the_file() {
+        // Lua cuts long chunk names to ~60 bytes. A game under a long
+        // path (macOS/Windows temp dirs, deep project folders) must still
+        // report which file failed, for the main script and for modules.
+        let lua = Lua::new();
+        let dir = TempDir::new().unwrap();
+        let root = dir.path().join("a_rather_long_folder_name/another_long_folder_name");
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("main.lua"), "x = 1\nerror('boom')\n").unwrap();
+        fs::write(root.join("player.lua"), "return { hp = = 5 }").unwrap();
+        let vfs: Rc<dyn VirtualFs> = Rc::new(FsBacked::from_script_path(&root.join("main.lua")));
+        install_require(&lua, vfs.clone()).unwrap();
+
+        let err = load_script(&lua, vfs.as_ref()).unwrap_err().to_string();
+        assert!(err.contains("main.lua:2: boom"), "{err}");
+        let err = lua.load("require('player')").exec().unwrap_err().to_string();
+        assert!(err.contains("player.lua:1:"), "{err}");
     }
 
     #[test]
