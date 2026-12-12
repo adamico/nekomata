@@ -586,10 +586,12 @@ that works on your desktop then also works on web, macOS and Android:
   VMs: `bit.tobit`, `tohex`, `bnot`, `band`, `bor`, `bxor`, `lshift`,
   `rshift`, `arshift`, `rol`, `ror` and `bswap`. Every operation works on 32-bit
   integers and returns a signed 32-bit result, so
-  `bit.lshift(1, 31) == -2147483648` on both.
+  `bit.lshift(1, 31) == -2147483648` on both. `require("bit")` returns it too.
 - `table.unpack` is available. Use it instead of `unpack`.
 - `unpack`, `setfenv`, `jit` and `ffi` are gone, and `require("ffi")` fails.
-  They exist on only one of the two VMs. There's no FFI.
+  They exist on only one of the two VMs. There's no FFI. LuaJIT's extension
+  modules `table.new`, `table.clear` and `string.buffer` can't be required
+  either.
 
 Stick to the language both VMs share: Lua 5.1 syntax plus `goto`. Lua 5.5 has
 integer division (`//`), the bitwise operators (`&`, `|`, `~`, `<<`, `>>`) and
