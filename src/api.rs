@@ -138,10 +138,18 @@ fn validator_source(types: &[&str]) -> String {
         };
         let ty = format!("type({a})");
         let (wrong_type, got) = match int_range(base) {
-            // `not (lo <= a <= hi)` also rejects NaN, whose comparisons
+            // `not (lo <= a < hi + 1)` also rejects NaN, whose comparisons
             // are all false. Lua compares integers and floats exactly.
+            // The upper bound is the float just past `hi`: `i64::MAX`
+            // has no double, so `a <= hi` would let 2^63 through on
+            // LuaJIT, where the literal parses as a double. `hi as f64`
+            // already rounds `i64::MAX` up to 2^63; smaller bounds are
+            // exact, so the `+ 1.0` steps past them.
             Some((lo, hi)) => (
-                format!("not ({ty} == \"number\" and {a} >= {lo} and {a} <= {hi})"),
+                format!(
+                    "not ({ty} == \"number\" and {a} >= {lo} and {a} < {:?})",
+                    hi as f64 + 1.0
+                ),
                 format!("({ty} == \"number\" and \"out-of-range number\" or {ty})"),
             ),
             None => (format!("{ty} ~= {}", lua_lit(base)), ty),
@@ -614,6 +622,16 @@ mod tests {
         let sink = lines.clone();
         install_print(lua, move |line| sink.borrow_mut().push(line.to_owned())).unwrap();
         lines
+    }
+
+    #[test]
+    fn the_build_flavor_picks_the_lua_vm() {
+        let lua = Lua::new();
+        let version: String = lua.globals().get("_VERSION").unwrap();
+        let expected = if cfg!(luajit) { "Lua 5.1" } else { "Lua 5.5" };
+        assert_eq!(version, expected);
+        let has_jit = !lua.globals().get::<LuaValue>("jit").unwrap().is_nil();
+        assert_eq!(has_jit, cfg!(luajit));
     }
 
     #[test]
@@ -1767,8 +1785,10 @@ mod tests {
         // logging and third-party debuggers. Lock that in.
         let lua = unsafe { Lua::unsafe_new() };
         setup_api(&lua, false).unwrap();
+        // Not `return debug.getinfo(...)`: LuaJIT runs that as a tail
+        // call, which drops the chunk's frame from level 1.
         let info: LuaTable = lua
-            .load("return debug.getinfo(1, 'l')")
+            .load("local info = debug.getinfo(1, 'l'); return info")
             .eval()
             .expect("debug.getinfo should be callable");
         assert!(info.get::<i64>("currentline").is_ok());

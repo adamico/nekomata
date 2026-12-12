@@ -4189,6 +4189,9 @@ mod tests {
         );
     }
 
+    // LuaJIT's JIT sinks the loop's table allocations, so there is no
+    // collector work for the params to change and the timing is noise.
+    #[cfg(not(luajit))]
     #[test]
     fn gc_params_are_meaningfully_faster_than_zero_zero_zero() {
         // Behavioral check that complements `gc_constants_never_encode_to_zero`:
@@ -5126,6 +5129,22 @@ mod tests {
             .eval()
             .unwrap();
         assert!(has_state, "_init should set up State");
+    }
+
+    /// catmark is the benchmark run on both Lua VMs (ADR 0012), so it has
+    /// to load, init and step on whichever one this build links.
+    #[test]
+    fn catmark_builds_and_steps_frames_on_this_lua_vm() {
+        let main = std::fs::read_to_string("examples/catmark.lua").unwrap();
+        let vfs = project(&[("main.lua", &main)]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        let count: i64 = game
+            .lua
+            .load("for _ = 1, 10 do _update(1/60) end return State.count")
+            .eval()
+            .unwrap();
+        assert!(count > 0, "_init spawns the first batch of cats");
     }
 
     #[test]

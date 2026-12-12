@@ -44,6 +44,10 @@ pub fn compile_changed_lua(
     Ok(())
 }
 
+/// The `package` field holding `require`'s searchers: `searchers` since
+/// Lua 5.2, `loaders` on LuaJIT (Lua 5.1).
+const SEARCHERS: &str = if cfg!(luajit) { "loaders" } else { "searchers" };
+
 /// Replaces `package.searchers` with `[preload, vfs]`. Stock Lua ships
 /// four searchers — preload, the Lua loader (uses `package.path`), the C
 /// loader, and an all-in-one — and we want only the first. Keeping the
@@ -57,8 +61,9 @@ pub fn compile_changed_lua(
 /// is preserved; only the script is re-exec'd).
 pub fn install_require(lua: &Lua, vfs: Rc<dyn VirtualFs>) -> LuaResult<()> {
     let package: LuaTable = lua.globals().get("package")?;
-    let stock_searchers: LuaTable = package.get("searchers")?;
-    // searchers[1] is the preload searcher in every Lua 5.2+ build.
+    let stock_searchers: LuaTable = package.get(SEARCHERS)?;
+    // searchers[1] is the preload searcher in every Lua 5.2+ build, and
+    // loaders[1] in LuaJIT.
     let preload_searcher: LuaValue = stock_searchers.get(1)?;
 
     let vfs_for_searcher = vfs.clone();
@@ -119,7 +124,7 @@ pub fn install_require(lua: &Lua, vfs: Rc<dyn VirtualFs>) -> LuaResult<()> {
     let new_searchers = lua.create_table()?;
     new_searchers.raw_push(preload_searcher)?;
     new_searchers.raw_push(searcher)?;
-    package.set("searchers", new_searchers)?;
+    package.set(SEARCHERS, new_searchers)?;
 
     Ok(())
 }
@@ -1241,6 +1246,10 @@ mod tests {
 
     /// Every `.lua` in `examples/` (including `<subdir>/main.lua`) must at
     /// least parse. Catches broken examples before `just example X` does.
+    // The examples are `lua55` games and use Lua 5.5 syntax (`//`,
+    // bitwise operators) that LuaJIT rejects. `nekomata-jit` only runs
+    // games that opt into `luajit` (ADR 0012).
+    #[cfg(not(luajit))]
     #[test]
     fn every_example_script_parses() {
         let lua = Lua::new();
@@ -1260,6 +1269,13 @@ mod tests {
                 parse_ok(&lua, &path);
             }
         }
+    }
+
+    // catmark is the benchmark run on both VMs (ADR 0012), so it stays
+    // in the syntax LuaJIT and Lua 5.5 share.
+    #[test]
+    fn catmark_parses_on_this_lua_vm() {
+        parse_ok(&Lua::new(), std::path::Path::new("examples/catmark.lua"));
     }
 
     fn parse_ok(lua: &Lua, path: &std::path::Path) {

@@ -440,12 +440,17 @@ pub(crate) const INT_ROWS: &[Row] = &[
         expect: Expected::Reached(&["7"]),
     },
     // A whole-number float (every number under LuaJIT) passes like the
-    // integer it holds.
+    // integer it holds. The probe echoes the argument through `tostring`,
+    // which writes a whole-number float as `7` on LuaJIT.
     Row {
         types: &["i32", "u32", "u64"],
         args: "7.0, 7.0, 7.0",
         tail_call: false,
-        expect: Expected::Reached(&["7.0", "7.0", "7.0"]),
+        expect: Expected::Reached(if cfg!(luajit) {
+            &["7", "7", "7"]
+        } else {
+            &["7.0", "7.0", "7.0"]
+        }),
     },
     Row {
         types: &["u32"],
@@ -466,7 +471,12 @@ pub(crate) const INT_ROWS: &[Row] = &[
         types: &["i32"],
         args: "-2^31, 2^31 - 1",
         tail_call: false,
-        expect: Expected::Reached(&["-2147483648.0", "2147483647.0"]),
+        // `^` gives a float; LuaJIT writes whole-number floats without `.0`.
+        expect: Expected::Reached(if cfg!(luajit) {
+            &["-2147483648", "2147483647"]
+        } else {
+            &["-2147483648.0", "2147483647.0"]
+        }),
     },
     Row {
         types: &["i32"],
@@ -508,9 +518,19 @@ pub(crate) const INT_ROWS: &[Row] = &[
     },
     Row {
         types: &["u64"],
-        args: "math.maxinteger",
+        // LuaJIT has no `math.maxinteger` (numbers are doubles), so it
+        // checks the largest whole number a double holds exactly instead.
+        args: if cfg!(luajit) {
+            "2^53"
+        } else {
+            "math.maxinteger"
+        },
         tail_call: false,
-        expect: Expected::Reached(&["9223372036854775807"]),
+        expect: Expected::Reached(if cfg!(luajit) {
+            &["9007199254740992"]
+        } else {
+            &["9223372036854775807"]
+        }),
     },
     Row {
         types: &["u64"],
