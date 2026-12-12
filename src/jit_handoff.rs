@@ -43,7 +43,7 @@ pub fn maybe_hand_off(script_path: &Path) -> Result<()> {
 }
 
 /// The `nekomata-jit` next to `exe`, or an error naming where it looked.
-fn find_nekomata_jit(exe: &Path) -> Result<PathBuf> {
+pub(crate) fn find_nekomata_jit(exe: &Path) -> Result<PathBuf> {
     let dir = exe.parent().unwrap_or(Path::new("."));
     let jit = dir.join(format!("nekomata-jit{}", std::env::consts::EXE_SUFFIX));
     if jit.is_file() {

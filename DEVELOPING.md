@@ -396,6 +396,8 @@ prereleases following semver convention.
 | `nekomata-<ver>-macos.tar.gz` | macOS universal (Apple Silicon + Intel) |
 | `nekomata-<ver>-macos-aarch64.tar.gz` | Alias of the universal binary; kept so `nekomata update` from <= v1.2.x arm Macs still resolves |
 | `nekomata-<ver>-windows-x86_64.zip`   | Windows 10+                                          |
+| `nekomata-<ver>-linux-x86_64-luajit.tar.gz` | `nekomata-jit` (LuaJIT) for Linux x86_64: the template a `lua_vm = "luajit"` game exports onto |
+| `nekomata-<ver>-windows-x86_64-luajit.zip`  | `nekomata-jit.exe` (LuaJIT) for Windows 10+, likewise |
 | `nekomata-<ver>-wasm.tar.gz`          | Web runtime (`nekomata.js` + `nekomata.wasm` + shell.html) |
 | `nekomata-<ver>-android.tar.gz`       | Android runtime: `lib/<abi>/libnekomata.so` (arm64-v8a, x86_64) + `framework/android.jar` (API 34) |
 | `nekomata-<ver>-android-demo.apk`     | `hello_nekomata` exported from that template; what the emulator smoke test installs |
@@ -410,6 +412,15 @@ the URL convention `${NEKOMATA_TEMPLATE_BASE}/v<ver>/<file>`. The lookup is
 keyed by version: for releases before v1.3.0, `--target macos` resolves to
 `macos-aarch64` (the only macOS asset back then); from v1.3.0 it resolves to the
 universal `macos` asset.
+
+A game's declared Lua VM picks the flavor (ADR 0012): `--target linux` and
+`--target windows` export a `luajit` game onto the `*-luajit` asset (cached as
+`linux-x64-luajit` / `windows-x64-luajit`), and a `lua55` game never fetches
+it. A `luajit` game exported to any other target uses that target's usual
+(`lua55`) asset. On Linux x64 and Windows x64, `nekomata` fuses onto the
+`nekomata-jit` installed next to it instead of downloading, as it does with
+itself for a `lua55` game; `--template-path <dir>` holding `nekomata-jit`
+overrides either.
 
 The Android jobs: `build-android` builds and audits both ABIs
 (`scripts/build_android.sh`), packages the template
