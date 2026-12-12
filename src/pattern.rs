@@ -842,7 +842,7 @@ mod tests {
         use mlua::prelude::*;
 
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
 
         let util_src = include_str!("../runtime/util.lua");
         let util_table: LuaTable = lua.load(util_src).set_name("util.lua").eval().unwrap();

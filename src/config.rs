@@ -10,8 +10,11 @@
 //!   Lua VM. Errors flow into `last_error` for the on-screen overlay.
 //! - **Export:** `Config::read_for_export` spins up a throwaway VM,
 //!   loads `main.lua`, calls `_config()`, and reads the same fields.
-//!   Failures are silent so the export path can keep going with
-//!   defaults rather than abort over a broken `_config()`.
+//!   Failures fall back to defaults so the export path can keep going
+//!   rather than abort over a broken `_config()`.
+//!
+//! [`declared_lua_vm`] is the one place that decides a project's **Lua
+//! VM**; both paths and the `nekomata-jit` hand-off go through it.
 //!
 //! Centralizing here keeps the spin-up-a-VM-just-to-read-one-field
 //! sprawl from creeping into `game_id`, `icon`, `macos_app`, etc.
@@ -19,6 +22,8 @@
 //! struct down to every consumer.
 
 use mlua::prelude::*;
+
+use crate::lua_vm::LuaVm;
 
 /// Game render dimensions in pixels. Travels as a unit through every
 /// pipeline step (window sizing, RT creation, view transform, capture,
@@ -129,6 +134,10 @@ pub struct Config {
     /// defaults (the messages are logged); an Android export refuses to
     /// ship them.
     pub android_field_errors: Vec<String>,
+    /// The **Lua VM** the game declares, from `_config().lua_vm`.
+    /// Defaults to `lua55`. An unknown value is reported and keeps the
+    /// default. See ADR 0012.
+    pub lua_vm: LuaVm,
 }
 
 /// The screen orientation a game runs in on a phone, from
@@ -179,6 +188,7 @@ impl Default for Config {
             android_version_name: "1.0".into(),
             orientation: Orientation::Landscape,
             android_field_errors: Vec::new(),
+            lua_vm: LuaVm::Lua55,
         }
     }
 }
@@ -191,104 +201,195 @@ impl Config {
     /// default for that field, matching the runtime overlay's
     /// "broken config doesn't tear the session down" stance.
     pub fn read_from_lua(lua: &Lua, mut error_sink: Option<&mut Option<String>>) -> Self {
-        let mut config = Self::default();
-        let Ok(config_fn) = lua.globals().get::<LuaFunction>("_config") else {
-            return config;
-        };
-        match config_fn.call::<LuaTable>(()) {
-            Ok(tbl) => {
-                // Use `Option<T>` so missing fields stay None (and the
-                // Default value sticks). Reading a bool field directly
-                // would coerce a missing/nil value to `false`, silently
-                // overriding the default.
-                if let Ok(Some(t)) = tbl.get::<Option<String>>("name") {
-                    config.name = Some(t);
-                }
-                if let Ok(Some(t)) = tbl.get::<Option<bool>>("pixel_perfect") {
-                    config.pixel_perfect = t;
-                }
-                if let Ok(Some(t)) = tbl.get::<Option<String>>("game_id") {
-                    config.game_id = Some(t);
-                }
-                if let Ok(Some(n)) = tbl.get::<Option<u32>>("icon") {
-                    config.icon = Some(n);
-                }
-                if let Ok(Some(w)) = tbl.get::<Option<f32>>("game_width")
-                    && w >= 1.0
-                {
-                    config.resolution.w = w;
-                }
-                if let Ok(Some(h)) = tbl.get::<Option<f32>>("game_height")
-                    && h >= 1.0
-                {
-                    config.resolution.h = h;
-                }
-                if let Ok(Some(s)) = tbl.get::<Option<i32>>("sprite_size")
-                    && s >= 1
-                {
-                    config.sprite_size = s;
-                }
-                if let Ok(Some(b)) = tbl.get::<Option<bool>>("pause_menu") {
-                    config.pause_menu = b;
-                }
-                if let Some(b) = strict_bool(&tbl, "initial_fullscreen", error_sink.as_deref_mut())
-                {
-                    config.initial_fullscreen = b;
-                }
-                if let Some(b) = strict_bool(&tbl, "pause_on_focus_lost", error_sink.as_deref_mut())
-                {
-                    config.pause_on_focus_lost = b;
-                }
-                config.touch_buttons = touch_buttons(&tbl, error_sink.as_deref_mut());
-                if let Some(fps) = max_fps(&tbl, error_sink.as_deref_mut()) {
-                    config.max_fps = fps;
-                }
-                read_android_fields(&tbl, &mut config, error_sink.as_deref_mut());
-            }
+        match Self::try_read_from_lua(lua, error_sink.as_deref_mut()) {
+            Ok(config) => config,
             Err(e) => {
                 let msg = format!("_config: {}", e);
                 crate::msg::err!("{}", msg);
                 if let Some(sink) = error_sink {
                     *sink = Some(msg);
                 }
+                Self::default()
             }
         }
-        config
+    }
+
+    /// [`Self::read_from_lua`], but a `_config()` that raises or returns
+    /// a non-table is the `Err` rather than defaults.
+    fn try_read_from_lua(
+        lua: &Lua,
+        mut error_sink: Option<&mut Option<String>>,
+    ) -> LuaResult<Self> {
+        let mut config = Self::default();
+        let Ok(config_fn) = lua.globals().get::<LuaFunction>("_config") else {
+            return Ok(config);
+        };
+        let tbl = config_fn.call::<LuaTable>(())?;
+        // Use `Option<T>` so missing fields stay None (and the
+        // Default value sticks). Reading a bool field directly
+        // would coerce a missing/nil value to `false`, silently
+        // overriding the default.
+        if let Ok(Some(t)) = tbl.get::<Option<String>>("name") {
+            config.name = Some(t);
+        }
+        if let Ok(Some(t)) = tbl.get::<Option<bool>>("pixel_perfect") {
+            config.pixel_perfect = t;
+        }
+        if let Ok(Some(t)) = tbl.get::<Option<String>>("game_id") {
+            config.game_id = Some(t);
+        }
+        if let Ok(Some(n)) = tbl.get::<Option<u32>>("icon") {
+            config.icon = Some(n);
+        }
+        if let Ok(Some(w)) = tbl.get::<Option<f32>>("game_width")
+            && w >= 1.0
+        {
+            config.resolution.w = w;
+        }
+        if let Ok(Some(h)) = tbl.get::<Option<f32>>("game_height")
+            && h >= 1.0
+        {
+            config.resolution.h = h;
+        }
+        if let Ok(Some(s)) = tbl.get::<Option<i32>>("sprite_size")
+            && s >= 1
+        {
+            config.sprite_size = s;
+        }
+        if let Ok(Some(b)) = tbl.get::<Option<bool>>("pause_menu") {
+            config.pause_menu = b;
+        }
+        if let Some(b) = strict_bool(&tbl, "initial_fullscreen", error_sink.as_deref_mut()) {
+            config.initial_fullscreen = b;
+        }
+        if let Some(b) = strict_bool(&tbl, "pause_on_focus_lost", error_sink.as_deref_mut()) {
+            config.pause_on_focus_lost = b;
+        }
+        config.touch_buttons = touch_buttons(&tbl, error_sink.as_deref_mut());
+        if let Some(fps) = max_fps(&tbl, error_sink.as_deref_mut()) {
+            config.max_fps = fps;
+        }
+        read_android_fields(&tbl, &mut config, error_sink.as_deref_mut());
+        if let Some(vm) = lua_vm(&tbl, error_sink) {
+            config.lua_vm = vm;
+        }
+        Ok(config)
     }
 
     /// Reads the project's config off-thread of any running session,
     /// for export-time consumers (`game_id::resolve_for_export`,
-    /// `icon::resolve_icns_for_export`, future bundle metadata).
-    /// Spins up a throwaway Lua VM, runs `main.lua`, and pulls the
-    /// `_config()` table. Any failure (script load error,
-    /// `_config()` raising, etc.) returns `Self::default()` so the
-    /// export keeps moving rather than aborting over a broken
-    /// project file.
+    /// `icon::resolve_icns_for_export`, the export gate and template
+    /// choice). Runs `main.lua` in a quiet throwaway VM
+    /// ([`throwaway_vm`]) and pulls the `_config()` table. Any failure
+    /// (script load error, `_config()` raising, etc.) returns defaults so
+    /// the export keeps moving rather than aborting over a broken project
+    /// file; `lua_vm` is still decided as [`declared_lua_vm`] decides it.
     #[cfg(desktop)]
     pub fn read_for_export(script_path: &std::path::Path) -> Self {
-        use crate::api::{register_data_api, setup_api};
-        use crate::assets::{install_require, load_script};
         use crate::vfs::{FsBacked, VirtualFs};
         use std::rc::Rc;
 
         let vfs: Rc<dyn VirtualFs> = Rc::new(FsBacked::from_script_path(script_path));
-        // Match the runtime: unsafe_new so user `_config()` code can use
-        // `debug.*` without crashing the export step. See session.rs.
-        let lua = unsafe { Lua::unsafe_new() };
-        if setup_api(&lua, false).is_err() {
-            return Self::default();
+        let read =
+            throwaway_vm(&vfs)
+                .ok()
+                .and_then(|lua| match Self::try_read_from_lua(&lua, None) {
+                    Ok(config) => Some(config),
+                    Err(e) => {
+                        crate::msg::err!("_config: {e}");
+                        None
+                    }
+                });
+        let src = vfs.read_script().unwrap_or_default();
+        let lua_vm = lua_vm_from(&src, read.as_ref());
+        Self {
+            lua_vm,
+            ..read.unwrap_or_default()
         }
-        if install_require(&lua, vfs.clone()).is_err() {
-            return Self::default();
-        }
-        if register_data_api(&lua, vfs.clone()).is_err() {
-            return Self::default();
-        }
-        if load_script(&lua, vfs.as_ref()).is_err() {
-            return Self::default();
-        }
-        Self::read_from_lua(&lua, None)
     }
+}
+
+/// The **Lua VM** the project in `vfs` declares: the one place that
+/// decides it (ADR 0012), for the `nekomata-jit` hand-off, the session's
+/// environment, and (through [`Config::read_for_export`]) the export gate
+/// and template choice. Read before the session creates its VM, so the
+/// environment matches it from the script's first line
+/// ([`crate::portable_stdlib`]).
+///
+/// A `main.lua` that never names `lua_vm` (outside `--` comments) is
+/// `lua55` without running anything, so a `lua55` game's `main.lua` runs
+/// once at startup, as it always has. Otherwise `main.lua` runs in a
+/// quiet throwaway VM ([`throwaway_vm`]) and `_config().lua_vm` decides.
+/// When that read fails (LuaJIT-only syntax doesn't compile on Lua 5.5,
+/// or `_config()` raises), a `lua_vm = "luajit"` line in the source
+/// decides instead, so the game still reaches LuaJIT and the dialect
+/// check that explains its error.
+pub fn declared_lua_vm(vfs: &std::rc::Rc<dyn crate::vfs::VirtualFs>) -> LuaVm {
+    let Some(src) = vfs.read_script() else {
+        return LuaVm::Lua55;
+    };
+    if !names_lua_vm(&src) {
+        return LuaVm::Lua55;
+    }
+    let read = throwaway_vm(vfs)
+        .ok()
+        .and_then(|lua| Config::try_read_from_lua(&lua, None).ok());
+    lua_vm_from(&src, read.as_ref())
+}
+
+/// The decision behind [`declared_lua_vm`], given `main.lua`'s source and
+/// its `_config()` read (`None` when that failed).
+fn lua_vm_from(src: &[u8], read: Option<&Config>) -> LuaVm {
+    match read {
+        _ if !names_lua_vm(src) => LuaVm::Lua55,
+        Some(config) => config.lua_vm,
+        None if declares_luajit(src) => LuaVm::Luajit,
+        None => LuaVm::Lua55,
+    }
+}
+
+/// The code of each line of `src`, without its `--` comment and
+/// whitespace.
+fn code_lines(src: &[u8]) -> impl Iterator<Item = String> {
+    String::from_utf8_lossy(src)
+        .lines()
+        .map(|line| {
+            let code = line.split("--").next().unwrap_or_default();
+            code.chars().filter(|c| !c.is_whitespace()).collect()
+        })
+        .collect::<Vec<String>>()
+        .into_iter()
+}
+
+/// Whether `src` mentions `lua_vm` outside a `--` comment.
+fn names_lua_vm(src: &[u8]) -> bool {
+    code_lines(src).any(|code| code.contains("lua_vm"))
+}
+
+/// Whether `src` has a line, outside a `--` comment, that sets
+/// `lua_vm = "luajit"` (either quote, any spacing).
+fn declares_luajit(src: &[u8]) -> bool {
+    code_lines(src)
+        .any(|code| code.contains("lua_vm=\"luajit\"") || code.contains("lua_vm='luajit'"))
+}
+
+/// A VM that has run the project's `main.lua`, for reading `_config()`
+/// outside a session (ADR 0008). It is opened like the session's
+/// (`unsafe_new`, so file-scope `debug.*` works) with the `luajit`
+/// environment, so a `luajit` game that uses `bit` at file scope loads on
+/// `lua55` too. `print` goes nowhere: the session's own load prints.
+fn throwaway_vm(vfs: &std::rc::Rc<dyn crate::vfs::VirtualFs>) -> LuaResult<Lua> {
+    use crate::api::{register_data_api, setup_api};
+    use crate::assets::{install_require, load_script};
+
+    let lua = unsafe { Lua::unsafe_new() };
+    setup_api(&lua, false, LuaVm::Luajit)?;
+    let quiet = lua.create_function(|_, _: LuaMultiValue| Ok(()))?;
+    lua.globals().set("print", quiet)?;
+    install_require(&lua, vfs.clone())?;
+    register_data_api(&lua, vfs.clone())?;
+    load_script(&lua, vfs.as_ref())?;
+    Ok(lua)
 }
 
 /// Reads `_config().touch_buttons`, a list of action constants, into
@@ -362,6 +463,31 @@ fn max_fps(tbl: &LuaTable, error_sink: Option<&mut Option<String>>) -> Option<u3
             None
         }
     }
+}
+
+/// Reads `_config().lua_vm`. `None` (keep the default) when the field is
+/// missing; a value that names no **Lua VM** is logged, recorded in
+/// `error_sink`, and also reads as `None`.
+fn lua_vm(tbl: &LuaTable, error_sink: Option<&mut Option<String>>) -> Option<LuaVm> {
+    let value = tbl.get::<LuaValue>("lua_vm").unwrap_or(LuaValue::Nil);
+    if value.is_nil() {
+        return None;
+    }
+    let vm = match &value {
+        LuaValue::String(s) => LuaVm::from_name(&s.to_string_lossy()),
+        _ => None,
+    };
+    if vm.is_none() {
+        let msg = format!(
+            "_config: lua_vm must be \"lua55\" or \"luajit\", got {}",
+            describe(&value)
+        );
+        crate::msg::err!("{}", msg);
+        if let Some(sink) = error_sink {
+            *sink = Some(msg);
+        }
+    }
+    vm
 }
 
 /// Reads the Android app identity and display fields into `config`. A
@@ -478,6 +604,166 @@ mod tests {
         (config, err)
     }
 
+    #[cfg(desktop)]
+    #[test]
+    fn read_for_export_reads_a_file_with_a_bom_and_a_hash_first_line() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let script = dir.path().join("main.lua");
+        std::fs::write(
+            &script,
+            "\u{feff}#!/usr/bin/env lua\nfunction _config() return { max_fps = 30 } end\n",
+        )
+        .unwrap();
+        assert_eq!(Config::read_for_export(&script).max_fps, 30);
+    }
+
+    #[test]
+    fn lua_vm_defaults_to_lua55() {
+        let (config, err) = read("function _config() return {} end");
+        assert_eq!(config.lua_vm, LuaVm::Lua55);
+        assert_eq!(err, None);
+    }
+
+    #[test]
+    fn lua_vm_reads_each_value() {
+        for (name, want) in [("lua55", LuaVm::Lua55), ("luajit", LuaVm::Luajit)] {
+            let (config, err) = read(&format!(
+                r#"function _config() return {{ lua_vm = "{name}" }} end"#
+            ));
+            assert_eq!(config.lua_vm, want, "{name}");
+            assert_eq!(err, None, "{name}");
+        }
+    }
+
+    #[test]
+    fn lua_vm_rejects_an_unknown_value_naming_the_allowed_ones() {
+        for bad in [r#""LuaJIT""#, r#""lua54""#, "true", "5.5"] {
+            let (config, err) = read(&format!(
+                "function _config() return {{ lua_vm = {bad} }} end"
+            ));
+            assert_eq!(config.lua_vm, LuaVm::Lua55, "{bad} keeps the default");
+            let msg = err.unwrap_or_else(|| panic!("lua_vm = {bad} reported no error"));
+            assert!(msg.contains("lua_vm"), "{msg}");
+            assert!(msg.contains(r#""lua55" or "luajit""#), "{msg}");
+        }
+    }
+
+    /// The `nekomata` -> `nekomata-jit` hand-off and export read `lua_vm`
+    /// on `lua55`, so a game that uses `bit` at file scope must still load.
+    #[cfg(desktop)]
+    #[test]
+    fn read_for_export_reads_a_luajit_game_that_uses_bit_at_file_scope() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let script = dir.path().join("main.lua");
+        std::fs::write(
+            &script,
+            "local MASK = bit.band(0xFF, 0x0F)\n\
+             function _config() return { lua_vm = \"luajit\" } end\n",
+        )
+        .unwrap();
+        assert_eq!(Config::read_for_export(&script).lua_vm, LuaVm::Luajit);
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn read_for_export_reads_lua_vm() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let script = dir.path().join("main.lua");
+        std::fs::write(
+            &script,
+            "function _config() return { lua_vm = \"luajit\" } end\n",
+        )
+        .unwrap();
+        assert_eq!(Config::read_for_export(&script).lua_vm, LuaVm::Luajit);
+    }
+
+    fn bundle_vfs(main: &str) -> std::rc::Rc<dyn crate::vfs::VirtualFs> {
+        let mut bundle = crate::bundle::Bundle::new();
+        bundle.insert("main.lua", main.as_bytes().to_vec());
+        std::rc::Rc::new(crate::vfs::BundleBacked::new(bundle))
+    }
+
+    /// A `main.lua` that appends one `x` to `log` each time it runs.
+    fn logs_each_run(log: &std::path::Path, rest: &str) -> String {
+        format!(
+            "local f = io.open({:?}, \"a\") f:write(\"x\") f:close()\n{rest}",
+            log.display().to_string()
+        )
+    }
+
+    /// A `lua55` game that never names `lua_vm` isn't run to find out.
+    #[test]
+    fn a_game_that_never_names_lua_vm_is_lua55_without_running() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let log = dir.path().join("runs");
+        let vfs = bundle_vfs(&logs_each_run(&log, "function _config() return {} end"));
+        assert_eq!(declared_lua_vm(&vfs), LuaVm::Lua55);
+        assert!(!log.exists(), "main.lua ran");
+    }
+
+    #[test]
+    fn declared_lua_vm_reads_config() {
+        let vfs = bundle_vfs("function _config() return { lua_vm = \"luajit\" } end");
+        assert_eq!(declared_lua_vm(&vfs), LuaVm::Luajit);
+        let vfs = bundle_vfs("function _config() return { lua_vm = \"lua55\" } end");
+        assert_eq!(declared_lua_vm(&vfs), LuaVm::Lua55);
+    }
+
+    /// LuaJIT-only syntax doesn't compile on Lua 5.5, so the `_config()`
+    /// read fails there; the declaration in the source still counts.
+    #[test]
+    fn a_luajit_game_with_luajit_only_syntax_still_declares_luajit() {
+        for code in [
+            "local big = 1LL",
+            "local mask = 0b101",
+            "for i = 1, 3 do i = 2 end",
+        ] {
+            let vfs = bundle_vfs(&format!(
+                "{code}\nfunction _config()\n  return {{ lua_vm = 'luajit' }}\nend\n"
+            ));
+            assert_eq!(declared_lua_vm(&vfs), LuaVm::Luajit, "{code}");
+        }
+    }
+
+    #[test]
+    fn a_commented_out_luajit_declaration_declares_nothing() {
+        let vfs = bundle_vfs(
+            "local big = 1LL\nfunction _config()\n  return {\n    -- lua_vm = 'luajit',\n  }\nend\n",
+        );
+        assert_eq!(declared_lua_vm(&vfs), LuaVm::Lua55);
+    }
+
+    #[test]
+    fn a_failing_config_falls_back_to_the_source_declaration() {
+        let vfs = bundle_vfs(
+            "function _config()\n  error('boom')\n  return { lua_vm = \"luajit\" }\nend\n",
+        );
+        assert_eq!(declared_lua_vm(&vfs), LuaVm::Luajit);
+    }
+
+    /// Export picks the template and runs the gate from this read.
+    #[cfg(desktop)]
+    #[test]
+    fn read_for_export_reads_luajit_from_a_game_with_luajit_only_syntax() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let script = dir.path().join("main.lua");
+        std::fs::write(
+            &script,
+            "local big = 1LL\nfunction _config() return { lua_vm = \"luajit\" } end\n",
+        )
+        .unwrap();
+        assert_eq!(Config::read_for_export(&script).lua_vm, LuaVm::Luajit);
+    }
+
+    /// `just example luajit` loads on whichever VM this build links and
+    /// declares `luajit`, so `nekomata` hands it off.
+    #[cfg(desktop)]
+    #[test]
+    fn the_luajit_example_declares_luajit() {
+        let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/luajit.lua");
+        assert_eq!(Config::read_for_export(&script).lua_vm, LuaVm::Luajit);
+    }
+
     #[test]
     fn max_fps_defaults_to_60() {
         let (config, err) = read("function _config() return {} end");
@@ -494,6 +780,59 @@ mod tests {
             assert_eq!(config.max_fps, want, "{src}");
             assert_eq!(err, None, "{src}");
         }
+    }
+
+    /// Every integer `_config()` field reads a whole-number float (what
+    /// every number is under LuaJIT) exactly as it reads the integer.
+    #[test]
+    fn integer_fields_accept_whole_number_floats() {
+        let fields = |n: &str, m: &str| {
+            format!(
+                "function _config() return {{ icon = {n}, sprite_size = {m}, max_fps = {n}, \
+                 android_version_code = {n}, touch_buttons = {{ {m}, {n} }} }} end"
+            )
+        };
+        let (ints, err) = read(&fields("3", "8"));
+        assert_eq!(err, None);
+        let (floats, err) = read(&fields("3.0", "8.0"));
+        assert_eq!(err, None);
+        for (name, int, float) in [
+            ("icon", ints.icon, floats.icon),
+            (
+                "sprite_size",
+                Some(ints.sprite_size as u32),
+                Some(floats.sprite_size as u32),
+            ),
+            ("max_fps", Some(ints.max_fps), Some(floats.max_fps)),
+            (
+                "android_version_code",
+                Some(ints.android_version_code),
+                Some(floats.android_version_code),
+            ),
+            (
+                "touch_buttons",
+                Some(ints.touch_buttons),
+                Some(floats.touch_buttons),
+            ),
+        ] {
+            assert_eq!(int, float, "{name}");
+        }
+        assert_eq!(floats.icon, Some(3));
+        assert_eq!(floats.sprite_size, 8);
+        assert_eq!(floats.max_fps, 3);
+        assert_eq!(floats.android_version_code, 3);
+        assert_eq!(
+            floats.touch_buttons,
+            crate::input::action_bit(3) | crate::input::action_bit(8)
+        );
+    }
+
+    #[test]
+    fn touch_buttons_reject_a_fractional_entry() {
+        let (config, err) = read("function _config() return { touch_buttons = { 1.5, 2.0 } } end");
+        assert_eq!(config.touch_buttons, crate::input::action_bit(2));
+        let msg = err.expect("1.5 should be reported");
+        assert!(msg.contains("touch_buttons[1]"), "{msg}");
     }
 
     #[test]

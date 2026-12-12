@@ -26,7 +26,9 @@ The installer fetches the latest release from GitHub, verifies its SHA-256
 checksum, and installs `nekomata` to `~/.local/bin/` (`%USERPROFILE%\.local\bin\`
 on Windows). On Windows it adds that folder to your user `PATH`. On Linux and
 macOS it leaves your shell profile alone: if the folder isn't on `PATH` yet, it
-prints the `export PATH=...` line to add yourself.
+prints the `export PATH=...` line to add yourself. On Linux x64 and Windows x64
+it also installs `nekomata-jit` next to `nekomata`, which runs `lua_vm = "luajit"`
+games (see `_config`).
 
 Earlier versions of the installer used `~/.neko/bin/`. If the installer finds
 a copy there, it tells you how to remove it, so only one `nekomata` is on `PATH`.
@@ -89,6 +91,9 @@ Replace the `nekomata` binary with a newer release, or run `nekomata update` to 
 the latest. Then run `nekomata refresh` inside a project to refresh the LSP type
 stubs and embedded docs (`meta/nekomata.lua`, `.luarc.json`, `NEKOMATA_MANUAL.md`). It won't
 touch `main.lua`.
+
+On Linux x64 and Windows x64, `nekomata update` also installs that release's
+`nekomata-jit` next to `nekomata` (backed up the same way).
 
 `nekomata update` keeps the binary it replaced next to the new one, in the same
 folder, named after its version: `nekomata.v2.0.0.bak`
@@ -539,6 +544,29 @@ Supported fields:
   held. Any other value is reported and the game runs landscape, but an Android
   export stops until it's fixed. Android apps always
   run full-screen, with the status and navigation bars hidden. Optional.
+- `lua_vm` (default `"lua55"`): the Lua VM the game runs on. `"luajit"` opts
+  into LuaJIT on Linux x64 and Windows x64: `nekomata run` and `nekomata dev`
+  hand the game to the `nekomata-jit` installed next to `nekomata` (same
+  arguments; live reload works as usual), and stop with an error if it's
+  missing. On every other platform (macOS, web, Android) a `luajit` game runs
+  on Lua 5.5, so it has to run unchanged on both VMs. Any other value is
+  reported and the game runs on `"lua55"`. Optional. Write `lua_vm` in
+  `main.lua` itself, not in a module it `require`s: a `main.lua` that never
+  mentions `lua_vm` runs on `"lua55"`. A changed `lua_vm` applies when you
+  restart the game, not on live reload or reset.
+
+  **Don't assign to a `for` loop variable.** LuaJIT accepts
+  `for i = 1, n do i = i + 1 end`, but Lua 5.5 rejects it at load time
+  (`attempt to assign to const variable 'i'`), so the game would run on
+  your machine and fail on web. Copy the value into a local instead:
+  `local j = i`. A label repeated in a nested block (`::skip::` inside a
+  block that already sees a `::skip::`) is the other case LuaJIT allows
+  and 5.5 rejects. `nekomata dev` can't see either, so `nekomata export`
+  compiles every `.lua` file of a `luajit` game on Lua 5.5 first and
+  refuses to export if one fails, naming the file and line. Export with
+  `nekomata`, not `nekomata-jit`, which can't run that check. For each
+  target where the game runs on Lua 5.5 (web, macOS, Linux ARM64,
+  Android), export prints a one-line note saying so.
 
 ```lua
 function _config()
@@ -558,6 +586,7 @@ function _config()
     -- android_version_code = 2,       -- optional; default 1
     -- android_version_name = "1.1",   -- optional; default "1.0"
     -- orientation = "portrait",       -- optional; default "landscape"
+    -- lua_vm = "luajit",              -- optional; default "lua55"
   }
 end
 ```
@@ -572,6 +601,31 @@ the `.app`, which is what the macOS Dock/Finder pick up.
 yet), so its return value is **read once at startup and cached**. Editing
 `_config()` while the game is running won't update the title or any future
 config field on save; restart the session to pick up changes.
+
+#### The `luajit` standard library
+
+A `luajit` game runs on LuaJIT where the platform has it and on Lua 5.5
+everywhere else, so it gets one standard library that's the same on both. Code
+that works on your desktop then also works on web, macOS and Android:
+
+- `bit` is LuaJIT's [BitOp](https://bitop.luajit.org/api.html) library on both
+  VMs: `bit.tobit`, `tohex`, `bnot`, `band`, `bor`, `bxor`, `lshift`,
+  `rshift`, `arshift`, `rol`, `ror` and `bswap`. Every operation works on 32-bit
+  integers and returns a signed 32-bit result, so
+  `bit.lshift(1, 31) == -2147483648` on both. `require("bit")` returns it too.
+- `table.unpack` is available. Use it instead of `unpack`.
+- `unpack`, `setfenv`, `jit` and `ffi` are gone, and `require("ffi")` fails.
+  They exist on only one of the two VMs. There's no FFI. LuaJIT's extension
+  modules `table.new`, `table.clear` and `string.buffer` can't be required
+  either.
+
+Stick to the language both VMs share: Lua 5.1 syntax plus `goto`. Lua 5.5 has
+integer division (`//`), the bitwise operators (`&`, `|`, `~`, `<<`, `>>`) and
+`<const>`, and LuaJIT has number suffixes (`LL`, `ULL`, `i`), `0b` literals and
+non-ASCII names. Each of those works on only one VM. Use `bit.*` for bitwise
+maths and `math.floor(a / b)` for integer division.
+
+A `lua55` game (the default) sees plain Lua 5.5 and has no `bit`.
 
 #### Window sizing and scaling
 
