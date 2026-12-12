@@ -2,6 +2,7 @@
 //! through the `VirtualFs` trait so they don't know or care whether the
 //! bytes came from disk or from a compiled bundle.
 
+use crate::lua_vm::LuaVm;
 use crate::preprocess::preprocess;
 use crate::vfs::VirtualFs;
 use mlua::prelude::*;
@@ -20,6 +21,32 @@ pub fn file_chunk_name(path: &str) -> String {
     format!("@{path}")
 }
 
+/// The Lua VM whose dialect the files a Lua state loads are prepared
+/// for, kept in its app data. See [`set_chunk_dialect`].
+#[derive(Clone, Copy)]
+struct ChunkDialect(LuaVm);
+
+/// Makes every Lua file `lua` loads from now on (`load_script`,
+/// `require`, `compile_changed_lua`) go through the chunk preparation
+/// for `vm`, so a `luajit` game's files get the **dialect check**. A
+/// state that never had this called prepares files as `lua55`.
+pub fn set_chunk_dialect(lua: &Lua, vm: LuaVm) {
+    lua.set_app_data(ChunkDialect(vm));
+}
+
+/// Prepares `bytes`, the file behind chunk `chunk_name`, for loading
+/// into `lua` (see [`preprocess`]). A dialect-check failure becomes a
+/// syntax error that reads like Lua's own: `path:line: message`.
+fn prepare_chunk(lua: &Lua, bytes: &[u8], chunk_name: &str) -> LuaResult<Vec<u8>> {
+    let vm = lua
+        .app_data_ref::<ChunkDialect>()
+        .map_or(LuaVm::Lua55, |d| d.0);
+    preprocess(bytes, vm).map_err(|e| LuaError::SyntaxError {
+        message: format!("{chunk_name}:{}: {}", e.line, e.message),
+        incomplete_input: false,
+    })
+}
+
 /// Per-sfx voice pool size. Overflow steals round-robin.
 const SFX_VOICES_PER_SOUND: usize = 8;
 
@@ -30,10 +57,9 @@ pub fn load_script(lua: &Lua, vfs: &dyn VirtualFs) -> LuaResult<()> {
     let bytes = vfs
         .read_script()
         .ok_or_else(|| LuaError::RuntimeError("script not found".to_string()))?;
-    let prepared = preprocess(&bytes);
-    lua.load(&prepared)
-        .set_name(file_chunk_name(&vfs.script_name()))
-        .exec()
+    let name = vfs.script_name();
+    let prepared = prepare_chunk(lua, &bytes, &name)?;
+    lua.load(&prepared).set_name(file_chunk_name(&name)).exec()
 }
 
 /// Compiles, without running, every `.lua` file changed since `since`
@@ -46,10 +72,21 @@ pub fn compile_changed_lua(
     since: Option<SystemTime>,
 ) -> LuaResult<()> {
     for source in vfs.lua_files_changed_since(since) {
-        let prepared = preprocess(&source.bytes);
+        let prepared = prepare_chunk(lua, &source.bytes, &source.chunk_name)?;
         lua.load(prepared.as_slice())
             .set_name(file_chunk_name(&source.chunk_name))
             .into_function()?;
+    }
+    Ok(())
+}
+
+/// Prepares every `.lua` file in the project the way loading it into
+/// `lua` would, without compiling it, and returns the first error. After
+/// [`set_chunk_dialect`] this is the **dialect check** over the whole
+/// project, the same files the export gate compiles.
+pub fn check_lua_files(lua: &Lua, vfs: &dyn VirtualFs) -> LuaResult<()> {
+    for source in vfs.lua_files_changed_since(None) {
+        prepare_chunk(lua, &source.bytes, &source.chunk_name)?;
     }
     Ok(())
 }
@@ -99,12 +136,12 @@ pub fn install_require(lua: &Lua, vfs: Rc<dyn VirtualFs>) -> LuaResult<()> {
                     // process with STATUS_STACK_BUFFER_OVERRUN. Keeping the loader
                     // Lua-only confines the longjmp to Lua/C frames back to the
                     // require pcall which is fine on every platform.
-                    let prepared = preprocess(&bytes);
-                    let loader: LuaFunction = match lua
-                        .load(prepared.as_slice())
-                        .set_name(file_chunk_name(&chunk_name))
-                        .into_function()
-                    {
+                    let compiled = prepare_chunk(lua, &bytes, &chunk_name).and_then(|prepared| {
+                        lua.load(prepared.as_slice())
+                            .set_name(file_chunk_name(&chunk_name))
+                            .into_function()
+                    });
+                    let loader: LuaFunction = match compiled {
                         Ok(f) => f,
                         Err(e) => {
                             // Build a Lua closure that throws when called. error()
@@ -1318,7 +1355,7 @@ mod tests {
         let src = fs::read(path).unwrap_or_else(|e| panic!("read {path:?}: {e}"));
         // Examples may use compound operators; the runtime applies the
         // preprocessor before `lua.load`, so the parse test must too.
-        let prepared = preprocess(&src);
+        let prepared = preprocess(&src, LuaVm::Lua55).unwrap();
         lua.load(prepared.as_slice())
             .set_name(path.to_str().unwrap())
             .into_function()

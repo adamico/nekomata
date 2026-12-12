@@ -9,8 +9,8 @@
 
 use crate::api::{fallible, record_err, register_data_api, register_shader_api, setup_api, wrap};
 use crate::assets::{
-    MusicLibrary, SfxLibrary, SpriteSheet, clear_user_modules, compile_changed_lua,
-    install_require, load_script,
+    MusicLibrary, SfxLibrary, SpriteSheet, check_lua_files, clear_user_modules,
+    compile_changed_lua, install_require, load_script, set_chunk_dialect,
 };
 #[cfg(desktop)]
 use crate::capture::{Recorder, save_screenshot};
@@ -1316,6 +1316,19 @@ fn build_game(
         load_script(&lua, vfs.as_ref()),
     );
     let config = read_config(&lua, &mut last_error);
+    // In dev, a `luajit` game's files get the **dialect check** from now
+    // on (`require`, live reload). The script has already loaded, since
+    // `_config` is what declares the Lua VM, so check every file once now.
+    // A violation replaces a load error: on `lua55` that error is the
+    // same line failing to parse, and the dialect message says why.
+    if dev {
+        set_chunk_dialect(&lua, config.lua_vm);
+        record_err(
+            &mut last_error,
+            "initial load",
+            check_lua_files(&lua, vfs.as_ref()),
+        );
+    }
 
     let link = link(&config)?;
     link.images.borrow_mut().rescan(vfs);
@@ -5752,6 +5765,53 @@ mod tests {
             let (ran, saves, hp, cached): (String, i32, i32, bool) =
                 dev.eval(r#"return Ran, Saves, Player.hp, package.loaded.player == Player"#);
             assert_eq!((ran.as_str(), saves, hp, cached), ("old", 1, 3, true));
+        }
+
+        const LUAJIT_MAIN: &str = r#"
+            function _config() return { lua_vm = "luajit" } end
+            Player = require("player")
+        "#;
+
+        #[test]
+        fn a_luajit_game_reports_luajit_only_syntax_with_file_and_line_on_load() {
+            let dir = TempDir::new().unwrap();
+            write(&dir, "main.lua", LUAJIT_MAIN);
+            write(&dir, "player.lua", "return {\n  hp = 0b11,\n}");
+            let vfs: Rc<dyn VirtualFs> = Rc::new(crate::vfs::FsBacked::from_script_path(
+                &dir.path().join("main.lua"),
+            ));
+
+            let game = build_game(&vfs, true, headless_link).unwrap();
+
+            let msg = game.last_error.expect("a dialect error in the overlay");
+            assert!(
+                msg.contains("player.lua:2:")
+                    && msg.contains("0b11")
+                    && msg.contains("LuaJIT-only"),
+                "got: {msg}"
+            );
+        }
+
+        #[test]
+        fn luajit_only_syntax_skips_the_reload_until_the_line_is_fixed() {
+            let mut dev = Dev::start(&[
+                ("main.lua", LUAJIT_MAIN),
+                ("player.lua", "return { hp = 3 }"),
+            ]);
+
+            dev.save("player.lua", "return {\n  hp = 5LL,\n}");
+            let outcome = dev.reload();
+            let ScriptReload::Skipped(msg) = outcome else {
+                panic!("expected a skipped reload, got {outcome:?}");
+            };
+            assert!(
+                msg.contains("player.lua:2:") && msg.contains("5LL") && msg.contains("LuaJIT-only"),
+                "got: {msg}"
+            );
+
+            dev.save("player.lua", "return {\n  hp = 5,\n}");
+            assert_eq!(dev.reload(), ScriptReload::Reloaded);
+            assert_eq!(dev.eval::<i32>("return Player.hp"), 5);
         }
 
         #[test]
