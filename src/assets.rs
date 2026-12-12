@@ -1189,7 +1189,9 @@ mod tests {
         // report which file failed, for the main script and for modules.
         let lua = Lua::new();
         let dir = TempDir::new().unwrap();
-        let root = dir.path().join("a_rather_long_folder_name/another_long_folder_name");
+        let root = dir
+            .path()
+            .join("a_rather_long_folder_name/another_long_folder_name");
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("main.lua"), "x = 1\nerror('boom')\n").unwrap();
         fs::write(root.join("player.lua"), "return { hp = = 5 }").unwrap();
@@ -1198,7 +1200,11 @@ mod tests {
 
         let err = load_script(&lua, vfs.as_ref()).unwrap_err().to_string();
         assert!(err.contains("main.lua:2: boom"), "{err}");
-        let err = lua.load("require('player')").exec().unwrap_err().to_string();
+        let err = lua
+            .load("require('player')")
+            .exec()
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("player.lua:1:"), "{err}");
     }
 
