@@ -170,6 +170,11 @@ details, no specs.
   **Android build** because it needs a developer filesystem, a CLI, or a
   native toolchain.
   _Avoid_: native-only (Android is native too).
+- **Lua VM** — the Lua implementation a game asks to run on: `lua55`
+  (the default) or `luajit`. A game opts into `luajit` from its config;
+  a **platform** that has no `luajit` build runs the game on `lua55`
+  instead, so a `luajit` game must also run unchanged on `lua55`.
+  _Avoid_: Lua runtime (**runtime** means the engine binary).
 
 ## Input
 
