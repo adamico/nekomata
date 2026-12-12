@@ -111,7 +111,7 @@ pub fn run() -> Result<()> {
             .map_err(|e| Error::Cli(format!("chmod {}: {e}", new_exe.display())))?;
     }
 
-    let backup = backup_path(&current_exe);
+    let backup = backup_path(&current_exe, current);
     std::fs::copy(&current_exe, &backup).map_err(|e| {
         Error::Cli(format!(
             "backing up current binary to {}: {e}",
@@ -121,6 +121,7 @@ pub fn run() -> Result<()> {
 
     self_replace::self_replace(&new_exe)
         .map_err(|e| Error::Cli(format!("replacing current executable: {e}")))?;
+    prune_old_backups(&current_exe, &backup);
 
     msg::info!(
         "updated to v{latest}; previous binary saved to {}",
@@ -129,14 +130,52 @@ pub fn run() -> Result<()> {
     Ok(())
 }
 
-/// Appends `.bak` to the path without replacing the existing extension,
-/// so `nekomata.exe` becomes `nekomata.exe.bak` on Windows (still recognized
-/// as a non-executable so it can't accidentally be invoked, and a `mv
-/// nekomata.exe.bak nekomata.exe` is a clear rollback).
-fn backup_path(exe: &Path) -> PathBuf {
+/// Appends `.v<version>.bak` to the path without replacing the existing
+/// extension, so `nekomata.exe` becomes `nekomata.exe.v2.0.0.bak` on Windows
+/// (`.bak` last keeps it non-executable so it can't accidentally be invoked,
+/// and a `mv nekomata.exe.v2.0.0.bak nekomata.exe` is a clear rollback).
+fn backup_path(exe: &Path, version: &str) -> PathBuf {
     let mut s = OsString::from(exe);
-    s.push(".bak");
+    s.push(format!(".v{version}.bak"));
     PathBuf::from(s)
+}
+
+/// Deletes earlier `nekomata update` backups next to `exe`, keeping `keep`.
+/// A backup is `<exe name>.bak` (the pre-versioned name) or
+/// `<exe name>.v<version>.bak`; nothing else in the directory is touched.
+/// Runs after a successful swap, so a failed delete only warns.
+fn prune_old_backups(exe: &Path, keep: &Path) {
+    let (Some(dir), Some(exe_name)) = (exe.parent(), exe.file_name()) else {
+        return;
+    };
+    let exe_name = exe_name.to_string_lossy();
+    let legacy = format!("{exe_name}.bak");
+    let versioned_prefix = format!("{exe_name}.v");
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) => {
+            msg::warn!("could not look for old backups in {}: {e}", dir.display());
+            return;
+        }
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        // `update` skips pre-release builds, so its backups are always a
+        // plain MAJOR.MINOR.PATCH; anything with a suffix isn't ours.
+        let is_backup = name == legacy
+            || name
+                .strip_prefix(&versioned_prefix)
+                .and_then(|rest| rest.strip_suffix(".bak"))
+                .is_some_and(|v| !v.contains('-') && is_valid_version(v));
+        let path = entry.path();
+        if !is_backup || path == keep {
+            continue;
+        }
+        if let Err(e) = std::fs::remove_file(&path) {
+            msg::warn!("could not remove old backup {}: {e}", path.display());
+        }
+    }
 }
 
 /// Refuses to update binaries that look like they were placed by a
@@ -287,14 +326,82 @@ mod tests {
     }
 
     #[test]
-    fn backup_path_appends_bak_without_replacing_extension() {
+    fn backup_path_appends_version_and_bak_without_replacing_extension() {
         assert_eq!(
-            backup_path(Path::new("/usr/local/bin/nekomata")),
-            PathBuf::from("/usr/local/bin/nekomata.bak")
+            backup_path(Path::new("/usr/local/bin/nekomata"), "2.0.0"),
+            PathBuf::from("/usr/local/bin/nekomata.v2.0.0.bak")
         );
         assert_eq!(
-            backup_path(Path::new(r"C:\Tools\nekomata.exe")),
-            PathBuf::from(r"C:\Tools\nekomata.exe.bak")
+            backup_path(Path::new(r"C:\Tools\nekomata.exe"), "2.0.0"),
+            PathBuf::from(r"C:\Tools\nekomata.exe.v2.0.0.bak")
+        );
+    }
+
+    fn names_in(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn touch(dir: &Path, names: &[&str]) {
+        for name in names {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+    }
+
+    #[test]
+    fn prune_keeps_only_the_new_backup_and_unrelated_files() {
+        let dir = tempfile::tempdir().unwrap();
+        touch(
+            dir.path(),
+            &[
+                "nekomata",
+                "nekomata.bak",
+                "nekomata.v1.9.0.bak",
+                "nekomata.v1.9.1.bak",
+                "nekomata.v2.0.0.bak",
+                "nekomata-notes.bak",
+                "nekomata.vX.bak.txt",
+                "nekomata.v1.2.3-mine.bak",
+                "game.neko",
+            ],
+        );
+        let exe = dir.path().join("nekomata");
+        prune_old_backups(&exe, &dir.path().join("nekomata.v2.0.0.bak"));
+        assert_eq!(
+            names_in(dir.path()),
+            [
+                "game.neko",
+                "nekomata",
+                "nekomata-notes.bak",
+                "nekomata.v1.2.3-mine.bak",
+                "nekomata.v2.0.0.bak",
+                "nekomata.vX.bak.txt",
+            ]
+        );
+    }
+
+    #[test]
+    fn prune_handles_windows_exe_names() {
+        let dir = tempfile::tempdir().unwrap();
+        touch(
+            dir.path(),
+            &[
+                "nekomata.exe",
+                "nekomata.exe.bak",
+                "nekomata.exe.v1.9.0.bak",
+                "nekomata.exe.v2.0.0.bak",
+                "nekomata.bak",
+            ],
+        );
+        let exe = dir.path().join("nekomata.exe");
+        prune_old_backups(&exe, &dir.path().join("nekomata.exe.v2.0.0.bak"));
+        assert_eq!(
+            names_in(dir.path()),
+            ["nekomata.bak", "nekomata.exe", "nekomata.exe.v2.0.0.bak"]
         );
     }
 
