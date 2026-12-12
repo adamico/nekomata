@@ -1355,3 +1355,80 @@ function effect.slow_mo(time, scale) end
 ---F5 / Ctrl+R already call this internally; this is the manual
 ---escape hatch.
 function effect.stop() end
+
+---LuaJIT's BitOp library. **Only in games that declare
+---`lua_vm = "luajit"`**, on both Lua VMs (native on LuaJIT, the engine's
+---own on Lua 5.5, same results). Every operation works on 32-bit
+---integers and returns a signed 32-bit result. A `lua55` game has no
+---`bit`; it uses Lua 5.5's `&`, `|`, `~`, `<<`, `>>` operators instead.
+bit = {}
+
+---Normalizes `x` to a signed 32-bit integer (wraps modulo 2^32).
+---@param x number
+---@return integer
+function bit.tobit(x) end
+
+---`x` as a hex string of `n` digits (default 8); negative `n` gives
+---uppercase digits.
+---@param x number
+---@param n? integer
+---@return string
+function bit.tohex(x, n) end
+
+---Bitwise not.
+---@param x number
+---@return integer
+function bit.bnot(x) end
+
+---Bitwise and of every argument.
+---@param x number
+---@param ... number
+---@return integer
+function bit.band(x, ...) end
+
+---Bitwise or of every argument.
+---@param x number
+---@param ... number
+---@return integer
+function bit.bor(x, ...) end
+
+---Bitwise xor of every argument.
+---@param x number
+---@param ... number
+---@return integer
+function bit.bxor(x, ...) end
+
+---Logical left shift by `n` (only the low 5 bits of `n` count).
+---@param x number
+---@param n number
+---@return integer
+function bit.lshift(x, n) end
+
+---Logical right shift by `n` (only the low 5 bits of `n` count).
+---@param x number
+---@param n number
+---@return integer
+function bit.rshift(x, n) end
+
+---Arithmetic right shift by `n` (keeps the sign bit).
+---@param x number
+---@param n number
+---@return integer
+function bit.arshift(x, n) end
+
+---Rotates left by `n` bits.
+---@param x number
+---@param n number
+---@return integer
+function bit.rol(x, n) end
+
+---Rotates right by `n` bits.
+---@param x number
+---@param n number
+---@return integer
+function bit.ror(x, n) end
+
+---Swaps the byte order of a 32-bit value.
+---@param x number
+---@return integer
+function bit.bswap(x) end

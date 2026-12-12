@@ -65,6 +65,7 @@ mod pattern;
 mod pattern_registry;
 mod pause;
 mod pixels;
+mod portable_stdlib;
 mod preprocess;
 mod project_name;
 mod render;

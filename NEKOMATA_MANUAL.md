@@ -576,6 +576,29 @@ yet), so its return value is **read once at startup and cached**. Editing
 `_config()` while the game is running won't update the title or any future
 config field on save; restart the session to pick up changes.
 
+#### The `luajit` standard library
+
+A `luajit` game runs on LuaJIT where the platform has it and on Lua 5.5
+everywhere else, so it gets one standard library that's the same on both. Code
+that works on your desktop then also works on web, macOS and Android:
+
+- `bit` is LuaJIT's [BitOp](https://bitop.luajit.org/api.html) library on both
+  VMs: `bit.tobit`, `tohex`, `bnot`, `band`, `bor`, `bxor`, `lshift`,
+  `rshift`, `arshift`, `rol`, `ror` and `bswap`. Every operation works on 32-bit
+  integers and returns a signed 32-bit result, so
+  `bit.lshift(1, 31) == -2147483648` on both.
+- `table.unpack` is available. Use it instead of `unpack`.
+- `unpack`, `setfenv`, `jit` and `ffi` are gone, and `require("ffi")` fails.
+  They exist on only one of the two VMs. There's no FFI.
+
+Stick to the language both VMs share: Lua 5.1 syntax plus `goto`. Lua 5.5 has
+integer division (`//`), the bitwise operators (`&`, `|`, `~`, `<<`, `>>`) and
+`<const>`, and LuaJIT has number suffixes (`LL`, `ULL`, `i`), `0b` literals and
+non-ASCII names. Each of those works on only one VM. Use `bit.*` for bitwise
+maths and `math.floor(a / b)` for integer division.
+
+A `lua55` game (the default) sees plain Lua 5.5 and has no `bit`.
+
 #### Window sizing and scaling
 
 You don't have to think about window size. The game is scaled to the window.

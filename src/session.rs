@@ -1289,7 +1289,9 @@ fn build_game(
     // re-scan the whole heap on every allocation, visible as a ~3x
     // framerate drop in allocation-heavy games.
     lua.gc_inc(GC_PAUSE, GC_STEPMUL, GC_STEPSIZE);
-    setup_api(&lua, dev)?;
+    // The environment follows the declared Lua VM from the script's first
+    // line, so read `_config().lua_vm` before this VM runs any game code.
+    setup_api(&lua, dev, crate::config::declared_lua_vm(vfs))?;
     install_require(&lua, vfs.clone())
         .map_err(|e| crate::Error::Cli(format!("installing require: {e}")))?;
     // Register data readers before `load_script` so the chunk's
@@ -4255,7 +4257,7 @@ mod tests {
         // reads, so a one-line `neko.quit()` from script is enough to
         // terminate the loop next frame.
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         let flag = Rc::new(std::cell::Cell::new(false));
         register_quit_api(&lua, &flag).unwrap();
         assert!(!flag.get());
@@ -4269,7 +4271,7 @@ mod tests {
     #[test]
     fn input_mouse_over_checks_rect_against_mouse() {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         let bridge = InputBridge::new();
         bridge
             .state
@@ -4304,7 +4306,7 @@ mod tests {
     #[test]
     fn input_touch_api_reads_touch_points_by_index() {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         let bridge = InputBridge::new();
         let mut frame: crate::touch::TouchFrame = [None; crate::touch::MAX_TOUCHES];
         frame[1] = Some(crate::touch::TouchPoint {
@@ -4357,7 +4359,7 @@ mod tests {
     #[test]
     fn input_exposes_the_thirteen_action_constants() {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         lua.load(
             r#"
             local expected = {
@@ -4379,7 +4381,7 @@ mod tests {
     #[test]
     fn input_edges_read_the_new_actions() {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         let bridge = InputBridge::new();
         let bit = input::action_bit;
         bridge.state.set(input::InputState::for_test(
@@ -4408,7 +4410,7 @@ mod tests {
     #[test]
     fn input_stick_reads_the_snapshot_sticks() {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         let bridge = InputBridge::new();
         bridge.state.set(input::InputState::with_sticks_for_test([
             (0.5, -0.25),
@@ -4442,7 +4444,7 @@ mod tests {
     #[test]
     fn input_trigger_reads_the_snapshot_triggers() {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         let bridge = InputBridge::new();
         bridge
             .state
@@ -4507,7 +4509,7 @@ mod tests {
         ];
         for (source, family, labels) in cases {
             let lua = Lua::new();
-            setup_api(&lua, false).unwrap();
+            setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
             let bridge = InputBridge::new();
             bridge
                 .state
@@ -4532,7 +4534,7 @@ mod tests {
     #[test]
     fn input_mouse_over_is_false_when_cursor_off_window() {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         let bridge = InputBridge::new();
         bridge
             .state
@@ -4546,7 +4548,7 @@ mod tests {
     #[test]
     fn config_returns_title_field() {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         lua.load(
             r#"
             function _config()
@@ -4565,7 +4567,7 @@ mod tests {
     #[test]
     fn config_returns_pixel_perfect_field() {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         lua.load("function _config() return { pixel_perfect = false } end")
             .exec()
             .unwrap();
@@ -4580,7 +4582,7 @@ mod tests {
         // Default: pause_menu is on. Setting to false flips it. Setting
         // to true is redundant but should still parse.
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         let mut err = None;
         assert!(read_config(&lua, &mut err).pause_menu);
 
@@ -4593,7 +4595,7 @@ mod tests {
     #[test]
     fn config_initial_fullscreen_defaults_off_and_reads_true() {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         let mut err = None;
         assert!(!read_config(&lua, &mut err).initial_fullscreen);
 
@@ -4606,7 +4608,7 @@ mod tests {
     #[test]
     fn config_initial_fullscreen_bad_type_is_an_error() {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         lua.load(r#"function _config() return { initial_fullscreen = "yes" } end"#)
             .exec()
             .unwrap();
@@ -4620,7 +4622,7 @@ mod tests {
     #[test]
     fn config_pause_on_focus_lost_defaults_on_and_round_trips() {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         let mut err = None;
         assert!(read_config(&lua, &mut err).pause_on_focus_lost);
 
@@ -4638,7 +4640,7 @@ mod tests {
 
     fn touch_buttons_of(src: &str) -> (u32, Option<String>) {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         lua.load(src).exec().unwrap();
         let mut err = None;
         let buttons = read_config(&lua, &mut err).touch_buttons;
@@ -4732,7 +4734,7 @@ mod tests {
     #[test]
     fn config_pause_on_focus_lost_bad_type_is_an_error() {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         lua.load(r#"function _config() return { pause_on_focus_lost = "no" } end"#)
             .exec()
             .unwrap();
@@ -4746,7 +4748,7 @@ mod tests {
     #[test]
     fn missing_config_pixel_perfect_defaults_to_false() {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         let mut err = None;
         let config = read_config(&lua, &mut err);
         assert!(
@@ -4762,7 +4764,7 @@ mod tests {
     #[test]
     fn config_without_pixel_perfect_field_keeps_default() {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         lua.load(r#"function _config() return { name = "Game" } end"#)
             .exec()
             .unwrap();
@@ -4780,7 +4782,7 @@ mod tests {
     #[test]
     fn missing_config_returns_defaults() {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         let mut err = None;
         let config = read_config(&lua, &mut err);
         assert!(config.name.is_none());
@@ -4790,7 +4792,7 @@ mod tests {
     #[test]
     fn config_with_no_name_field_leaves_name_unset() {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         lua.load("function _config() return {} end").exec().unwrap();
         let mut err = None;
         let config = read_config(&lua, &mut err);
@@ -4801,7 +4803,7 @@ mod tests {
     #[test]
     fn config_runtime_error_is_recorded() {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         lua.load(r#"function _config() error("bad config") end"#)
             .exec()
             .unwrap();
@@ -4815,7 +4817,7 @@ mod tests {
     #[test]
     fn config_returning_non_table_is_recorded() {
         let lua = Lua::new();
-        setup_api(&lua, false).unwrap();
+        setup_api(&lua, false, crate::lua_vm::LuaVm::Lua55).unwrap();
         lua.load(r#"function _config() return 42 end"#)
             .exec()
             .unwrap();
@@ -5175,6 +5177,44 @@ mod tests {
         let game = build_game(&vfs, false, headless_link).unwrap();
         let err = game.last_error.expect("load error recorded");
         assert!(err.starts_with("initial load: "), "got: {err}");
+    }
+
+    /// The environment follows the declared Lua VM from the chunk's first
+    /// line, so a `luajit` game can use `bit` at file scope.
+    #[test]
+    fn build_game_sets_up_the_declared_lua_vm_before_the_script_runs() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            local MASK = bit.band(0xFF, 0x0F)
+            function _config() return { lua_vm = "luajit" } end
+            function _init() Seen = { mask = MASK, unpack = unpack, jit = jit } end
+            "#,
+        )]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        assert_eq!(game.config.lua_vm, crate::lua_vm::LuaVm::Luajit);
+        let (mask, unpack_nil, jit_nil): (i64, bool, bool) = game
+            .lua
+            .load("return Seen.mask, Seen.unpack == nil, Seen.jit == nil")
+            .eval()
+            .unwrap();
+        assert_eq!((mask, unpack_nil, jit_nil), (15, true, true));
+    }
+
+    #[test]
+    fn build_game_gives_a_lua55_game_the_stock_library() {
+        let vfs = project(&[(
+            "main.lua",
+            r#"
+            function _init() HasBit = bit ~= nil; HasJit = jit ~= nil end
+            "#,
+        )]);
+        let game = build_game(&vfs, false, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        let (has_bit, has_jit): (bool, bool) =
+            game.lua.load("return HasBit, HasJit").eval().unwrap();
+        assert_eq!((has_bit, has_jit), (cfg!(luajit), cfg!(luajit)));
     }
 
     #[test]
