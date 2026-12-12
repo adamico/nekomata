@@ -527,7 +527,10 @@ Supported fields:
   arguments; live reload works as usual), and stop with an error if it's
   missing. On every other platform (macOS, web, Android) a `luajit` game runs
   on Lua 5.5, so it has to run unchanged on both VMs. Any other value is
-  reported and the game runs on `"lua55"`. Optional.
+  reported and the game runs on `"lua55"`. Optional. Write `lua_vm` in
+  `main.lua` itself, not in a module it `require`s: a `main.lua` that never
+  mentions `lua_vm` runs on `"lua55"`. A changed `lua_vm` applies when you
+  restart the game, not on live reload or reset.
 
   **Don't assign to a `for` loop variable.** LuaJIT accepts
   `for i = 1, n do i = i + 1 end`, but Lua 5.5 rejects it at load time

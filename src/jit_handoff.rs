@@ -10,18 +10,24 @@
 //! exits with its exit code.
 
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
-use crate::config::Config;
+use crate::config::declared_lua_vm;
 use crate::error::{Error, Result};
 use crate::lua_vm::{Handoff, LuaVm, handoff, platform_has_luajit};
+use crate::vfs::{FsBacked, VirtualFs};
 
 /// Hands the game at `script_path` to `nekomata-jit` if it declares
 /// `luajit` and this platform has LuaJIT; otherwise returns so the caller
-/// runs it here. Reads `lua_vm` through the throwaway-VM `_config()` read
-/// (ADR 0008). A script that fails to load reads as `lua55`, so its error
-/// shows up in this session as usual.
+/// runs it here. The declared VM is [`declared_lua_vm`]'s decision, so a
+/// `luajit` game whose `main.lua` doesn't compile on Lua 5.5 still hands
+/// off. `nekomata-jit` never hands off, so it doesn't read it here.
 pub fn maybe_hand_off(script_path: &Path) -> Result<()> {
-    let declared = Config::read_for_export(script_path).lua_vm;
+    if LuaVm::RUNNING == LuaVm::Luajit {
+        return Ok(());
+    }
+    let vfs: Rc<dyn VirtualFs> = Rc::new(FsBacked::from_script_path(script_path));
+    let declared = declared_lua_vm(&vfs);
     let has_luajit = platform_has_luajit(std::env::consts::OS, std::env::consts::ARCH);
     match handoff(declared, LuaVm::RUNNING, has_luajit) {
         Handoff::Stay => Ok(()),

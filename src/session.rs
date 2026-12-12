@@ -1265,9 +1265,15 @@ struct GameLua {
 ///
 /// **Live reload** does not come through here: `reload_script`
 /// re-executes the chunk in the existing VM so game state survives.
+///
+/// `lua_vm` is the **Lua VM** the game declares, decided once per process
+/// ([`crate::config::declared_lua_vm`]) and passed again on reset, so
+/// `main.lua` doesn't run extra times to find it. The config this returns
+/// carries it as `lua_vm`; a changed `lua_vm` applies on restart.
 fn build_game(
     vfs: &Rc<dyn VirtualFs>,
     dev: bool,
+    lua_vm: crate::lua_vm::LuaVm,
     link: impl FnOnce(&Config) -> crate::Result<EngineLink>,
 ) -> crate::Result<GameLua> {
     // Unsafe mode opens the full standard library, including `debug`.
@@ -1290,8 +1296,8 @@ fn build_game(
     // framerate drop in allocation-heavy games.
     lua.gc_inc(GC_PAUSE, GC_STEPMUL, GC_STEPSIZE);
     // The environment follows the declared Lua VM from the script's first
-    // line, so read `_config().lua_vm` before this VM runs any game code.
-    setup_api(&lua, dev, crate::config::declared_lua_vm(vfs))?;
+    // line, so it was decided before this VM runs any game code.
+    setup_api(&lua, dev, lua_vm)?;
     install_require(&lua, vfs.clone())
         .map_err(|e| crate::Error::Cli(format!("installing require: {e}")))?;
     // Register data readers before `load_script` so the chunk's
@@ -1317,14 +1323,17 @@ fn build_game(
         "initial load",
         load_script(&lua, vfs.as_ref()),
     );
-    let config = read_config(&lua, &mut last_error);
+    let config = Config {
+        lua_vm,
+        ..read_config(&lua, &mut last_error)
+    };
     // In dev, a `luajit` game's files get the **dialect check** from now
     // on (`require`, live reload). The script has already loaded, since
     // `_config` is what declares the Lua VM, so check every file once now.
     // A violation replaces a load error: on `lua55` that error is the
     // same line failing to parse, and the dialect message says why.
     if dev {
-        set_chunk_dialect(&lua, config.lua_vm);
+        set_chunk_dialect(&lua, lua_vm);
         record_err(
             &mut last_error,
             "initial load",
@@ -1364,13 +1373,14 @@ fn reset_game_lua(
     old: &Lua,
     vfs: &Rc<dyn VirtualFs>,
     dev: bool,
+    lua_vm: crate::lua_vm::LuaVm,
     link: EngineLink,
 ) -> crate::Result<GameLua> {
     pause.close();
     link.effects.borrow_mut().reset();
     link.debug.borrow_mut().clear();
     crate::menu_items::drain_into_lua(&link.menu_items, old);
-    build_game(vfs, dev, move |_| Ok(link))
+    build_game(vfs, dev, lua_vm, move |_| Ok(link))
 }
 
 /// The game's `_update` and `_draw`, as bound when the script last
@@ -1833,7 +1843,7 @@ impl Session {
             config,
             link,
             last_error,
-        } = build_game(&vfs, dev, |config| {
+        } = build_game(&vfs, dev, crate::config::declared_lua_vm(&vfs), |config| {
             let (opened, link) = Boot::open(&vfs, config, force_fullscreen)?;
             boot = Some(opened);
             Ok(link)
@@ -2715,7 +2725,14 @@ impl Session {
         crate::audio_engine::engine().post(crate::audio_engine::Event::StopAll);
         crate::pattern_registry::stop_all();
         let link = self.engine_link();
-        let game = match reset_game_lua(&mut self.pause, &self.lua, &self.vfs, self.dev, link) {
+        let game = match reset_game_lua(
+            &mut self.pause,
+            &self.lua,
+            &self.vfs,
+            self.dev,
+            self.config.lua_vm,
+            link,
+        ) {
             Ok(game) => game,
             Err(e) => {
                 let msg = format!("reset: {e}");
@@ -4828,6 +4845,15 @@ mod tests {
 
     /// An in-memory **project**: each `(path, source)` pair becomes a
     /// bundle file, served through the same VFS a shipped game uses.
+    /// [`build_game`] with the Lua VM decided as `Session::new` decides it.
+    fn build_game_for(
+        vfs: &Rc<dyn VirtualFs>,
+        dev: bool,
+        link: impl FnOnce(&Config) -> crate::Result<EngineLink>,
+    ) -> crate::Result<GameLua> {
+        build_game(vfs, dev, crate::config::declared_lua_vm(vfs), link)
+    }
+
     fn project(files: &[(&str, &str)]) -> Rc<dyn VirtualFs> {
         let mut bundle = crate::bundle::Bundle::new();
         for (path, src) in files {
@@ -4875,7 +4901,7 @@ mod tests {
     /// advance per glyph, 12 px line height), from `_init`.
     fn measure_hello(call: &str) -> (i32, i32) {
         let vfs = project(&[("main.lua", &format!("function _init() W, H = {call} end"))]);
-        let game = build_game(&vfs, false, |c: &Config| {
+        let game = build_game_for(&vfs, false, |c: &Config| {
             let mut link = headless_link(c)?;
             link.user_font = Some(crate::font::bundled_for_measuring());
             Ok(link)
@@ -4918,7 +4944,7 @@ mod tests {
             "main.lua",
             r#"function _init() neko.measure_text("hello", "big") end"#,
         )]);
-        let game = build_game(&vfs, false, |c: &Config| {
+        let game = build_game_for(&vfs, false, |c: &Config| {
             let mut link = headless_link(c)?;
             link.user_font = Some(crate::font::bundled_for_measuring());
             Ok(link)
@@ -4948,7 +4974,7 @@ mod tests {
             end
             "#,
         )]);
-        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         let calls: Vec<String> = game.lua.load("return Calls").eval().unwrap();
         assert_eq!(calls, vec!["config", "init"]);
@@ -4964,7 +4990,7 @@ mod tests {
             "#,
         )]);
         let mut linked_width = None;
-        let game = build_game(&vfs, false, |config| {
+        let game = build_game_for(&vfs, false, |config| {
             linked_width = Some(config.resolution.w);
             headless_link(config)
         })
@@ -5001,7 +5027,7 @@ mod tests {
             end
             "#,
         )]);
-        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         let present: Vec<String> = game.lua.load("return Present").eval().unwrap();
         assert_eq!(present.len(), 26, "missing from _init: {present:?}");
@@ -5023,7 +5049,7 @@ mod tests {
             )],
             &[("images/hero.png", png(24, 16))],
         );
-        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         let (w, h, has, mw, mh, has_miss): (i32, i32, bool, LuaValue, LuaValue, bool) = game
             .lua
@@ -5066,13 +5092,14 @@ mod tests {
             let w: i32 = game.lua.load("return HeroW").eval().unwrap();
             assert_eq!(w, 24, "{when}");
         };
-        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
         check(&game, "first build");
         let game = reset_game_lua(
             &mut PauseMenu::new(),
             &game.lua,
             &vfs,
             false,
+            game.config.lua_vm,
             game.link.clone(),
         )
         .unwrap();
@@ -5085,7 +5112,7 @@ mod tests {
     fn every_gfx_function_the_builder_registers_is_in_the_api_stubs() {
         let meta = include_str!("../meta/nekomata.lua");
         let vfs = project(&[("main.lua", "")]);
-        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
         let gfx: LuaTable = game.lua.globals().get("gfx").unwrap();
         let mut names = Vec::new();
         for pair in gfx.pairs::<String, LuaValue>() {
@@ -5118,7 +5145,7 @@ mod tests {
             ("main.lua", r#"Player = require("player")"#),
             ("player.lua", "return { hp = 3 }"),
         ]);
-        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         let hp: i32 = game.lua.load("return Player.hp").eval().unwrap();
         assert_eq!(hp, 3);
@@ -5136,7 +5163,7 @@ mod tests {
             .find(|f| f.rel == "main.lua")
             .expect("init writes main.lua");
         let vfs = project(&[("main.lua", &main.contents)]);
-        let game = build_game(&vfs, true, headless_link).unwrap();
+        let game = build_game_for(&vfs, true, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         let has_state: bool = game
             .lua
@@ -5152,7 +5179,7 @@ mod tests {
     fn catmark_builds_and_steps_frames_on_this_lua_vm() {
         let main = std::fs::read_to_string("examples/catmark.lua").unwrap();
         let vfs = project(&[("main.lua", &main)]);
-        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         let count: i64 = game
             .lua
@@ -5165,7 +5192,7 @@ mod tests {
     #[test]
     fn build_game_records_script_errors_instead_of_failing() {
         let vfs = project(&[("main.lua", r#"function _init() error("boom") end"#)]);
-        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
         let err = game.last_error.expect("_init error recorded");
         assert!(err.starts_with("_init: "), "got: {err}");
         assert!(err.contains("boom"), "got: {err}");
@@ -5174,9 +5201,26 @@ mod tests {
     #[test]
     fn build_game_without_main_records_the_load_error() {
         let vfs = project(&[]);
-        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
         let err = game.last_error.expect("load error recorded");
         assert!(err.starts_with("initial load: "), "got: {err}");
+    }
+
+    /// Before the Lua VM choice existed, `main.lua` ran once at startup; a
+    /// `lua55` game (one that never names `lua_vm`) still does.
+    #[test]
+    fn a_lua55_game_runs_main_lua_once_at_startup() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let log = dir.path().join("runs");
+        let main = format!(
+            "local f = io.open({:?}, \"a\") f:write(\"x\") f:close()\n\
+             function _config() return {{}} end\n",
+            log.display().to_string()
+        );
+        let vfs = project(&[("main.lua", &main)]);
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
+        assert!(game.last_error.is_none(), "{:?}", game.last_error);
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "x");
     }
 
     /// The environment follows the declared Lua VM from the chunk's first
@@ -5191,7 +5235,7 @@ mod tests {
             function _init() Seen = { mask = MASK, unpack = unpack, jit = jit } end
             "#,
         )]);
-        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         assert_eq!(game.config.lua_vm, crate::lua_vm::LuaVm::Luajit);
         let (mask, unpack_nil, jit_nil): (i64, bool, bool) = game
@@ -5210,7 +5254,7 @@ mod tests {
             function _init() HasBit = bit ~= nil; HasJit = jit ~= nil end
             "#,
         )]);
-        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         let (has_bit, has_jit): (bool, bool) =
             game.lua.load("return HasBit, HasJit").eval().unwrap();
@@ -5220,7 +5264,7 @@ mod tests {
     #[test]
     fn build_game_passes_dev_mode_to_the_api() {
         let vfs = project(&[("main.lua", "")]);
-        let game = build_game(&vfs, true, headless_link).unwrap();
+        let game = build_game_for(&vfs, true, headless_link).unwrap();
         let dev: bool = game.lua.load("return neko.IS_DEV").eval().unwrap();
         assert!(dev);
     }
@@ -5244,7 +5288,7 @@ mod tests {
             end
             "#,
         )]);
-        let game = build_game(&vfs, true, headless_link).unwrap();
+        let game = build_game_for(&vfs, true, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         let got: Vec<String> = game.lua.load("return Got").eval().unwrap();
         assert_eq!(got, vec!["hi", "42", "1.5", "false", "nil"]);
@@ -5269,7 +5313,7 @@ mod tests {
             end
             "#,
         )]);
-        let game = build_game(&vfs, true, headless_link).unwrap();
+        let game = build_game_for(&vfs, true, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         type Got = (bool, bool, bool, String, bool, String, bool, String);
         let (empty_ok, pairs_ok, odd_ok, odd_err, nan_ok, nan_err, arg_ok, arg_err): Got = game
@@ -5311,7 +5355,7 @@ mod tests {
             end
             "#,
         )]);
-        let game = build_game(&vfs, true, headless_link).unwrap();
+        let game = build_game_for(&vfs, true, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         type Got = (bool, bool, bool, String, bool, String, bool, String);
         let (empty_ok, pairs_ok, odd_ok, odd_err, type_ok, type_err, miss_ok, miss_err): Got = game
@@ -5352,7 +5396,7 @@ mod tests {
             end
             "#,
         )]);
-        let game = build_game(&vfs, true, headless_link).unwrap();
+        let game = build_game_for(&vfs, true, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         let (set_ok, set_err, get_ok, get_err, bare): (bool, String, bool, String, String) = game
             .lua
@@ -5383,7 +5427,7 @@ mod tests {
             end
             "#,
         )]);
-        let game = build_game(&vfs, true, headless_link).unwrap();
+        let game = build_game_for(&vfs, true, headless_link).unwrap();
         game.lua.load(r#"neko.debug.set("x", 1)"#).exec().unwrap();
 
         let game = reset_game_lua(
@@ -5391,6 +5435,7 @@ mod tests {
             &game.lua,
             &vfs,
             true,
+            game.config.lua_vm,
             game.link.clone(),
         )
         .unwrap();
@@ -5420,7 +5465,7 @@ mod tests {
             end
             "#,
         )]);
-        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         let playing: bool = game.lua.load("return Playing").eval().unwrap();
         assert!(!playing, "nothing plays without an audio device");
@@ -5449,7 +5494,7 @@ mod tests {
     #[test]
     fn reset_rebuilds_script_state_from_scratch() {
         let vfs = stateful_project();
-        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
         game.lua
             .load(r#"Leftover = true; package.loaded["stale"] = {}"#)
             .exec()
@@ -5460,6 +5505,7 @@ mod tests {
             &game.lua,
             &vfs,
             false,
+            game.config.lua_vm,
             game.link.clone(),
         )
         .unwrap();
@@ -5480,18 +5526,26 @@ mod tests {
     #[test]
     fn reset_closes_the_pause_menu() {
         let vfs = stateful_project();
-        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
         let mut pause = PauseMenu::new();
         pause.open = true;
 
-        reset_game_lua(&mut pause, &game.lua, &vfs, false, game.link.clone()).unwrap();
+        reset_game_lua(
+            &mut pause,
+            &game.lua,
+            &vfs,
+            false,
+            game.config.lua_vm,
+            game.link.clone(),
+        )
+        .unwrap();
         assert!(!pause.open, "reset leaves the pause menu open");
     }
 
     #[test]
     fn reset_clears_menu_items_and_effects() {
         let vfs = stateful_project();
-        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
         game.lua.load("effect.hitstop(10)").exec().unwrap();
         assert!(game.link.effects.borrow().frozen());
 
@@ -5500,6 +5554,7 @@ mod tests {
             &game.lua,
             &vfs,
             false,
+            game.config.lua_vm,
             game.link.clone(),
         )
         .unwrap();
@@ -5531,7 +5586,7 @@ mod tests {
             end
             "#,
         )]);
-        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         assert_eq!(
             crate::menu_items::snapshot_labels(&game.link.menu_items),
@@ -5555,7 +5610,7 @@ mod tests {
             end
             "#,
         )]);
-        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         assert_eq!(
             crate::menu_items::snapshot_labels(&game.link.menu_items),
@@ -5579,7 +5634,7 @@ mod tests {
             end
             "#,
         )]);
-        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
         assert!(game.last_error.is_none(), "{:?}", game.last_error);
         assert_eq!(
             crate::menu_items::snapshot_labels(&game.link.menu_items),
@@ -5604,12 +5659,13 @@ mod tests {
             end
             "#,
         )]);
-        let game = build_game(&vfs, false, headless_link).unwrap();
+        let game = build_game_for(&vfs, false, headless_link).unwrap();
         let game = reset_game_lua(
             &mut PauseMenu::new(),
             &game.lua,
             &vfs,
             false,
+            game.config.lua_vm,
             game.link.clone(),
         )
         .unwrap();
@@ -5654,7 +5710,7 @@ mod tests {
                 let vfs: Rc<dyn VirtualFs> = Rc::new(crate::vfs::FsBacked::from_script_path(
                     &dir.path().join("main.lua"),
                 ));
-                let game = build_game(&vfs, true, headless_link).unwrap();
+                let game = build_game_for(&vfs, true, headless_link).unwrap();
                 assert!(game.last_error.is_none(), "{:?}", game.last_error);
                 let callbacks = Callbacks::bind(&game.lua);
                 let since = vfs.freshest_lua_mtime();
@@ -5821,13 +5877,37 @@ mod tests {
                 &dir.path().join("main.lua"),
             ));
 
-            let game = build_game(&vfs, true, headless_link).unwrap();
+            let game = build_game_for(&vfs, true, headless_link).unwrap();
 
             let msg = game.last_error.expect("a dialect error in the overlay");
             assert!(
                 msg.contains("player.lua:2:")
                     && msg.contains("0b11")
                     && msg.contains("LuaJIT-only"),
+                "got: {msg}"
+            );
+        }
+
+        /// On `lua55` that line keeps `main.lua` (and so `_config`) from
+        /// loading at all; the game is still `luajit` and says why.
+        #[test]
+        fn a_luajit_game_reports_luajit_only_syntax_in_main_lua() {
+            let dir = TempDir::new().unwrap();
+            write(
+                &dir,
+                "main.lua",
+                "local MASK = 0b101\nfunction _config() return { lua_vm = \"luajit\" } end\n",
+            );
+            let vfs: Rc<dyn VirtualFs> = Rc::new(crate::vfs::FsBacked::from_script_path(
+                &dir.path().join("main.lua"),
+            ));
+
+            let game = build_game_for(&vfs, true, headless_link).unwrap();
+
+            assert_eq!(game.config.lua_vm, crate::lua_vm::LuaVm::Luajit);
+            let msg = game.last_error.expect("a dialect error in the overlay");
+            assert!(
+                msg.contains("main.lua:1:") && msg.contains("LuaJIT-only"),
                 "got: {msg}"
             );
         }
@@ -6063,6 +6143,7 @@ mod tests {
                 &dev.game.lua,
                 &dev.vfs,
                 true,
+                dev.game.config.lua_vm,
                 dev.game.link.clone(),
             )
             .unwrap();

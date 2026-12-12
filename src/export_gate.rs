@@ -16,26 +16,15 @@ use crate::{Error, Result};
 /// a `for` loop variable, and a label repeated in a nested block. A
 /// `lua55` game passes untouched: the engine already loads it on Lua 5.5.
 ///
-/// `declared` comes from the `_config()` read, which compiles `main.lua`
-/// on this binary's VM and reads as `lua55` when that fails, exactly when
-/// the gate matters most. So a `main.lua` that declares
-/// `lua_vm = "luajit"` in its source counts as `luajit` too.
+/// `declared` is [`crate::config::declared_lua_vm`]'s decision (through
+/// [`crate::config::Config::read_for_export`]), which counts a
+/// `lua_vm = "luajit"` line in `main.lua` even when `main.lua` doesn't
+/// compile on Lua 5.5, exactly when the gate matters most.
 pub fn check(bundle: &Bundle, declared: LuaVm) -> Result<()> {
-    let main_declares_luajit = bundle.get("main.lua").is_some_and(declares_luajit);
-    if declared == LuaVm::Lua55 && !main_declares_luajit {
+    if declared == LuaVm::Lua55 {
         return Ok(());
     }
     compile_on_lua55(bundle)
-}
-
-/// Whether `src` has a line, outside a `--` comment, that sets
-/// `lua_vm = "luajit"` (either quote, any spacing).
-fn declares_luajit(src: &[u8]) -> bool {
-    String::from_utf8_lossy(src).lines().any(|line| {
-        let code = line.split("--").next().unwrap_or_default();
-        let code: String = code.chars().filter(|c| !c.is_whitespace()).collect();
-        code.contains("lua_vm=\"luajit\"") || code.contains("lua_vm='luajit'")
-    })
 }
 
 /// The informational line export prints for a `target` where a game
@@ -193,29 +182,6 @@ mod tests {
     fn only_compiles_lua_files() {
         let bundle = game(&[("main.lua", "return 1\n"), ("data/notes.txt", "x = = 1")]);
         assert!(check(&bundle, LuaVm::Luajit).is_ok());
-    }
-
-    // The `_config()` read compiles `main.lua` on Lua 5.5 too; when that
-    // fails it reads as `lua55`, so the declaration in the source decides.
-    #[test]
-    fn refuses_a_game_whose_unreadable_config_declares_luajit() {
-        let bundle = game(&[(
-            "main.lua",
-            "function _config()\n  return { lua_vm = \"luajit\" }\nend\n\
-             for i = 1, 3 do\n  i = 2\nend\n",
-        )]);
-        let err = check(&bundle, LuaVm::Lua55).unwrap_err().to_string();
-        assert!(err.contains("main.lua:5:"), "{err}");
-    }
-
-    #[test]
-    fn a_commented_out_luajit_declaration_declares_nothing() {
-        let bundle = game(&[(
-            "main.lua",
-            "function _config()\n  return {\n    -- lua_vm = 'luajit',\n  }\nend\n\
-             for i = 1, 3 do\n  i = 2\nend\n",
-        )]);
-        assert!(check(&bundle, LuaVm::Lua55).is_ok());
     }
 
     #[test]
