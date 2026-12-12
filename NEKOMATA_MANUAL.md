@@ -26,7 +26,9 @@ The installer fetches the latest release from GitHub, verifies its SHA-256
 checksum, and installs `nekomata` to `~/.local/bin/` (`%USERPROFILE%\.local\bin\`
 on Windows). On Windows it adds that folder to your user `PATH`. On Linux and
 macOS it leaves your shell profile alone: if the folder isn't on `PATH` yet, it
-prints the `export PATH=...` line to add yourself.
+prints the `export PATH=...` line to add yourself. On Linux x64 and Windows x64
+it also installs `nekomata-jit` next to `nekomata`, which runs `lua_vm = "luajit"`
+games (see `_config`).
 
 Earlier versions of the installer used `~/.neko/bin/`. If the installer finds
 a copy there, it tells you how to remove it, so only one `nekomata` is on `PATH`.
@@ -89,6 +91,9 @@ Replace the `nekomata` binary with a newer release, or run `nekomata update` to 
 the latest. Then run `nekomata refresh` inside a project to refresh the LSP type
 stubs and embedded docs (`meta/nekomata.lua`, `.luarc.json`, `NEKOMATA_MANUAL.md`). It won't
 touch `main.lua`.
+
+On Linux x64 and Windows x64, `nekomata update` also installs that release's
+`nekomata-jit` next to `nekomata` (backed up the same way).
 
 `nekomata update` keeps the binary it replaced next to the new one, in the same
 folder, named after its version: `nekomata.v2.0.0.bak`

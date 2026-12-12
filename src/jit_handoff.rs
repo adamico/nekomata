@@ -49,17 +49,23 @@ pub fn maybe_hand_off(script_path: &Path) -> Result<()> {
     }
 }
 
+/// Where the `nekomata-jit` next to `exe` lives, whether or not it exists.
+pub(crate) fn nekomata_jit_path(exe: &Path) -> PathBuf {
+    let dir = exe.parent().unwrap_or(Path::new("."));
+    dir.join(format!("nekomata-jit{}", std::env::consts::EXE_SUFFIX))
+}
+
 /// The `nekomata-jit` next to `exe`, or an error naming where it looked.
 pub(crate) fn find_nekomata_jit(exe: &Path) -> Result<PathBuf> {
-    let dir = exe.parent().unwrap_or(Path::new("."));
-    let jit = dir.join(format!("nekomata-jit{}", std::env::consts::EXE_SUFFIX));
+    let jit = nekomata_jit_path(exe);
     if jit.is_file() {
         Ok(jit)
     } else {
         Err(Error::Cli(format!(
             "this game declares lua_vm = \"luajit\", but {} is missing. Install \
-             nekomata-jit next to nekomata (from source: `just install`, or \
-             `just build-jit` for target/debug), or set lua_vm = \"lua55\"",
+             nekomata-jit next to nekomata (run the installer again or \
+             `nekomata update`; from source: `just install`, or `just build-jit` \
+             for target/debug), or set lua_vm = \"lua55\"",
             jit.display()
         )))
     }
