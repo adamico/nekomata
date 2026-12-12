@@ -44,9 +44,9 @@ $Archive = "nekomata-$VerNoV-windows-x86_64.zip"
 $Checksum = "$Archive.sha256"
 $BaseUrl = "https://github.com/$GithubRepo/releases/download/$Version"
 
-$InstallDir = if ($env:NekoInstall) { $env:NekoInstall } else { Join-Path $env:USERPROFILE '.neko' }
+$InstallDir = if ($env:NekoInstall) { $env:NekoInstall } else { Join-Path $env:USERPROFILE '.local' }
 $BinDir = Join-Path $InstallDir 'bin'
-$Exe = Join-Path $BinDir 'neko.exe'
+$Exe = Join-Path $BinDir 'nekomata.exe'
 
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 
@@ -82,10 +82,10 @@ try {
     $ExtractDir = Join-Path $Tmp 'extract'
     Expand-Archive -Path $ArchivePath -DestinationPath $ExtractDir -Force
 
-    $Src = Get-ChildItem -Path $ExtractDir -Recurse -Filter 'neko.exe' -File |
+    $Src = Get-ChildItem -Path $ExtractDir -Recurse -Filter 'nekomata.exe' -File |
         Select-Object -First 1
     if (-not $Src) {
-        throw 'Could not find neko.exe inside archive'
+        throw 'Could not find nekomata.exe inside archive'
     }
 
     if (Test-Path $Exe) { Remove-Item -Path $Exe -Force }
@@ -105,6 +105,25 @@ try {
 
     Write-Host ''
     Write-Host "Installed: $Exe"
+    # Earlier versions of this installer used %USERPROFILE%\.neko\bin (some as
+    # neko.exe). Point at a leftover copy rather than deleting it: two copies
+    # on PATH means the first one wins.
+    $OldBinDir = Join-Path $env:USERPROFILE '.neko\bin'
+    if ($OldBinDir -ne $BinDir) {
+        foreach ($OldName in @('nekomata.exe', 'neko.exe')) {
+            $OldExe = Join-Path $OldBinDir $OldName
+            if (Test-Path $OldExe) {
+                Write-Host ''
+                Write-Warning "An older install is still at $OldExe"
+                Write-Host "Nekomata now installs to $BinDir. Remove the old copy with:"
+                Write-Host ''
+                Write-Host "  Remove-Item '$OldExe'"
+                Write-Host ''
+                Write-Host "and delete $OldBinDir from your user PATH (Settings > System > About > Advanced system settings > Environment Variables)."
+            }
+        }
+    }
+
     Write-Host ''
     Write-Host 'Get started: nekomata help'
 }

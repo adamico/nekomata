@@ -82,7 +82,7 @@ archive="nekomata-${ver_no_v}-${target}.tar.gz"
 checksum="${archive}.sha256"
 base_url="https://github.com/${GITHUB_REPO}/releases/download/${version}"
 
-install_dir="${NEKO_INSTALL:-${HOME}/.neko}"
+install_dir="${NEKO_INSTALL:-${HOME}/.local}"
 bin_dir="${install_dir}/bin"
 exe="${bin_dir}/nekomata"
 
@@ -144,6 +144,19 @@ case ":${PATH-}:" in
     info "Then restart your shell, or run that line directly to use Nekomata now."
     ;;
 esac
+
+# Earlier versions of this installer used ~/.neko/bin. Point at a leftover
+# copy rather than deleting it: two copies on PATH means the first one wins.
+old_bin_dir="${HOME}/.neko/bin"
+old_exe="${old_bin_dir}/nekomata"
+if [ -f "$old_exe" ] && [ "$old_exe" != "$exe" ]; then
+  {
+    printf 'warning: an older install is still at %s\n\n' "$old_exe"
+    printf 'Nekomata now installs to %s. Remove the old copy with:\n\n' "$bin_dir"
+    printf '  rm "%s"\n\n' "$old_exe"
+    printf 'and delete %s from PATH in your shell profile.\n' "$old_bin_dir"
+  } >&2
+fi
 
 info ""
 info "Get started: nekomata help"
